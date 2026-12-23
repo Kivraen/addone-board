@@ -177,7 +177,7 @@ function PairingPreview() {
                 <StripButton label="Next" onPress={() => step(1)} />
               </View>
             )}
-            <SetupRouteHeader onClose={noop} stepLabel="Step 2 of 4" />
+            <SetupRouteHeader onClose={noop} step={2} totalSteps={4} />
           </View>
         }
         scroll

@@ -1,14 +1,13 @@
-import { Ionicons } from "@expo/vector-icons";
-import { useState } from "react";
-import { Alert, Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 
 import {
-  SETTINGS_FIELD_GAP,
   SETTINGS_HEADER_GAP,
   SettingsFieldLabel,
   SettingsNote,
-  SettingsSurface,
+  SettingsRow,
 } from "@/components/settings/device-settings-scaffold";
+import { Button } from "@/components/ui/button";
+import { showDialog } from "@/lib/dialog";
 import { theme } from "@/constants/theme";
 import { useDeviceFirmwareUpdate, isFirmwareUpdateRunning } from "@/hooks/use-device-firmware-update";
 import { withAlpha } from "@/lib/color";
@@ -51,109 +50,6 @@ function isWaitingForBoardReconnect(summary: DeviceFirmwareUpdateSummary | null)
 
   const ageMs = ageMsSince(summary.lastReportedAt);
   return ageMs != null && ageMs >= REBOOTING_RECONNECT_GRACE_MS;
-}
-
-function FirmwareStatusPill({
-  label,
-  tone = "default",
-}: {
-  label: string;
-  tone?: "default" | "error" | "success" | "warning";
-}) {
-  const borderColor =
-    tone === "success"
-      ? withAlpha(theme.colors.accentSuccess, 0.28)
-      : tone === "warning"
-        ? withAlpha(theme.colors.accentAmber, 0.24)
-        : tone === "error"
-          ? withAlpha(theme.colors.statusErrorMuted, 0.24)
-          : withAlpha(theme.colors.textPrimary, 0.08);
-  const backgroundColor =
-    tone === "success"
-      ? withAlpha(theme.colors.accentSuccess, 0.12)
-      : tone === "warning"
-        ? withAlpha(theme.colors.accentAmber, 0.14)
-        : tone === "error"
-          ? withAlpha(theme.colors.statusErrorMuted, 0.12)
-          : withAlpha(theme.colors.textPrimary, 0.04);
-  const textColor =
-    tone === "success"
-      ? theme.colors.accentSuccess
-      : tone === "warning"
-        ? theme.colors.accentAmber
-        : tone === "error"
-          ? theme.colors.statusErrorMuted
-          : theme.colors.textSecondary;
-
-  return (
-    <View
-      style={{
-        alignSelf: "flex-start",
-        borderRadius: theme.radius.full,
-        borderWidth: 1,
-        borderColor,
-        backgroundColor,
-        paddingHorizontal: 10,
-        paddingVertical: 6,
-      }}
-    >
-      <Text
-        style={{
-          color: textColor,
-          fontFamily: theme.typography.micro.fontFamily,
-          fontSize: theme.typography.micro.fontSize,
-          lineHeight: theme.typography.micro.lineHeight,
-          letterSpacing: theme.typography.micro.letterSpacing,
-          textTransform: "uppercase",
-        }}
-      >
-        {label}
-      </Text>
-    </View>
-  );
-}
-
-function ActionButton({
-  disabled = false,
-  label,
-  loading = false,
-  onPress,
-}: {
-  disabled?: boolean;
-  label: string;
-  loading?: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      disabled={disabled || loading}
-      onPress={onPress}
-      style={{
-        minHeight: 42,
-        alignItems: "center",
-        justifyContent: "center",
-        borderRadius: theme.radius.pill,
-        borderCurve: "continuous",
-        borderWidth: 1,
-        borderColor: withAlpha(theme.colors.accentAmber, 0.18),
-        backgroundColor: withAlpha(theme.colors.accentAmber, 0.1),
-        opacity: disabled ? 0.45 : 1,
-        paddingHorizontal: 16,
-      }}
-    >
-      <Text
-        style={{
-          color: theme.colors.accentAmber,
-          fontFamily: theme.typography.label.fontFamily,
-          fontSize: theme.typography.label.fontSize,
-          lineHeight: theme.typography.label.lineHeight,
-        }}
-      >
-        {loading ? "Requesting…" : label}
-      </Text>
-    </Pressable>
-  );
 }
 
 function isFailureState(state: DeviceFirmwareOtaState | null) {
@@ -309,7 +205,7 @@ function FirmwareProgress({ state }: { state: DeviceFirmwareOtaState }) {
       <View style={{ gap: 6 }}>
         <View
           style={{
-            height: 8,
+            height: 6,
             overflow: "hidden",
             borderRadius: theme.radius.full,
             backgroundColor: withAlpha(theme.colors.textPrimary, 0.08),
@@ -406,7 +302,7 @@ function statusCopy(
     return {
       actionLabel: null,
       body: errorMessage,
-      headline: "Firmware status unavailable",
+      headline: "Couldn’t check for updates",
       tone: "error" as const,
     };
   }
@@ -469,8 +365,8 @@ function statusCopy(
     if (isUnsupportedCommandKindFailure(summary)) {
       return {
         actionLabel: null,
-        body: "This board rejected the OTA request. It needs a newer OTA-capable base firmware before app-triggered updates will work here.",
-        headline: "Update not supported here yet",
+        body: "This board can’t update over Wi‑Fi yet. Update it once over USB.",
+        headline: "Update over USB",
         tone: "error" as const,
       };
     }
@@ -490,7 +386,7 @@ function statusCopy(
   if (summary.updateAvailable && availableVersion) {
     return {
       actionLabel: summary.canRequestUpdate && !lockedReason ? "Install update" : null,
-      body: lockedReason ?? `${availableVersion} is eligible for this board. Start it when the board can stay on Wi‑Fi and power through the restart.`,
+      body: lockedReason ?? `${availableVersion} is ready to install. Keep the board plugged in and on Wi‑Fi.`,
       headline: `${availableVersion} is ready`,
       tone: "default" as const,
     };
@@ -567,7 +463,6 @@ export function DeviceFirmwareUpdateCard({
   device: AddOneDevice;
   proofScenario?: DeviceFirmwareProofScenario | null;
 }) {
-  const [isExpanded, setIsExpanded] = useState(false);
   const { error, isLoading, isStartingUpdate, startUpdate, summary } = useDeviceFirmwareUpdate(device, proofScenario);
   const copy = statusCopy(summary, device, isLoading, error instanceof Error ? error.message : null);
   const pill = pillState(summary, error instanceof Error, isLoading);
@@ -577,9 +472,12 @@ export function DeviceFirmwareUpdateCard({
     !!summary?.currentState &&
     (isFirmwareUpdateRunning(summary.currentState) || isFailureState(summary.currentState));
 
+  // Nothing to do and nothing wrong: the version and one word are enough.
+  const isQuiet = !showProgress && !copy.actionLabel && copy.tone !== "error" && !summary?.updateAvailable;
+
   const requestUpdate = () => {
-    Alert.alert(
-      "Install firmware update?",
+    showDialog(
+      "Install the update?",
       targetVersion
         ? `${device.name} will start installing ${targetVersion}. Keep the board on Wi‑Fi and power while it downloads and restarts.`
         : `AddOne will ask ${device.name} to start its firmware update. Keep the board on Wi‑Fi and power while it finishes.`,
@@ -594,8 +492,8 @@ export function DeviceFirmwareUpdateCard({
             void startUpdate().then(
               () => {},
               (requestError: unknown) => {
-                Alert.alert(
-                  "Update request failed",
+                showDialog(
+                  "The update didn’t start",
                   requestError instanceof Error ? requestError.message : "The firmware update could not be requested.",
                 );
               },
@@ -607,69 +505,18 @@ export function DeviceFirmwareUpdateCard({
   };
 
   return (
-    <SettingsSurface>
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => setIsExpanded((current) => !current)}
-        style={{ gap: 12 }}
-      >
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-          <View style={{ flex: 1, gap: 6 }}>
-            <SettingsFieldLabel>Current firmware</SettingsFieldLabel>
-            <Text
-              selectable
-              style={{
-                color: theme.colors.textPrimary,
-                fontFamily: theme.typography.title.fontFamily,
-                fontSize: theme.typography.title.fontSize,
-                lineHeight: theme.typography.title.lineHeight,
-              }}
-            >
-              {currentVersion}
-            </Text>
-          </View>
-          <View style={{ alignItems: "flex-end", gap: 10 }}>
-            <FirmwareStatusPill label={pill.label} tone={pill.tone} />
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-              <Text
-                style={{
-                  color: theme.colors.textSecondary,
-                  fontFamily: theme.typography.label.fontFamily,
-                  fontSize: theme.typography.label.fontSize,
-                  lineHeight: theme.typography.label.lineHeight,
-                }}
-              >
-                {isExpanded ? "Hide" : "Details"}
-              </Text>
-              <Ionicons color={theme.colors.textSecondary} name={isExpanded ? "chevron-up" : "chevron-down"} size={16} />
-            </View>
-          </View>
-        </View>
-      </Pressable>
-
-      {isExpanded ? (
-        <>
-          <View style={{ height: 1, backgroundColor: withAlpha(theme.colors.textPrimary, 0.08) }} />
+    <View>
+      <SettingsRow detail={isQuiet ? pill.label : undefined} title="Software" value={currentVersion} />
+      {isQuiet ? null : (
+        <View style={{ gap: 14, paddingBottom: 16 }}>
           <View style={{ gap: SETTINGS_HEADER_GAP }}>
             <SettingsFieldLabel>{copy.headline}</SettingsFieldLabel>
             <SettingsNote tone={copy.tone === "error" ? "error" : "secondary"}>{copy.body}</SettingsNote>
-            {showProgress && summary?.currentState ? (
-              <FirmwareProgress state={summary.currentState} />
-            ) : null}
           </View>
-
-          {copy.actionLabel ? (
-            <View style={{ gap: SETTINGS_FIELD_GAP }}>
-              <ActionButton
-                disabled={!summary?.canRequestUpdate}
-                label={copy.actionLabel}
-                loading={isStartingUpdate}
-                onPress={requestUpdate}
-              />
-            </View>
-          ) : null}
-        </>
-      ) : null}
-    </SettingsSurface>
+          {showProgress && summary?.currentState ? <FirmwareProgress state={summary.currentState} /> : null}
+          {copy.actionLabel ? <Button disabled={!summary?.canRequestUpdate} label={copy.actionLabel} loading={isStartingUpdate} onPress={requestUpdate} /> : null}
+        </View>
+      )}
+    </View>
   );
 }

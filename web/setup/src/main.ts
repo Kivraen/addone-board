@@ -9,6 +9,7 @@
 //
 // The habit name is the user's own text: it goes into the page as text nodes only.
 
+import { checkNames, NAME_PROBLEMS } from "@/lib/community/rules";
 import { examplePort, PORT_WINDOW, portRequest, portWindowTitle } from "./port-window";
 import { createUsbSetup, usbFaultOf } from "../../../lib/setup/adapters/usb";
 import type { SerialPortLike } from "../../../lib/setup/adapters/usb";
@@ -79,8 +80,8 @@ import {
   holdsPage,
   networkRows,
   passwordHintFor,
+  maySayShowing,
   perSignIn,
-  checkNames,
   shownOutcome,
   practiceRequested,
   rescanWaitMs,
@@ -1374,7 +1375,7 @@ function namingScreen(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
   const { daysSet, focusField, markField, modeRadios, modeSet, name, nameField, radios, showForm } = fields;
   showIntro();
 
-  const names = showingPart(ctx, snapshot.state.ctx.daysChoice !== null);
+  const names = showingPart(ctx, snapshot.state.ctx.daysChoice !== null, snapshot.state.name !== "naming");
   const submit = h("button", { class: "btn btn-primary", type: "submit" }, HABIT_STEP.finish);
   // This board's own step: finish with the suggested habit.
   const skip = resumed
@@ -1597,7 +1598,7 @@ function nameFields(now: BoardShowing) {
     // The names as typed, or null after saying what is missing.
     check() {
       const names = checkNames(now.first, now.last);
-      mark(names.ok ? null : names.field === "first" ? first : last, names.ok ? null : SHOWING[names.problem]);
+      mark(names.ok ? null : names.field === "first" ? first : last, names.ok ? null : NAME_PROBLEMS[names.problem]);
       return names.ok ? names : null;
     },
     element: h(
@@ -1617,13 +1618,12 @@ function nameFields(now: BoardShowing) {
 
 // On the habit step: under which name the board is shown. ready() is false after
 // it said what is missing.
-function showingPart(ctx: PageContext, hadEarlierBoard: boolean) {
+function showingPart(ctx: PageContext, hadEarlierBoard: boolean, busy: boolean) {
   const element = h("div", {});
   let fields: ReturnType<typeof nameFields> | null = null;
-  let busy = false;
   const fill = () => {
     const now = showing.get();
-    if (!now || now.kind === "none" || element.childElementCount > 0) return;
+    if (!now || !maySayShowing(now, { busy, said: element.childElementCount > 0 })) return;
     now.seen = true;
     if (now.kind !== "show_with_name") return element.replaceChildren(para(newBoardShown(now.name), "note"));
     fields = nameFields(now);
@@ -1639,17 +1639,26 @@ function showingPart(ctx: PageContext, hadEarlierBoard: boolean) {
     setBusy(next: boolean) {
       busy = next;
       fields?.setBusy(next);
+      fill();
     },
   };
 }
 
 // On the last screen: does it, then says so. A name that is refused can be changed here.
+let dropShownNote: (() => void) | null = null;
 function shownNote(ctx: PageContext): HTMLElement {
   const area = h("div", { class: "stack" });
   area.hidden = true;
   const now = showing.get();
   if (!now || now.kind === "none" || !now.seen) return area;
+  // After a sign-out or another sign-in, also in another tab, it must not act for the next person.
+  const isTheirs = () => showing.get() === now;
+  dropShownNote = () => {
+    area.replaceChildren();
+    area.hidden = true;
+  };
   const say = (...content: HTMLElement[]) => {
+    if (!isTheirs()) return;
     area.replaceChildren(...content);
     area.hidden = false;
   };
@@ -1658,8 +1667,10 @@ function shownNote(ctx: PageContext): HTMLElement {
     return area;
   }
   const show = async (names: { first: string; last: string; shown: string | null } | null) => {
+    if (!isTheirs()) return "failed";
     try {
       if (names) await ctx.auth?.saveOwnName(names.first, names.last);
+      if (!isTheirs()) return "failed";
       const outcome = shownOutcome(await ctx.auth?.rpc("set_my_boards_shown", { p_display_name: names?.shown ?? null, p_shown: true }));
       if (outcome !== "shown") return outcome;
       now.kind = "shown";
@@ -1980,8 +1991,12 @@ function mount(ctx: PageContext) {
   const root = document.getElementById("app") as HTMLElement;
   root.textContent = "";
   // Left (on a phone: on top): the board, whose lights they are, the steps.
-  const board = createBoardView();
   const caption = h("p", { class: "board-caption" });
+  const board = createBoardView((picture) => {
+    if (caption.dataset.caption === picture.caption) return;
+    caption.dataset.caption = picture.caption;
+    caption.replaceChildren(h("span", {}, BOARD_CAPTIONS[picture.caption]));
+  });
   const segments = h("div", { "aria-hidden": "true", class: "segs" });
   const steps = h("ol", { "aria-label": STEPS_LABEL, class: "steps" });
   const phoneStep = h("span", { "aria-hidden": "true", class: "phone-step" });
@@ -2025,6 +2040,8 @@ function mount(ctx: PageContext) {
     showAccount();
     // The next person may be someone else.
     showing.clear();
+    dropShownNote?.();
+    dropShownNote = null;
     if (change !== "signed_in") clearHabitForm();
     if (change === "signed_in") ctx.runner.send({ type: "SIGNED_IN" });
     else ctx.runner.send({ expired: change === "expired", type: "SIGNED_OUT" });
@@ -2100,9 +2117,6 @@ function mount(ctx: PageContext) {
       wifiSent: stateCtx.provisionSent,
     });
     board.draw(picture);
-    if (caption.dataset.caption === picture.caption) return;
-    caption.dataset.caption = picture.caption;
-    caption.replaceChildren(h("span", {}, BOARD_CAPTIONS[picture.caption]));
   };
   habitPicked = drawBoard;
 

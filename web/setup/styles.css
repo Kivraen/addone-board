@@ -171,6 +171,12 @@ h2.sub-next {
 .lit { fill-opacity: 0.92; }
 .core { fill: #fff; fill-opacity: 0.26; }
 
+/* The install moves a row at a time, so its lights change at once. */
+.board[data-motion="install"] .light,
+.board[data-motion="install"] .floor {
+  transition-duration: 90ms;
+}
+
 /* A light that fades up and down. */
 .on.pulse {
   animation: led-pulse 3s ease-in-out infinite;
@@ -182,21 +188,21 @@ h2.sub-next {
   }
 }
 
-/* Reading the board: a soft light runs over it, column by column. */
+/* Reading the board: one light runs over it with a short trail. */
 .board[data-motion="scan"] .on {
   opacity: 0;
-  animation: led-scan 2.2s linear infinite;
+  animation: led-scan 1.26s linear infinite;
   animation-delay: calc(var(--turn) * 60ms);
 }
 
 @keyframes led-scan {
   0%,
-  26%,
+  45%,
   100% {
     opacity: 0;
   }
-  10% {
-    opacity: 0.55;
+  7% {
+    opacity: 1;
   }
 }
 

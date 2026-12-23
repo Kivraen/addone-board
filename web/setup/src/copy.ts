@@ -80,11 +80,8 @@ export const SHOWING = {
   first: "First name",
   hint: "Everyone on AddOne sees your first and last name with this board. Leave both empty to keep the board hidden.",
   last: "Last name",
-  missingFirst: "Add your first name too, or leave both empty.",
-  missingLast: "Add your last name too, or leave both empty.",
   refused: "That name cannot be used, so your board is still hidden. Try another name.",
   save: "Show my board",
-  tooLong: "Use at most 40 characters for both names together.",
   tooMany: "Too many tries for now, so your board is still hidden. Try again in an hour, in the app.",
 } as const;
 

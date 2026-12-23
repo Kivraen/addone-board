@@ -4,19 +4,21 @@ import type { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
 import { LinearGradient } from "expo-linear-gradient";
 import { Tabs } from "expo-router";
-import { SymbolView } from "expo-symbols";
-import { ActivityIndicator, Image, Pressable, Text, View, useWindowDimensions } from "react-native";
+import { ActivityIndicator, Image, Pressable, Text, View, type ViewStyle, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { Icon } from "@/components/ui/icon";
 import { theme } from "@/constants/theme";
 import type { PrimaryActionState } from "@/components/ui/primary-action-button";
 
 const glass = isLiquidGlassAvailable();
+const BROWSER_GLASS =
+  process.env.EXPO_OS === "web" ? ({ backdropFilter: "blur(24px) saturate(1.6)", WebkitBackdropFilter: "blur(24px) saturate(1.6)" } as ViewStyle) : null;
 const host = "addone-check-in";
 const items = {
-  index: ["Home", "house", "house.fill"],
-  friends: ["People", "person.2", "person.2.fill"],
-  profile: ["Profile", "person", "person.fill"],
+  index: ["Home", "home", "homeFill"],
+  friends: ["People", "people", "peopleFill"],
+  profile: ["Profile", "person", "personFill"],
 } as const;
 
 export const dockHeight = 56;
@@ -24,7 +26,7 @@ const dockCorner = 16;
 const tabInset = 4;
 export const dockInset = (bottom: number) => Math.max(12, bottom - 8);
 
-function Dock({ state, navigation, requests }: BottomTabBarProps & { requests: number }) {
+export function Dock({ state, navigation, requests }: BottomTabBarProps & { requests: number }) {
   const { width } = useWindowDimensions();
   const { bottom } = useSafeAreaInsets();
   const primary = theme.colors.accentSuccess;
@@ -67,7 +69,8 @@ function Dock({ state, navigation, requests }: BottomTabBarProps & { requests: n
             height: dockHeight,
             borderRadius: dockCorner,
             borderCurve: "continuous",
-            backgroundColor: glass ? undefined : "#252629",
+            backgroundColor: glass ? undefined : process.env.EXPO_OS === "web" ? "#25262999" : "#252629",
+            ...BROWSER_GLASS,
             borderWidth: 0.8,
             borderColor: "#FFFFFF16",
             padding: tabInset,
@@ -101,13 +104,9 @@ function Dock({ state, navigation, requests }: BottomTabBarProps & { requests: n
                   backgroundColor: selected ? "#FFFFFF19" : pressed ? "#FFFFFF10" : "transparent",
                 })}
               >
-                <SymbolView
-                  name={item[selected ? 2 : 1]}
-                  tintColor={color}
-                  size={20}
-                  weight="medium"
-                  style={{ width: 30, height: 22 }}
-                />
+                <View style={{ height: 22, justifyContent: "center" }}>
+                  <Icon color={color} name={item[selected ? 2 : 1]} size={20} />
+                </View>
                 <Text maxFontSizeMultiplier={1.25} style={{ fontSize: 11, fontWeight: "600", color }}>
                   {item[0]}
                 </Text>
@@ -230,7 +229,7 @@ function DockButton({ state, habit, locked, onPress }: DockActionProps) {
         {busy ? (
           <ActivityIndicator color={color} />
         ) : done ? (
-          <SymbolView name="arrow.uturn.backward" size={16} style={{ width: 17, height: 18 }} tintColor={color} />
+          <Icon color={color} name="undo" size={16} />
         ) : (
           <Image
             source={require("../../assets/branding/logos/ao_black_chmrk.png")}

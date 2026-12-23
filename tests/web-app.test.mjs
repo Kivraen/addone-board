@@ -40,7 +40,10 @@ test("only a wide browser gets the wide layout", async () => {
 test("the tab title names the deepest known screen", async () => {
   const { webTitle } = await load("lib/web-titles.ts");
   assert.equal(webTitle(["(app)", "devices", "[deviceId]", "settings", "colors"]), "Edit palette · AddOne");
-  assert.equal(webTitle(["(app)", "community", "profile"]), "People · AddOne");
+  assert.equal(webTitle(["(app)", "community", "profile"]), "Blocked people · AddOne");
+  assert.equal(webTitle(["(app)", "community", "people"]), "People · AddOne");
+  assert.equal(webTitle(["(app)", "community", "u", "[handle]"], "ava"), "@ava · AddOne");
+  assert.equal(webTitle(["(app)", "profile", "edit"]), "Edit profile · AddOne");
   assert.equal(webTitle(["(app)", "(tabs)"]), "AddOne");
 });
 

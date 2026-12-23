@@ -1,6 +1,7 @@
 // Small rules of the setup page that need no DOM, kept here so node tests
 // can check them (main.ts only wires them to elements).
 
+import { installLights } from "../../../lib/install-lights";
 import { STARTUP_MARK_PIXELS } from "../../../lib/startup-mark";
 import { validateWifiEntry, wifiEntryField, wifiEntryMessage } from "../../../lib/setup/machine";
 import type { ScannedNetwork } from "../../../lib/setup/types";
@@ -294,6 +295,8 @@ export interface BoardPixel {
   col: number;
   // By name, or the board's own palette as "#rrggbb".
   color: LedColor | `#${string}`;
+  // How bright, 1 to 255. Without it: fully on.
+  level?: number;
   // This light fades up and down.
   pulse?: boolean;
   row: number;
@@ -325,9 +328,11 @@ export interface BoardPicture {
   by: "board" | "page";
   caption: BoardCaption;
   // How the lights move: "scan" runs over the columns, "start" is the board's
-  // own start, one light after the other.
-  motion?: "scan" | "start";
+  // own start, one light after the other, "install" follows the progress.
+  motion?: "install" | "scan" | "start";
   pixels: BoardPixel[];
+  // The install, 0 to 1.
+  progress?: number;
 }
 
 export interface BoardFacts {
@@ -368,15 +373,10 @@ function mark(colors: readonly LedColor[], pulse = false): BoardPixel[] {
 
 const NOT_CONNECTED: BoardPicture = { by: "page", caption: "not_connected", pixels: mark(["mark"]) };
 
-// The install as the board counts: days fill a week from the top, and a full
-// week gets its green light. The light being filled fades up and down.
+// The install (lib/install-lights.ts), one moment of it. The page plays the way
+// from one moment to the next (board-view.ts).
 export function installPixels(progress: number): BoardPixel[] {
-  const total = BOARD_ROWS * BOARD_COLUMNS;
-  const lit = Math.min(total, Math.max(0, Math.floor(progress * total)));
-  return Array.from({ length: Math.min(total, lit + 1) }, (_, index): BoardPixel => {
-    const row = index % BOARD_ROWS;
-    return { col: Math.floor(index / BOARD_ROWS), color: row === BOARD_ROWS - 1 ? "goal" : "day", ...(index === lit ? { pulse: true } : {}), row };
-  });
+  return installLights(progress).map(({ col, color, level, row }) => ({ col, color: color === "green" ? "goal" : "day", level, row }));
 }
 
 // What the habit picked on the form means on the board: a week with the goal
@@ -467,8 +467,8 @@ export function boardPicture(stateName: string, facts: BoardFacts): BoardPicture
     case "connecting":
       return { ...NOT_CONNECTED, pixels: mark(["mark"], true) };
     case "probing": {
-      const pixels: BoardPixel[] = [];
-      for (let col = 0; col < BOARD_COLUMNS; col += 1) for (let row = 0; row < BOARD_ROWS; row += 1) pixels.push({ col, color: "mark", row });
+      // One light runs along, up and down, over the four of the AddOne mark.
+      const pixels = Array.from({ length: BOARD_COLUMNS }, (_, col): BoardPixel => ({ col, color: "mark", row: 5 - Math.abs(((col + 5) % 6) - 3) }));
       return { by: "page", caption: "checking", motion: "scan", pixels };
     }
     case "plan_ready":
@@ -477,7 +477,7 @@ export function boardPicture(stateName: string, facts: BoardFacts): BoardPicture
       if (facts.plan?.kind === "install" && facts.plan.erasePreTicked) return { by: "board", caption: "empty", pixels: [] };
       return UNKNOWN;
     case "flashing":
-      return { by: "page", caption: "installing", pixels: installPixels(facts.progress ?? 0) };
+      return { by: "page", caption: "installing", motion: "install", pixels: installPixels(facts.progress ?? 0), progress: facts.progress ?? 0 };
     case "reading_board":
       return { by: "board", caption: "starting", motion: "start", pixels: mark(["start_1", "start_2", "start_3", "start_4"]) };
     case "signing_in":
@@ -617,29 +617,18 @@ export function stepPosition(items: readonly StepItem[]): { count: number; index
   return { count: items.length, index: index + 1 };
 }
 
-// profiles.display_name, as the server allows it.
-const SHOWN_NAME_MAX = 40;
-
-// The two name fields: "First Last", null when both are empty (the board stays
-// hidden), or what is wrong and where.
-export type NameCheck = { field: "first" | "last"; ok: false; problem: "missingFirst" | "missingLast" | "tooLong" } | { first: string; last: string; ok: true; shown: string | null };
-
-export function checkNames(rawFirst: string, rawLast: string): NameCheck {
-  const [first, last] = [rawFirst, rawLast].map((value) => value.replace(/\s+/g, " ").trim());
-  if (!first && !last) return { first, last, ok: true, shown: null };
-  if (!first) return { field: "first", ok: false, problem: "missingFirst" };
-  if (!last) return { field: "last", ok: false, problem: "missingLast" };
-  const shown = `${first} ${last}`;
-  if ([...shown].length > SHOWN_NAME_MAX) return { field: "last", ok: false, problem: "tooLong" };
-  return { first, last, ok: true, shown };
-}
-
 // What became of set_my_boards_shown.
 export function shownOutcome(answer: unknown): "failed" | "refused" | "shown" | "tooMany" {
   const status = typeof answer === "object" && answer !== null ? (answer as { status?: unknown }).status : null;
   if (status === "ok") return "shown";
   if (status === "display_name_invalid" || status === "display_name_unavailable") return "refused";
   return status === "rate_limited" ? "tooMany" : "failed";
+}
+
+// Whether the habit step may now say under which name the board is shown. Not while the habit is
+// being saved: what arrives then is not read by anyone, and must not count as seen.
+export function maySayShowing(now: { kind: string } | null, step: { busy: boolean; said: boolean }) {
+  return now !== null && now.kind !== "none" && !step.busy && !step.said;
 }
 
 // Something read for the signed-in person. clear() on every sign-in and

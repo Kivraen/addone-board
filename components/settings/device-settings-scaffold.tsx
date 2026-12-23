@@ -1,32 +1,28 @@
-import { Ionicons } from "@expo/vector-icons";
-import {StudioAction, StudioBack, StudioHeader} from "@/components/app/studio-controls";
-
 import { Stack, useRouter } from "expo-router";
-import { PropsWithChildren, ReactNode } from "react";
-import { Pressable, StyleProp, Text, View, ViewStyle } from "react-native";
+import { Children, Fragment, PropsWithChildren, ReactNode } from "react";
+import { ActivityIndicator, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
+import { StudioAction, StudioBack, StudioHeader } from "@/components/app/studio-controls";
+import { BoardBeside } from "@/components/layout/board-beside";
 import { ScreenScrollView } from "@/components/layout/screen-frame";
 import { GlassCard } from "@/components/ui/glass-card";
+import { Icon } from "@/components/ui/icon";
+import { Toggle } from "@/components/ui/toggle";
 import { theme } from "@/constants/theme";
 import { useDeviceSettingsDraft } from "@/hooks/use-device-settings-draft";
 import { withAlpha } from "@/lib/color";
 import { isDeviceControlReady } from "@/lib/device-recovery";
 import { deviceSettingsPath } from "@/lib/device-routes";
+import { isWideWebLayout, WIDE_PAGE } from "@/lib/web-layout";
 import { AddOneDevice } from "@/types/addone";
 
 // iOS and browsers draw the header in the page; Android uses the stack header.
 const hasPageHeader = process.env.EXPO_OS !== "android";
-const SETTINGS_SURFACE_PADDING_HORIZONTAL = 18;
-const SETTINGS_SURFACE_PADDING_VERTICAL = 18;
-const SETTINGS_LIST_GAP = 2;
-const SETTINGS_LIST_PADDING_VERTICAL = 8;
-const SETTINGS_ROW_MIN_HEIGHT = 66;
-const SETTINGS_ROW_TEXT_GAP = 3;
+const GROUP_PADDING = 18;
 
-export const SETTINGS_PAGE_GAP = 24;
+export const SETTINGS_PAGE_GAP = 32;
 export const SETTINGS_SURFACE_GAP = 18;
 export const SETTINGS_HEADER_GAP = 6;
-export const SETTINGS_HEADER_BOTTOM_SPACE = 16;
 export const SETTINGS_FIELD_GAP = 10;
 
 function HeaderActionButton({
@@ -64,24 +60,12 @@ function HeaderActionButton({
 }
 
 export function SettingsFieldLabel({ children }: PropsWithChildren) {
-  return (
-    <Text
-      style={{
-        color: theme.colors.textPrimary,
-        fontFamily: theme.typography.label.fontFamily,
-        fontSize: theme.typography.label.fontSize,
-        lineHeight: theme.typography.label.lineHeight,
-      }}
-    >
-      {children}
-    </Text>
-  );
+  return <Text style={{ color: theme.colors.textPrimary, fontSize: 17, lineHeight: 22, letterSpacing: -0.35 }}>{children}</Text>;
 }
 
 export function SettingsSectionTitle({ children }: PropsWithChildren) {
   return (
-    <Text accessibilityRole="header" style={{ color:theme.colors.textPrimary, fontSize:20,
-      fontWeight:"600", letterSpacing:-0.45, marginLeft:2, marginBottom:3 }}>
+    <Text accessibilityRole="header" style={{ color: theme.colors.textSecondary, fontSize: 15, lineHeight: 20, fontWeight: "500", letterSpacing: -0.15 }}>
       {children}
     </Text>
   );
@@ -89,125 +73,153 @@ export function SettingsSectionTitle({ children }: PropsWithChildren) {
 
 export function SettingsNote({ children, tone = "secondary" }: PropsWithChildren<{ tone?: "error" | "secondary" }>) {
   return (
-    <Text
-      selectable
-      style={{
-        color: tone === "error" ? theme.colors.statusErrorMuted : theme.colors.textSecondary,
-        fontFamily: theme.typography.body.fontFamily,
-        fontSize: 14,
-        lineHeight: 20,
-      }}
-    >
+    <Text selectable style={{ color: tone === "error" ? theme.colors.statusErrorMuted : theme.colors.textTertiary, fontSize: 14, lineHeight: 19, letterSpacing: -0.05 }}>
       {children}
     </Text>
   );
 }
 
-export function SettingsSurface({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
-  return (
-    <GlassCard
-      style={[
-        {
-          gap: SETTINGS_SURFACE_GAP,
-          paddingHorizontal: SETTINGS_SURFACE_PADDING_HORIZONTAL,
-          paddingVertical: SETTINGS_SURFACE_PADDING_VERTICAL,
-        },
-        style,
-      ]}
-    >
-      {children}
-    </GlassCard>
-  );
+export function SettingsDivider() {
+  return <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: withAlpha(theme.colors.textPrimary, 0.14) }} />;
 }
 
-export function SettingsListSurface({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+/** Rows that belong together on one surface, with a line between them, as in the iPhone's own settings. */
+export function SettingsGroup({ children, footer, title }: { children: ReactNode; footer?: string; title?: string }) {
+  const rows = Children.toArray(children);
   return (
-    <SettingsSurface
-      style={[
-        {
-          gap: SETTINGS_LIST_GAP,
-          paddingVertical: SETTINGS_LIST_PADDING_VERTICAL,
-        },
-        style,
-      ]}
-    >
-      {children}
-    </SettingsSurface>
+    <View style={{ gap: 10 }}>
+      {title ? (
+        <View style={{ paddingHorizontal: GROUP_PADDING }}>
+          <SettingsSectionTitle>{title}</SettingsSectionTitle>
+        </View>
+      ) : null}
+      <GlassCard style={{ paddingHorizontal: GROUP_PADDING, paddingVertical: 2 }}>
+        {rows.map((row, index) => (
+          <Fragment key={index}>
+            {index > 0 ? <SettingsDivider /> : null}
+            {row}
+          </Fragment>
+        ))}
+      </GlassCard>
+      {footer ? (
+        <View style={{ paddingHorizontal: GROUP_PADDING }}>
+          <SettingsNote>{footer}</SettingsNote>
+        </View>
+      ) : null}
+    </View>
   );
 }
 
 export function SettingsRow({
+  busy = false,
+  destructive = false,
   detail,
   onPress,
+  plain = false,
+  title,
+  trailing,
+  value,
+}: {
+  busy?: boolean;
+  destructive?: boolean;
+  /** A line under the title, only when the title does not say enough. */
+  detail?: string;
+  onPress?: () => void;
+  /** Acts on the spot, so it has no arrow. */
+  plain?: boolean;
+  title: string;
+  trailing?: ReactNode;
+  /** What it is set to now, on the right. */
+  value?: string;
+}) {
+  const opens = Boolean(onPress) && !destructive && !plain;
+  const body = (
+    <View style={{ minHeight: 54, paddingVertical: 11, flexDirection: "row", alignItems: "center", gap: 14 }}>
+      <View style={{ flexGrow: 1, flexShrink: detail || !value ? 1 : 0, gap: 2, maxWidth: "100%" }}>
+        <Text style={{ color: destructive ? theme.colors.statusErrorMuted : theme.colors.textPrimary, fontSize: 17, lineHeight: 22, letterSpacing: -0.35 }}>{title}</Text>
+        {detail ? <SettingsNote>{detail}</SettingsNote> : null}
+      </View>
+      {value || trailing || busy || opens ? (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: value ? 1 : 0, maxWidth: "62%" }}>
+          {value ? (
+            <Text numberOfLines={1} style={{ flexShrink: 1, color: theme.colors.textTertiary, fontSize: 17, lineHeight: 22, letterSpacing: -0.35 }}>
+              {value}
+            </Text>
+          ) : null}
+          {trailing}
+          {busy ? (
+            <ActivityIndicator color={theme.colors.textSecondary} size="small" />
+          ) : opens ? (
+            <Icon color={withAlpha(theme.colors.textPrimary, 0.34)} name="chevron" size={13} weight="semibold" />
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  );
+  if (!onPress) return body;
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}>
+      {body}
+    </Pressable>
+  );
+}
+
+export function SettingsSwitchRow({ detail, disabled, onChange, title, value }: { detail?: string; disabled?: boolean; onChange: (value: boolean) => void; title: string; value: boolean }) {
+  return <SettingsRow detail={detail} title={title} trailing={<Toggle disabled={disabled} label={title} onChange={onChange} value={value} />} />;
+}
+
+/** One of a few: the check mark on the left shows which. */
+export function SettingsChoiceRow({
+  detail,
+  disabled,
+  onPress,
+  selected,
   title,
   trailing,
 }: {
-  detail: ReactNode;
-  onPress?: () => void;
+  detail?: string;
+  disabled?: boolean;
+  onPress: () => void;
+  selected: boolean;
   title: string;
   trailing?: ReactNode;
 }) {
-  const body = (
-    <View
-      style={{
-        minHeight: SETTINGS_ROW_MIN_HEIGHT, paddingVertical: 9,
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "space-between",
-        gap: 14,
-      }}
-    >
-      <View style={{ flex: 1, gap: SETTINGS_ROW_TEXT_GAP }}>
-        <Text style={{color:title === "Factory reset and remove" ? theme.colors.statusErrorMuted : theme.colors.textPrimary, fontSize:17, fontWeight:"500", letterSpacing:-0.32}}>{title}</Text>
-        {typeof detail === "string" ? <SettingsNote>{detail}</SettingsNote> : detail}
-      </View>
-
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-        {trailing}
-        {onPress ? (
-          <Ionicons name="chevron-forward" color={theme.colors.textTertiary} size={17} />
-        ) : null}
-      </View>
-    </View>
-  );
-
-  if (!onPress) {
-    return body;
-  }
-
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={({pressed})=>({opacity:pressed ? 0.6 : 1})}
+    <Pressable
+      accessibilityLabel={detail ? `${title}, ${detail}` : title}
+      accessibilityRole="radio"
+      accessibilityState={{ checked: selected, disabled }}
+      aria-checked={selected}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => ({ minHeight: 54, paddingVertical: 11, flexDirection: "row", alignItems: "center", gap: 12, opacity: disabled ? 0.5 : pressed ? 0.6 : 1 })}
     >
-      {body}
+      <View style={{ width: 20, alignItems: "center" }}>{selected ? <Icon color={theme.colors.textPrimary} name="check" size={16} weight="semibold" /> : null}</View>
+      <View style={{ flex: 1, gap: 2 }}>
+        <SettingsFieldLabel>{title}</SettingsFieldLabel>
+        {detail ? <SettingsNote>{detail}</SettingsNote> : null}
+      </View>
+      {trailing}
     </Pressable>
   );
 }
 
 export function SettingsSwatchStrip({ colors }: { colors: string[] }) {
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
       {colors.map((color, index) => (
         <View
           key={`${color}-${index}`}
-          style={{
-            width: 14,
-            height: 14,
-            borderRadius: 7,
-            borderWidth: 1,
-            borderColor: withAlpha(theme.colors.textPrimary, 0.08),
-            backgroundColor: color,
-          }}
+          style={{ width: 14, height: 14, borderRadius: 4, borderCurve: "continuous", borderWidth: 1, borderColor: withAlpha(theme.colors.textPrimary, 0.14), backgroundColor: color }}
         />
       ))}
     </View>
   );
 }
 
-export function SettingsDivider() {
-  return <View style={{ height: 1, backgroundColor: withAlpha(theme.colors.textPrimary, 0.06) }} />;
-}
-
 export function DeviceSettingsScaffold({
+  board,
+  boardOnPhone = true,
   children,
   device,
   headerLeft,
@@ -216,6 +228,9 @@ export function DeviceSettingsScaffold({
   subtitle,
   title,
 }: {
+  /** The board these settings change. It stands beside them on a computer. */
+  board?: (settings: ReturnType<typeof useDeviceSettingsDraft>) => ReactNode;
+  boardOnPhone?: boolean;
   children: (settings: ReturnType<typeof useDeviceSettingsDraft>) => ReactNode;
   device: AddOneDevice;
   headerLeft?: () => ReactNode;
@@ -245,8 +260,9 @@ export function DeviceSettingsScaffold({
           />
         )
       : undefined);
-  const content = (
-    <View style={{ gap: SETTINGS_PAGE_GAP }}>
+  const wide = isWideWebLayout(useWindowDimensions().width);
+  const fields = (
+    <>
       {subtitle || settings.statusError || needsBoard ? (
         <View style={{ gap: SETTINGS_FIELD_GAP }}>
           {subtitle ? <SettingsNote>{subtitle}</SettingsNote> : null}
@@ -255,22 +271,30 @@ export function DeviceSettingsScaffold({
         </View>
       ) : null}
       <View style={{ gap: SETTINGS_PAGE_GAP }}>{children(settings)}</View>
-    </View>
+    </>
+  );
+  const content = board ? (
+    <BoardBeside board={board(settings)} gap={SETTINGS_PAGE_GAP} onPhone={boardOnPhone}>
+      {fields}
+    </BoardBeside>
+  ) : (
+    <View style={{ gap: SETTINGS_PAGE_GAP }}>{fields}</View>
   );
 
   if (hasPageHeader) {
     return (
       <>
         <ScreenScrollView
-          contentContainerStyle={{ paddingTop: process.env.EXPO_OS === "web" ? theme.layout.scrollTop : 5 }}
+          contentContainerStyle={{ paddingTop: 8 }}
           contentMaxWidth={theme.layout.narrowContentWidth}
+          {...(wide ? WIDE_PAGE : null)}
           header={
             <StudioHeader title={title} left={resolvedHeaderLeft?.()} action={showHeaderApply ?
               <StudioAction label={applyLabel} busy={settings.isSavingSettings} disabled={!settings.canApply} onPress={()=>void settings.apply()}/> : undefined} />
           }
           safeAreaEdges={["top", "left", "right", "bottom"]}
         >
-          {content}
+          {wide ? <View style={{ paddingTop: 20 }}>{content}</View> : content}
         </ScreenScrollView>
 
         <Stack.Screen

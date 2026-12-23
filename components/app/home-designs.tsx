@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Pressable, Text, useWindowDimensions } from "react-native";
 import type { PrimaryActionState } from "@/components/ui/primary-action-button";
 import type { SimpleBoardStats } from "@/lib/board-stats";
-import { StudioHome } from "./studio-home";
+import { StudioHome, StudioHomeWide } from "./studio-home";
 
 export const homeBackground = "#090A0B";
 
@@ -30,11 +30,13 @@ export type HomeDesignProps = {
   onRecovery: () => void;
   board: ReactNode;
   minHeight: number;
+  /** The check-in button on the page itself: a computer, where there is no bar to hold it. */
+  action?: ReactNode;
 };
 
 export function HomeDesign(p: HomeDesignProps) {
   const { width } = useWindowDimensions();
-  const side = Math.round(Math.min(width, 520) * 0.062);
+  const side = p.action ? 0 : Math.round(Math.min(width, 520) * 0.062);
   const notice = p.note ? (
     <Text
       accessibilityRole="alert"
@@ -67,5 +69,6 @@ export function HomeDesign(p: HomeDesignProps) {
       </Text>
     </Pressable>
   ) : null;
+  if (p.action) return <StudioHomeWide action={p.action} data={p} notice={notice} recovery={recovery} />;
   return <StudioHome data={p} notice={notice} recovery={recovery} />;
 }

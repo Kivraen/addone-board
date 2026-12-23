@@ -4,6 +4,7 @@ const TITLES: Record<string, string> = {
   appearance: "Appearance",
   colors: "Edit palette",
   "email-preferences": "Email preferences",
+  edit: "Edit profile",
   friends: "People",
   "friends-arrange": "Manage boards",
   "friends-board": "Shared board",
@@ -22,10 +23,16 @@ const TITLES: Record<string, string> = {
   visibility: "Who sees it",
 };
 
-export function webTitle(segments: readonly string[]) {
+const COMMUNITY_TITLES: Record<string, string> = { profile: "Blocked people", report: "Report" };
+
+export function webTitle(segments: readonly string[], handle?: string | null) {
   // The deepest known part of the route names the page; groups and ids have no title.
-  // community/profile is "People", not the Profile tab.
-  if (segments.includes("community")) return "People · AddOne";
+  const community = segments.indexOf("community");
+  if (community >= 0) {
+    const page = segments[community + 1];
+    if (page === "u" && handle) return `@${handle} · AddOne`;
+    return `${COMMUNITY_TITLES[page] ?? "People"} · AddOne`;
+  }
   for (let index = segments.length - 1; index >= 0; index -= 1) {
     const title = TITLES[segments[index]];
     if (title) return `${title} · AddOne`;

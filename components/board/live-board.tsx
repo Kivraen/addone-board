@@ -3,7 +3,7 @@ import { requireNativeView, requireOptionalNativeModule } from "expo";
 import { useMemo, useState } from "react";
 import { View, ViewProps } from "react-native";
 
-import { DeviceBoardStage } from "./device-board-stage";
+import { BoardPhoto } from "./board-photo";
 import { boardFrame } from "@/lib/board-frame";
 import { useBoardStyle } from "@/store/board-style";
 import { BoardPalette, PixelCellState, TodayPointer } from "@/types/addone";
@@ -53,8 +53,8 @@ export function LiveBoard({
       style={{ width: "100%", aspectRatio: 4 / 3 }}
     />
   ) : (
-    <View style={{ width: "100%", aspectRatio: 4 / 3, paddingHorizontal: 24, justifyContent: "center" }}>
-      <DeviceBoardStage cells={cells} palette={palette} accentColor={palette.dayOn} />
+    <View style={{ width: "100%", aspectRatio: 4 / 3, paddingHorizontal: "4%", justifyContent: "center" }}>
+      <BoardPhoto cells={cells} palette={palette} reflection />
     </View>
   );
 }

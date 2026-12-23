@@ -11,7 +11,6 @@
 // Text scales with the system size up to a cap that keeps 5 digits on a
 // 320 pt wide screen.
 
-import { Ionicons } from "@expo/vector-icons";
 import { useEffect, useRef } from "react";
 import { AccessibilityInfo, findNodeHandle, Linking, Platform, Text, View } from "react-native";
 
@@ -21,6 +20,7 @@ import {
   SetupStageScene,
   SetupStepHeader as StepHeader,
 } from "@/components/setup/setup-flow";
+import { Icon } from "@/components/ui/icon";
 import { theme } from "@/constants/theme";
 import { withAlpha } from "@/lib/color";
 import { DONT_PRESS, DONT_PRESS_YET, type HotspotSetupView, USB_SETUP_URL } from "@/lib/setup/hotspot-pairing";
@@ -80,7 +80,7 @@ function DigitRow({ code, spoken }: { code: string; spoken: string }) {
       accessible
       accessibilityLabel={`Code on the phone: ${spoken}`}
       accessibilityRole="text"
-      style={{ alignSelf: "stretch", flexDirection: "row", gap: theme.spacing[8], justifyContent: "center" }}
+      style={{ alignSelf: "stretch", flexDirection: "row", gap: theme.spacing[8] }}
     >
       {code.split("").map((digit, index) => (
         <View
@@ -89,11 +89,9 @@ function DigitRow({ code, spoken }: { code: string; spoken: string }) {
           style={{
             alignItems: "center",
             aspectRatio: 0.8,
-            backgroundColor: withAlpha(theme.colors.textPrimary, 0.05),
-            borderColor: withAlpha(theme.colors.textPrimary, 0.12),
+            backgroundColor: withAlpha(theme.colors.textPrimary, 0.09),
             borderCurve: "continuous",
             borderRadius: theme.radius.card,
-            borderWidth: 1,
             flex: 1,
             justifyContent: "center",
             maxWidth: 56,
@@ -132,15 +130,9 @@ function InstructionLine({
   text: string;
 }) {
   return (
-    <View style={{ alignItems: "center", flexDirection: "row", gap: theme.spacing[8], justifyContent: "center" }}>
+    <View style={{ alignItems: "center", flexDirection: "row", gap: theme.spacing[8] }}>
       {isCaution ? (
-        <Ionicons
-          accessibilityElementsHidden
-          color={theme.colors.textPrimary}
-          importantForAccessibility="no"
-          name="hand-left-outline"
-          size={theme.typography.body.lineHeight}
-        />
+        <Icon color={theme.colors.textPrimary} name="block" size={22} />
       ) : null}
       <Text
         accessibilityLabel={spoken}
@@ -151,7 +143,6 @@ function InstructionLine({
           ...theme.typography.body,
           color: isCaution || isStrong ? theme.colors.textPrimary : theme.colors.textSecondary,
           flexShrink: 1,
-          textAlign: "center",
         }}
       >
         {text}
@@ -196,7 +187,7 @@ export function HotspotPairingScene({ disableEnter = false, view }: { disableEnt
   return (
     <SetupStageScene disableEnter={disableEnter} sceneKey={`hotspot_${view.screen}`}>
       <SetupStageLayout>
-        <StepHeader hideTitle title={titleFor(view)} />
+        <StepHeader title={titleFor(view)} />
         <View style={{ gap: 22 }}>
           {view.code && (view.screen === "digits" || view.screen === "press") ? (
             <DigitRow code={view.code} spoken={view.code.split("").join(" ")} />

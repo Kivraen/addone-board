@@ -1184,7 +1184,7 @@ export function useDeviceActions() {
       isStartingWifiRecovery: false,
       removalDeadlineAt: null as string | null,
       removalPhase: "idle" as DeviceRemovalProgressState,
-      factoryResetAndRemove: async (_deviceId?: string) => demoTransport?.send("factory"),
+      factoryResetAndRemove: async (_deviceId: string, _confirmed: { reset: boolean }) => demoTransport?.send("factory"),
       previewCelebration: async (_params?: CelebrationPreviewRequest | string) => undefined,
       resetHistory: async (_params?: {
         boardMode?: BoardMode;
@@ -1309,7 +1309,7 @@ export function useDeviceActions() {
     isStartingWifiRecovery: wifiRecoveryMutation.isPending,
     removalDeadlineAt: deviceRemovalState.deadlineAt,
     removalPhase: deviceRemovalState.phase,
-    factoryResetAndRemove: async (deviceId?: string) => {
+    factoryResetAndRemove: async (deviceId: string, confirmed: { reset: boolean }) => {
       const targetDevice = await resolveFreshDevice(deviceId);
       if (!targetDevice) {
         throw new Error("No AddOne device is active.");
@@ -1320,6 +1320,14 @@ export function useDeviceActions() {
       }
 
       const remoteReset = targetDevice.isLive;
+      // The question said whether the board is reset. If that changed since, it is asked again.
+      if (remoteReset !== confirmed.reset) {
+        throw new Error(
+          remoteReset
+            ? "It came back online just now. Remove it again, and it is reset too."
+            : "It went offline just now, so it can’t be reset. Try again.",
+        );
+      }
       const nextActiveDeviceId = devices.find((device) => device.id !== targetDevice.id)?.id ?? null;
 
       hideRemovingDevice(targetDevice.id);

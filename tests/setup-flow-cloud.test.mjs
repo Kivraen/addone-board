@@ -433,7 +433,9 @@ test("lines: cancel on a new board answers cancelled:true and reopens the hotspo
   await until(flow.runner, (s) => s.state.name === "waiting_for_board" && s.state.ctx.boardEvent?.event === "wifi_connecting");
   const from = flow.events.length;
   flow.runner.cancel();
-  await new Promise((resolve) => setTimeout(resolve, 60));
+  for (let left = 100; left > 0 && flow.events.length === from; left -= 1) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
   assert.deepEqual(flow.events.slice(from), [{ event: "hotspot_reopened", reason: "no_network" }]);
   assert.equal(flow.board.world.cancels, 1);
   flow.runner.dispose();

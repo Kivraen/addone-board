@@ -9,7 +9,7 @@ export function WebDocumentTitle() {
   const pathname = usePathname();
 
   useEffect(() => {
-    const title = webTitle(segments);
+    const title = webTitle(segments, /^\/community\/u\/@?([a-z0-9_]+)/i.exec(pathname)?.[1]);
     document.title = title;
     // The navigators set their own title after a transition; put ours back.
     const observer = new MutationObserver(() => {

@@ -3,6 +3,7 @@ import { Redirect, Stack, usePathname, useSegments } from "expo-router";
 import { useEffect, useRef } from "react";
 import { View } from "react-native";
 
+import { StackMotion } from "@/components/app/stack-motion";
 import { BootScreen } from "@/components/app/boot-screen";
 import { theme } from "@/constants/theme";
 import { useAuth } from "@/hooks/use-auth";
@@ -43,9 +44,7 @@ export default function AppLayout() {
   // segments for (app)/onboarding/index = ["(app)", "onboarding"]; for
   // (app)/devices/[deviceId]/recovery = ["(app)", "devices", "[deviceId]", "recovery"].
   // Match on any segment being in the exempt set so both forms are caught.
-  const activeRouteIsLegalExempt = segments.some((segment) =>
-    LEGAL_GATE_EXEMPT_SEGMENTS.has(segment),
-  );
+  const activeRouteIsLegalExempt = segments.some((segment) => LEGAL_GATE_EXEMPT_SEGMENTS.has(segment));
 
   if (mode === "cloud" && (status === "loading" || (status === "signedIn" && legalAcceptanceStatus === "checking"))) {
     return <BootScreen />;
@@ -61,24 +60,26 @@ export default function AppLayout() {
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.bgBase }}>
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          animation: reduced ? "none" : "default",
-          animationTypeForReplace: "push",
-          contentStyle: { backgroundColor: theme.colors.bgBase },
-        }}
-      >
-        <Stack.Screen name="(tabs)" />
-        <Stack.Screen
-          name="onboarding/index"
-          options={{
+      <StackMotion>
+        <Stack
+          screenOptions={{
+            headerShown: false,
             animation: reduced ? "none" : "default",
+            animationTypeForReplace: "push",
             contentStyle: { backgroundColor: theme.colors.bgBase },
           }}
-        />
-        <Stack.Screen name="devices/[deviceId]" options={{ contentStyle: { backgroundColor: theme.colors.bgBase } }} />
-      </Stack>
+        >
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen
+            name="onboarding/index"
+            options={{
+              animation: reduced ? "none" : "default",
+              contentStyle: { backgroundColor: theme.colors.bgBase },
+            }}
+          />
+          <Stack.Screen name="devices/[deviceId]" options={{ contentStyle: { backgroundColor: theme.colors.bgBase } }} />
+        </Stack>
+      </StackMotion>
     </View>
   );
 }

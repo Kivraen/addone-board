@@ -1,8 +1,9 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useIsFocused } from "@react-navigation/native";
 import { useEffect, useRef } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, View, useWindowDimensions } from "react-native";
 
+import { usesDock } from "@/lib/web-layout";
 import { showsHomePageDots } from "@/lib/owned-boards";
 import { HomePagerDots } from "./home-board-pager";
 import type { HomePagerNavProps } from "./home-pager-nav";
@@ -52,6 +53,7 @@ function Arrow({ direction, disabled, onPress }: { direction: "back" | "forward"
  * stays hidden (the screen looks as it did); the arrow keys still reach "Add a board".
  */
 export function HomePagerNav({ pages, index, onGo }: HomePagerNavProps) {
+  const { width } = useWindowDimensions();
   const focused = useIsFocused();
   const latest = useRef({ index, onGo, pageCount: pages.length });
   latest.current = { index, onGo, pageCount: pages.length };
@@ -80,6 +82,11 @@ export function HomePagerNav({ pages, index, onGo }: HomePagerNavProps) {
 
   if (!showsHomePageDots(pages)) {
     return null;
+  }
+
+  // A finger swipes, so a phone gets the dots alone, as in the iPhone app.
+  if (usesDock(width)) {
+    return <HomePagerDots pages={pages} index={index} onGo={onGo} />;
   }
 
   return (

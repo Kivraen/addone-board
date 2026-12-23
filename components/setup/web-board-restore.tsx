@@ -1,14 +1,18 @@
 import { Stack, useRouter } from "expo-router";
 import { ReactNode, useState } from "react";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Text, useWindowDimensions, View } from "react-native";
 
 import { StudioBack, StudioHeader } from "@/components/app/studio-controls";
-import { ConfirmPanel } from "@/components/community/community-ui";
-import { NoticeButton } from "@/components/setup/web-usb-setup-notice";
+import { SettingsChoiceRow, SettingsGroup } from "@/components/settings/device-settings-scaffold";
+import { OwnBoard } from "@/components/board/own-board";
+import { BoardBeside } from "@/components/layout/board-beside";
 import { ScreenScrollView } from "@/components/layout/screen-frame";
+import { Button } from "@/components/ui/button";
 import { theme } from "@/constants/theme";
 import { useDeviceActions, useDevices } from "@/hooks/use-devices";
+import { askFirst } from "@/lib/dialog";
 import { listReplacementRestoreCandidates } from "@/lib/device-recovery";
+import { isWideWebLayout, WIDE_PAGE } from "@/lib/web-layout";
 import { AddOneDevice } from "@/types/addone";
 
 type RestorePhase = "idle" | "working" | "done";
@@ -35,7 +39,7 @@ export function RestoreResetBoardScreen({ device }: { device: AddOneDevice }) {
   }
 
   return (
-    <RestoreLayout title={phase === "done" ? "Your board is back" : phase === "working" ? "Restoring your board" : "Bring your days back?"}>
+    <RestoreLayout device={device} title={phase === "done" ? "Your board is back" : phase === "working" ? "Restoring your board" : "Bring your days back?"}>
       <RestoreText>
         {phase === "done"
           ? `${device.name} has its habit and days again.`
@@ -44,7 +48,7 @@ export function RestoreResetBoardScreen({ device }: { device: AddOneDevice }) {
             : "This board was reset. Your account still has its habit and days. Bringing them back replaces anything on the board now."}
       </RestoreText>
       <RestoreStatus error={error} working={phase === "working"} />
-      {phase === "idle" ? <NoticeButton label={error ? "Try again" : "Bring my days back"} onPress={() => void restore()} primary /> : null}
+      {phase === "idle" ? <Button label={error ? "Try again" : "Bring my days back"} onPress={() => void restore()} /> : null}
       {phase === "done" ? <HomeButton /> : null}
     </RestoreLayout>
   );
@@ -57,7 +61,6 @@ export function MoveHabitScreen({ device }: { device: AddOneDevice }) {
   const [selectedBoardId, setSelectedBoardId] = useState<string | null>(null);
   const [phase, setPhase] = useState<RestorePhase>("idle");
   const [error, setError] = useState<string | null>(null);
-  const [isConfirming, setIsConfirming] = useState(false);
   const candidates = listReplacementRestoreCandidates(devices, device.id);
   const selected = candidates.find((candidate) => candidate.boardId === selectedBoardId) ?? candidates[0] ?? null;
 
@@ -65,7 +68,15 @@ export function MoveHabitScreen({ device }: { device: AddOneDevice }) {
     if (!selected) {
       return;
     }
-    setIsConfirming(false);
+    const sure = await askFirst({
+      title: `Move ${selected.boardName}?`,
+      body: "Its habit and days move to this board. The old board leaves your account, and anything recorded here is replaced.",
+      confirm: "Move habit",
+      destructive: true,
+    });
+    if (!sure) {
+      return;
+    }
     setPhase("working");
     setError(null);
     try {
@@ -83,7 +94,7 @@ export function MoveHabitScreen({ device }: { device: AddOneDevice }) {
 
   if (phase === "done") {
     return (
-      <RestoreLayout title="Habit moved">
+      <RestoreLayout device={device} title="Habit moved">
         <RestoreText>{`${device.name} is on this board now, with all its days.`}</RestoreText>
         <HomeButton />
       </RestoreLayout>
@@ -92,7 +103,7 @@ export function MoveHabitScreen({ device }: { device: AddOneDevice }) {
 
   if (!selected && phase === "idle") {
     return (
-      <RestoreLayout title="Move a habit here">
+      <RestoreLayout device={device} title="Move a habit here">
         <RestoreText>There is no other board in your account to move a habit from.</RestoreText>
         <HomeButton />
       </RestoreLayout>
@@ -100,77 +111,47 @@ export function MoveHabitScreen({ device }: { device: AddOneDevice }) {
   }
 
   return (
-    <RestoreLayout title="Move a habit here">
+    <RestoreLayout device={device} title="Move a habit here">
       <RestoreText>
         Choose the board this one replaces. Its habit and days move here, and the old board leaves your account.
         Anything recorded on this board is replaced.
       </RestoreText>
-      <View accessibilityRole="radiogroup" style={{ gap: 12 }}>
-        {candidates.map((candidate) => {
-          const checked = candidate.boardId === selected?.boardId;
-          return (
-            <Pressable
-              key={candidate.boardId}
-              accessibilityRole="radio"
-              accessibilityState={{ checked, disabled: phase === "working" }}
-              aria-checked={checked}
+      <View accessibilityRole="radiogroup">
+        <SettingsGroup>
+          {candidates.map((candidate) => (
+            <SettingsChoiceRow
               disabled={phase === "working"}
-              onPress={() => {
-                setSelectedBoardId(candidate.boardId);
-                setIsConfirming(false);
-              }}
-              style={{
-                backgroundColor: theme.colors.bgElevated,
-                borderColor: checked ? theme.colors.accentSuccess : theme.colors.borderStrong,
-                borderRadius: theme.radius.card,
-                borderWidth: 1,
-                padding: 18,
-              }}
-            >
-              <Text style={{ color: theme.colors.textPrimary, fontSize: 18, fontWeight: "600" }}>
-                {candidate.boardName}
-              </Text>
-            </Pressable>
-          );
-        })}
+              key={candidate.boardId}
+              onPress={() => setSelectedBoardId(candidate.boardId)}
+              selected={candidate.boardId === selected?.boardId}
+              title={candidate.boardName}
+            />
+          ))}
+        </SettingsGroup>
       </View>
       {device.isLive || phase === "working" ? null : (
         <RestoreText>This board is offline. Connect it first, then move the habit.</RestoreText>
       )}
       <RestoreStatus error={error} working={phase === "working"} />
-      {isConfirming && selected && device.isLive ? (
-        <ConfirmPanel
-          body="Its habit and days move to this board. The old board leaves your account, and anything recorded here is replaced."
-          confirmLabel="Move habit"
-          destructive
-          onCancel={() => setIsConfirming(false)}
-          onConfirm={() => void move()}
-          title={`Move ${selected.boardName}?`}
-        />
-      ) : (
-        <NoticeButton
-          disabled={phase === "working" || !device.isLive}
-          label={phase === "working" ? "Moving…" : "Move habit"}
-          onPress={() => setIsConfirming(true)}
-          primary
-        />
-      )}
+      <Button disabled={!device.isLive} label="Move habit" loading={phase === "working"} onPress={() => void move()} />
     </RestoreLayout>
   );
 }
 
-function RestoreLayout({ children, title }: { children: ReactNode; title: string }) {
+function RestoreLayout({ children, device, title }: { children: ReactNode; device: AddOneDevice; title: string }) {
   const router = useRouter();
-
+  const wide = isWideWebLayout(useWindowDimensions().width);
   return (
-    <ScreenScrollView contentMaxWidth={theme.layout.narrowContentWidth}>
+    <ScreenScrollView contentMaxWidth={theme.layout.narrowContentWidth} {...(wide ? WIDE_PAGE : null)}>
       <Stack.Screen options={{ headerShown: false }} />
       <View style={{ gap: 24 }}>
         <StudioHeader
           left={<StudioBack onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} />}
           title={title}
         />
-        {children}
+        <BoardBeside board={<OwnBoard device={device} />} gap={24} onPhone={false}>
+          {children}
+        </BoardBeside>
       </View>
     </ScreenScrollView>
   );
@@ -193,5 +174,5 @@ function RestoreStatus({ error, working }: { error: string | null; working: bool
 
 function HomeButton() {
   const router = useRouter();
-  return <NoticeButton label="Go to Home" onPress={() => router.dismissTo("/")} primary />;
+  return <Button label="Go to Home" onPress={() => router.dismissTo("/")} />;
 }

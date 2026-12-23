@@ -208,6 +208,16 @@ test("perSignIn: a sign-in or sign-out forgets the value, and an answer asked be
   assert.deepEqual(kept.get(), { name: "Second" });
 });
 
+test("the line about who sees the board waits while the habit is saved, and is said once", () => {
+  const { maySayShowing } = m.pageRules;
+  const now = { kind: "show" };
+  assert.equal(maySayShowing(null, { busy: false, said: false }), false);
+  assert.equal(maySayShowing({ kind: "none" }, { busy: false, said: false }), false);
+  assert.equal(maySayShowing(now, { busy: true, said: false }), false, "arrived after Finish was pressed: not seen");
+  assert.equal(maySayShowing(now, { busy: false, said: true }), false);
+  assert.equal(maySayShowing(now, { busy: false, said: false }), true);
+});
+
 test("practice: a board started over is finished with its days and keeps its habit", async () => {
   const flow = await flowFor("started_over");
   await toSignIn(flow);
@@ -1210,7 +1220,7 @@ test("cloud as built: recipe_id picks the mode, the answer's recipe_id is what t
 // --- The name others see ------------------------------------------------------------
 
 test("first and last name: both or neither, 40 characters together", () => {
-  const { checkNames } = m.pageRules;
+  const { checkNames } = m.communityRules;
   assert.deepEqual(checkNames(" Ann ", "de  Vries"), { first: "Ann", last: "de Vries", ok: true, shown: "Ann de Vries" });
   assert.equal(checkNames(" ", "").shown, null);
   assert.equal(checkNames("Ann", " ").problem, "missingLast");

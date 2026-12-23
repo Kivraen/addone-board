@@ -1,17 +1,30 @@
 import { LinearGradient } from "expo-linear-gradient";
 import Svg, { Defs, RadialGradient, Stop, Rect } from "react-native-svg";
-import { SymbolView } from "expo-symbols";
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { useMemo, type ReactNode } from "react";
 import { requireOptionalNativeModule } from "expo";
+import { Icon } from "@/components/ui/icon";
 import { homeText, type MeasureHomeText } from "@/lib/home-type";
 import type { SimpleBoardStats } from "@/lib/board-stats";
 import type { HomeDesignProps } from "./home-designs";
 
+let pen: CanvasRenderingContext2D | null = null;
+function measureInBrowser(lines: string[], size: number, spacing: number, title: boolean) {
+  pen ??= document.createElement("canvas").getContext("2d");
+  if (!pen) return lines.map(() => 0);
+  pen.font = `${title ? 600 : 400} ${size}px ${SYSTEM_FONT}`;
+  // Room for a pixel of rounding between the canvas and the page.
+  return lines.map((line) => pen!.measureText(line).width + spacing * line.length + 2);
+}
+// The same list react-native-web uses for "System".
+const SYSTEM_FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+
 const boardModule = requireOptionalNativeModule<{ measureHomeText?: MeasureHomeText }>("AddOneBoard");
 const measure: MeasureHomeText | undefined = boardModule?.measureHomeText
   ? (...args) => boardModule.measureHomeText!(...args)
-  : undefined;
+  : process.env.EXPO_OS === "web" && typeof document !== "undefined"
+    ? measureInBrowser
+    : undefined;
 
 const accent = "#A5F6CE";
 const white = "#F8F9FA";
@@ -118,7 +131,7 @@ function Register({ data: p }: { data: HomeDesignProps }) {
             <Text
               adjustsFontSizeToFit
               numberOfLines={1}
-              style={{ fontSize: 14, color: gray, fontWeight: "500", letterSpacing: -0.12 }}
+              style={{ fontSize: small ? 12 : 14, color: gray, fontWeight: "500", letterSpacing: small ? -0.3 : -0.12 }}
             >
               {label}
             </Text>
@@ -192,7 +205,7 @@ function Register({ data: p }: { data: HomeDesignProps }) {
             <Text
               adjustsFontSizeToFit
               numberOfLines={1}
-              style={{ fontSize: 14, color: gray, fontWeight: "500", letterSpacing: -0.12 }}
+              style={{ fontSize: small ? 12 : 14, color: gray, fontWeight: "500", letterSpacing: small ? -0.3 : -0.12 }}
             >
               {label}
             </Text>
@@ -228,54 +241,49 @@ function StudioLight() {
   );
 }
 
-export function StudioHome({
-  data: p,
-  notice,
-  recovery,
-}: {
-  data: HomeDesignProps;
-  notice: ReactNode;
-  recovery: ReactNode;
-}) {
-  const { width, fontScale } = useWindowDimensions();
-  const side = Math.round(Math.min(width, 520) * 0.062);
-  const done = p.state === "done";
+function detailOf(p: HomeDesignProps) {
+  if (p.state !== "done") return p.subtitle;
+  return !p.simple && p.count >= p.target ? "Checked in · Weekly goal reached" : "Checked in today";
+}
+
+function StatusRow({ data: p }: { data: HomeDesignProps }) {
   const online = p.status === "Connected";
-  const available = Math.min(width, 520) - 2 * side;
-  const detail = done
-    ? !p.simple && p.count >= p.target
-      ? "Checked in · Weekly goal reached"
-      : "Checked in today"
-    : p.subtitle;
-  const { text: heading, ...headingStyle } = useMemo(
-    () => homeText(p.name, available, fontScale, true, measure),
-    [p.name, available, fontScale],
+  return (
+    <View style={[s.row, { gap: 16 }]}>
+      <View style={[s.row, { gap: 8 }]}>
+        {p.refreshing ? (
+          <ActivityIndicator size="small" />
+        ) : (
+          <View
+            style={{
+              width: 8,
+              height: 8,
+              borderRadius: 4,
+              backgroundColor: online ? accent : p.statusColor,
+              boxShadow: online ? "0 0 10px #6FFFBFBA" : undefined,
+            }}
+          />
+        )}
+        <Text maxFontSizeMultiplier={1.15} style={{ color: "#C6CACB", fontSize: 14, fontWeight: "500" }}>
+          {p.status}
+        </Text>
+      </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Board settings"
+        onPress={p.onSettings}
+        style={({ pressed }) => pressed && s.press}
+      >
+        <LinearGradient colors={["#2A2C2F", "#17181A"]} style={s.circle}>
+          <Icon color={white} name="settings" size={21} />
+        </LinearGradient>
+      </Pressable>
+    </View>
   );
-  const { text: summary, ...summaryStyle } = useMemo(
-    () => homeText(detail, available, fontScale, false, measure),
-    [detail, available, fontScale],
-  );
-  // The case starts about 17.5% of the board width below the top of
-  // its image. Count that breathing room once, even on tall screens.
-  const boardWidth = Math.min(width, 520);
-  const room = Math.max(0, Math.min(1, (p.minHeight - 535) / 240));
-  const tight = p.minHeight < 580 && heading.includes("\n") && summary.includes("\n");
-  const boardOffset = Math.round(38 + 42 * room - boardWidth * 0.175) - (tight ? 6 : 0);
-  const board = (
-    <Pressable
-      accessibilityLabel="Open board history"
-      accessibilityRole="button"
-      onPress={p.onHistory}
-      style={{
-        marginTop: boardOffset,
-        marginBottom: -Math.round(boardWidth * 0.12),
-      }}
-    >
-      <StudioLight />
-      {p.board}
-    </Pressable>
-  );
-  const date = (
+}
+
+function DateRow({ data: p }: { data: HomeDesignProps }) {
+  return (
     <View style={s.spread}>
       <Text
         style={{
@@ -308,13 +316,7 @@ export function StudioHome({
             },
           ]}
         >
-          <SymbolView
-            name="clock.arrow.circlepath"
-            size={15}
-            weight="medium"
-            tintColor="#E5E6E8"
-            style={{ width: 18, height: 18 }}
-          />
+          <Icon color="#E5E6E8" name="history" size={15} />
           <Text maxFontSizeMultiplier={1.2} style={{ color: "#E5E6E8", fontSize: 14, fontWeight: "500" }}>
             History
           </Text>
@@ -322,9 +324,94 @@ export function StudioHome({
       </Pressable>
     </View>
   );
+}
+
+/** Home on a computer: the board as large as the window allows, with the phone's page beside it. */
+export function StudioHomeWide({ action, data: p, notice, recovery }: { action: ReactNode; data: HomeDesignProps; notice: ReactNode; recovery: ReactNode }) {
+  const { width } = useWindowDimensions();
+  const detail = detailOf(p);
+  const roomy = width >= 1280;
+  return (
+    <View style={{ minHeight: p.minHeight, flexDirection: "row", alignItems: "center", paddingHorizontal: roomy ? 40 : 24, gap: roomy ? 72 : 36 }}>
+      <Pressable accessibilityLabel="Open board history" accessibilityRole="button" onPress={p.onHistory} style={{ flex: 1, minWidth: 0 }}>
+        {p.board}
+      </Pressable>
+      <View style={{ width: roomy ? 380 : 320, gap: 30 }}>
+        <View style={{ gap: 20 }}>
+          <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
+            <StatusRow data={p} />
+          </View>
+          <View style={{ gap: 4 }}>
+            <DateRow data={p} />
+            <Text
+              accessibilityRole="header"
+              numberOfLines={3}
+              style={{ color: white, fontSize: p.name.length > 35 ? 32 : 42, lineHeight: p.name.length > 35 ? 38 : 48, fontWeight: "600", letterSpacing: -1.4 }}
+            >
+              {p.name}
+            </Text>
+            {detail ? (
+              <Text accessibilityLiveRegion="polite" style={{ color: p.state === "done" ? accent : gray, fontSize: 18, lineHeight: 25, letterSpacing: -0.3 }}>
+                {detail}
+              </Text>
+            ) : null}
+          </View>
+        </View>
+        <Register data={p} />
+        <View style={{ gap: 12 }}>
+          {notice}
+          {recovery ?? action}
+        </View>
+      </View>
+    </View>
+  );
+}
+
+export function StudioHome({
+  data: p,
+  notice,
+  recovery,
+}: {
+  data: HomeDesignProps;
+  notice: ReactNode;
+  recovery: ReactNode;
+}) {
+  const { width, fontScale } = useWindowDimensions();
+  const side = Math.round(Math.min(width, 520) * 0.062);
+  const done = p.state === "done";
+  const available = Math.min(width, 520) - 2 * side;
+  const detail = detailOf(p);
+  const { text: heading, ...headingStyle } = useMemo(
+    () => homeText(p.name, available, fontScale, true, measure),
+    [p.name, available, fontScale],
+  );
+  const { text: summary, ...summaryStyle } = useMemo(
+    () => homeText(detail, available, fontScale, false, measure),
+    [detail, available, fontScale],
+  );
+  // The case starts about 17.5% of the board width below the top of
+  // its image. Count that breathing room once, even on tall screens.
+  const boardWidth = Math.min(width, 520);
+  const room = Math.max(0, Math.min(1, (p.minHeight - 535) / 240));
+  const tight = p.minHeight < 580 && heading.includes("\n") && summary.includes("\n");
+  const boardOffset = Math.round(38 + 42 * room - boardWidth * 0.175) - (tight ? 6 : 0);
+  const board = (
+    <Pressable
+      accessibilityLabel="Open board history"
+      accessibilityRole="button"
+      onPress={p.onHistory}
+      style={{
+        marginTop: boardOffset,
+        marginBottom: -Math.round(boardWidth * 0.12),
+      }}
+    >
+      <StudioLight />
+      {p.board}
+    </Pressable>
+  );
   const habit = (
     <View style={{ marginHorizontal: side, gap: 3 }}>
-      {date}
+      <DateRow data={p} />
       <Text
         accessibilityRole="header"
         accessibilityLabel={p.name}
@@ -359,42 +446,7 @@ export function StudioHome({
               resizeMode="contain"
             />
           </View>
-          <View style={[s.row, { gap: 16 }]}>
-            <View style={[s.row, { gap: 8 }]}>
-              {p.refreshing ? (
-                <ActivityIndicator size="small" />
-              ) : (
-                <View
-                  style={{
-                    width: 8,
-                    height: 8,
-                    borderRadius: 4,
-                    backgroundColor: online ? accent : p.statusColor,
-                    boxShadow: online ? "0 0 10px #6FFFBFBA" : undefined,
-                  }}
-                />
-              )}
-              <Text maxFontSizeMultiplier={1.15} style={{ color: "#C6CACB", fontSize: 14, fontWeight: "500" }}>
-                {p.status}
-              </Text>
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Board settings"
-              onPress={p.onSettings}
-              style={({ pressed }) => pressed && s.press}
-            >
-              <LinearGradient colors={["#2A2C2F", "#17181A"]} style={s.circle}>
-                <SymbolView
-                  name="gearshape"
-                  size={21}
-                  weight="medium"
-                  tintColor={white}
-                  style={{ width: 24, height: 24 }}
-                />
-              </LinearGradient>
-            </Pressable>
-          </View>
+          <StatusRow data={p} />
         </View>
         {board}
       </View>

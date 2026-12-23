@@ -1,47 +1,44 @@
+import { showDialog } from "@/lib/dialog";
 import { LiveBoard } from "@/components/board/live-board";
-import { Ionicons } from "@expo/vector-icons";
 import { StatusBar } from "expo-status-bar";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Alert, InteractionManager, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, InteractionManager, View } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 
 import { ScreenFrame } from "@/components/layout/screen-frame";
 import {
   SetupActionButton as ActionButton,
-  SetupBodyText as BodyText,
+  SetupBottomActionBar,
+  SetupError,
   SetupFeedbackOverlay,
-  SetupInlineButton,
-  SetupPasswordField as PasswordField,
+  SetupNumberedSteps,
   SetupProgressList,
   SetupRouteHeader,
   SetupSelectionCard as SelectionCard,
-  SetupSelectionField as SelectionField,
-  SetupBottomActionBar,
   SetupStageLayout,
   SetupStageScene,
-  SetupStageSwap,
   SetupStepHeader as StepHeader,
-  SetupTextField as TextField,
-  SetupWifiScanState,
 } from "@/components/setup/setup-flow";
+import { HomeWifiStep } from "@/components/setup/home-wifi-step";
 import { HotspotPairingActionBar, HotspotPairingScene } from "@/components/setup/hotspot-pairing-scene";
 import { OnboardingHandoffAnimation } from "@/components/setup/onboarding-handoff-animation";
 import { markMoveHabitOffered } from "@/components/setup/setup-follow-up";
 import { WebUsbSetupNotice } from "@/components/setup/web-usb-setup-notice";
 import { PalettePreviewBoard } from "@/components/settings/palette-color-editor";
-import { SettingsSwatchStrip } from "@/components/settings/device-settings-scaffold";
-import { ChoicePill } from "@/components/ui/choice-pill";
+import { SettingsChoiceRow, SettingsGroup, SettingsNote, SettingsSwatchStrip } from "@/components/settings/device-settings-scaffold";
+import { GoalPicker } from "@/components/settings/goal-picker";
+import { HabitFields } from "@/components/settings/habit-fields";
 import { WifiNetworkPicker } from "@/components/ui/wifi-network-picker";
 import { boardPalettes } from "@/constants/palettes";
 import { theme } from "@/constants/theme";
 import { useBoardChoice, useCommunityActions, useCommunityMe } from "@/hooks/use-community";
+import { useSocialProfile } from "@/hooks/use-social-profile";
 import { useDeviceActions, useDevices } from "@/hooks/use-devices";
 import { useDeviceAp } from "@/hooks/use-device-ap";
 import { useOnboarding } from "@/hooks/use-onboarding";
 import { useSetupFlowController } from "@/hooks/use-setup-flow-controller";
-import { withAlpha } from "@/lib/color";
-import { NEW_BOARD_SHOWN_COPY, newBoardVisibility } from "@/lib/community/rules";
+import { newBoardShownCopy, newBoardVisibility } from "@/lib/community/rules";
 import { listReplacementRestoreCandidates } from "@/lib/device-recovery";
 import { STARTUP_MARK_COLOR, startupMarkCells } from "@/lib/startup-mark";
 import {
@@ -56,8 +53,6 @@ import { boardSupportsModes } from "@/lib/board-recipe";
 import {
   DEFAULT_HABIT_NAME,
   DEFAULT_WEEKLY_TARGET,
-  HABIT_NAME_MAX_LENGTH,
-  MINIMUM_GOAL_MAX_LENGTH,
   normalizeMinimumGoalForSave,
 } from "@/lib/habit-details";
 import { analytics } from "@/lib/observability";
@@ -65,7 +60,6 @@ import { useAppUiStore } from "@/store/app-ui-store";
 import { AddOneDevice, BoardMode, BoardPalette, RestoreChoice, SetupFlowStage } from "@/types/addone";
 
 const CLAIMED_SESSION_DEVICE_GRACE_MS = 15000;
-const ONBOARDING_FIELD_GAP = 16;
 const ONBOARDING_DEVICE_REFRESH_MS = 1500;
 const ONBOARDING_COMMAND_WAIT_TIMEOUT_MS = 30_000;
 const ONBOARDING_TOTAL_STEPS = 4;
@@ -118,55 +112,6 @@ function normalizeOnboardingText(value?: string | null) {
   return (value ?? "").replace(/\s+/g, " ").trim();
 }
 
-function OnboardingPaletteOption({
-  active,
-  colors,
-  label,
-  onPress,
-}: {
-  active: boolean;
-  colors: string[];
-  label: string;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      style={{
-        // Compact enough that all four palettes sit above "Finish setup" on a 6.1" phone.
-        minHeight: 46,
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "space-between",
-        gap: 14,
-        borderRadius: theme.radius.card,
-        borderCurve: "continuous",
-        borderWidth: 1,
-        borderColor: active ? withAlpha(theme.colors.textPrimary, 0.16) : withAlpha(theme.colors.textPrimary, 0.06),
-        backgroundColor: active ? withAlpha(theme.colors.textPrimary, 0.08) : withAlpha(theme.colors.bgBase, 0.42),
-        paddingHorizontal: 15,
-        paddingVertical: 10,
-      }}
-    >
-      <Text
-        style={{
-          flex: 1,
-          color: theme.colors.textPrimary,
-          fontFamily: active ? theme.typography.label.fontFamily : theme.typography.body.fontFamily,
-          fontSize: theme.typography.label.fontSize,
-          lineHeight: theme.typography.label.lineHeight,
-        }}
-      >
-        {label}
-      </Text>
-
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-        <SettingsSwatchStrip colors={colors} />
-      </View>
-    </Pressable>
-  );
-}
-
 /**
  * Browsers cannot join the board's own Wi-Fi hotspot, so connecting a board goes over USB on the
  * setup page. Once the board is in the account, the rest of setup is the same screen as on the phone.
@@ -202,6 +147,7 @@ function OnboardingScreen() {
   const markOnboardingCompleted = useAppUiStore((state) => state.markOnboardingCompleted);
   const { activeDevice, devices, isLoading: areDevicesLoading } = useDevices();
   const { me: communityMe } = useCommunityMe();
+  const { isProfileKnown, profile } = useSocialProfile();
   const { choice: boardChoice } = useBoardChoice(communityMe?.available === true);
   const { setBoardsShown } = useCommunityActions();
   const {
@@ -261,19 +207,12 @@ function OnboardingScreen() {
   const [suppressInitialSceneAnimation, setSuppressInitialSceneAnimation] = useState(true);
   const [isBoardHandoffSettled, setIsBoardHandoffSettled] = useState(false);
   const [completionPhase, setCompletionPhase] = useState<OnboardingCompletionPhase>("idle");
-  const [transientFeedback, setTransientFeedback] = useState<{
-    body: string;
-    title: string;
-    tone: "error" | "neutral" | "success";
-  } | null>(null);
   const normalizedHabitName = normalizeOnboardingText(habitNameInput);
   const boardCanUseSimple = !activeDevice || boardSupportsModes(activeDevice);
   const habitMode: BoardMode = boardCanUseSimple ? habitModeChoice : "goal";
   const normalizedMinimumGoal = normalizeMinimumGoalForSave(minimumGoalInput);
   const savedMinimumGoal = normalizedMinimumGoal;
   const isHabitStepReady = normalizedHabitName.length > 0 && normalizedMinimumGoal.length > 0;
-  const habitNameInvalid = hasAttemptedHabitContinue && normalizedHabitName.length === 0;
-  const minimumGoalInvalid = hasAttemptedHabitContinue && normalizedMinimumGoal.length === 0;
 
   function resetOnboardingDraftInputs() {
     setHabitNameInput(DEFAULT_HABIT_NAME);
@@ -366,7 +305,9 @@ function OnboardingScreen() {
   const replacementRestoreCandidates = claimedDeviceReady
     ? listReplacementRestoreCandidates(devices, activeDevice.id)
     : [];
+  // Not before the real name is known: it is said here first. Otherwise People asks later.
   const showsNewBoard =
+    isProfileKnown &&
     newBoardVisibility({ choice: boardChoice, hadEarlierBoard: devices.length > 1 || replacementRestoreCandidates.length > 0 }) === "shown";
   const selectedRestoreCandidate =
     replacementRestoreCandidates.find((candidate) => candidate.boardId === selectedRestoreBoardId) ??
@@ -500,23 +441,17 @@ function OnboardingScreen() {
     controller.pairing.active && (activeStage === "scan_home_wifi" || activeStage === "choose_home_wifi");
   const showHomeWifiStage = !showPairingStage && (activeStage === "scan_home_wifi" || activeStage === "choose_home_wifi");
   const selectedWifiSsid = controller.draft.wifiSsid.trim();
-  const homeWifiStageState =
-    activeStage === "scan_home_wifi"
-      ? "loading"
-      : controller.manualWifiEntry || controller.networks.length === 0
-        ? "manual"
-        : "picker";
   // The intro is the overview before the steps start, so it shows no step count; joining the
   // board's Wi-Fi is step 1. (Both used to say "Step 1 of 4".)
-  const onboardingHeaderStepLabel =
+  const onboardingStep =
     activeStage === "failure" || activeStage === "join_device_ap" || showImmediateJoinApStage
-      ? `Step 1 of ${ONBOARDING_TOTAL_STEPS}`
+      ? 1
       : showHomeWifiStage || showPairingStage || activeStage === "reconnecting_board" || activeStage === "restoring_board"
-        ? `Step 2 of ${ONBOARDING_TOTAL_STEPS}`
+        ? 2
         : activeStage === "restore" || activeStage === "habit"
-          ? `Step 3 of ${ONBOARDING_TOTAL_STEPS}`
+          ? 3
           : activeStage === "board"
-            ? `Step 4 of ${ONBOARDING_TOTAL_STEPS}`
+            ? 4
             : undefined;
 
   useEffect(() => {
@@ -698,7 +633,7 @@ function OnboardingScreen() {
     if (!selectedRestoreCandidate) {
       return;
     }
-    Alert.alert(
+    showDialog(
       `Replace ${selectedRestoreCandidate.boardName}?`,
       "Its habit and days move to this new board. The old board leaves your account.",
       [
@@ -724,7 +659,6 @@ function OnboardingScreen() {
 
     setHasAttemptedHabitContinue(false);
     setSetupError(null);
-    setTransientFeedback(null);
     setClaimedFlowStep("board");
   }
 
@@ -773,10 +707,10 @@ function OnboardingScreen() {
   const onboardingBottomAction =
     activeStage === "intro" && !showImmediateJoinApStage
       ? setupError || !autoStartRequested
-        ? <ActionButton disabled={isBusy} label={isBusy ? "Starting…" : "Start setup"} onPress={() => void handleStartSession()} />
+        ? <ActionButton busy={isBusy} label="Start setup" onPress={() => void handleStartSession()} />
         : null
       : activeStage === "failure"
-        ? <ActionButton disabled={isBusy} label={isBusy ? "Restarting…" : "Restart setup"} onPress={() => void handleStartSession()} />
+        ? <ActionButton busy={isBusy} label="Restart setup" onPress={() => void handleStartSession()} />
         : activeStage === "join_device_ap" || showImmediateJoinApStage
           ? <ActionButton disabled label="Waiting for AddOne Wi‑Fi…" onPress={() => void controller.confirmJoinedDeviceAp()} />
         : showPairingStage
@@ -824,13 +758,12 @@ function OnboardingScreen() {
                   ? (
                       <View style={{ gap: 12 }}>
                         {showsNewBoard ? (
-                          <Text style={{ color: theme.colors.textSecondary, fontSize: 13, lineHeight: 18, textAlign: "center" }}>
-                            {NEW_BOARD_SHOWN_COPY}
-                          </Text>
+                          <SettingsNote>{newBoardShownCopy(profile.displayName)}</SettingsNote>
                         ) : null}
                         <ActionButton
-                          disabled={isSavingSettings || needsRestoreChoice || isFinishingSetup}
-                          label={isSavingSettings ? "Finishing…" : "Finish setup"}
+                          busy={isSavingSettings || isFinishingSetup}
+                          disabled={needsRestoreChoice}
+                          label="Finish setup"
                           onPress={() => void handleFinishSetup()}
                         />
                       </View>
@@ -847,19 +780,14 @@ function OnboardingScreen() {
         footer={onboardingBottomAction ? <SetupBottomActionBar>{onboardingBottomAction}</SetupBottomActionBar> : undefined}
         contentContainerStyle={{ flexGrow: 1 }}
         contentMaxWidth={theme.layout.narrowContentWidth}
-        header={<SetupRouteHeader onClose={() => void handleCloseOnboarding()} stepLabel={onboardingHeaderStepLabel} />}
+        header={<SetupRouteHeader onClose={() => void handleCloseOnboarding()} step={onboardingStep} totalSteps={ONBOARDING_TOTAL_STEPS} />}
         scroll
       >
         <SetupFeedbackOverlay
-          body={controller.overlay?.body ?? transientFeedback?.body}
-          dismissible
-          onClose={() => {
-            controller.dismissOverlay();
-            setTransientFeedback(null);
-          }}
-          title={controller.overlay?.title ?? transientFeedback?.title ?? "Status"}
-          tone={controller.overlay?.tone ?? transientFeedback?.tone ?? "neutral"}
-          visible={!!controller.overlay || !!transientFeedback}
+          body={controller.overlay?.body}
+          onClose={controller.dismissOverlay}
+          title={controller.overlay?.title ?? "Status"}
+          visible={!!controller.overlay}
         />
 
         <WifiNetworkPicker
@@ -876,15 +804,14 @@ function OnboardingScreen() {
           <SetupStageScene disableEnter={suppressInitialSceneAnimation} sceneKey="intro">
             <SetupStageLayout>
               <StepHeader
-                hideTitle
                 subtitle={
                   setupError
-                    ? "The onboarding session couldn’t start. Try again from this phone."
+                    ? "Check the connection and try again."
                     : autoStartRequested
-                      ? "Starting a fresh setup session now."
+                      ? "One moment."
                       : "Keep your board plugged in and your home Wi‑Fi password handy."
                 }
-                title={setupError ? "Couldn’t start setup" : isBusy ? "Preparing setup" : "Set up your AddOne"}
+                title={setupError ? "Couldn’t start setup" : isBusy ? "Starting setup" : "Set up your AddOne"}
               />
               {!setupError && !isBusy && (
                 <View accessible={false} style={{ marginHorizontal: -theme.layout.pagePadding, alignSelf: "stretch" }}>
@@ -892,10 +819,7 @@ function OnboardingScreen() {
                 </View>
               )}
               {setupError || !isBusy ? null : (
-                <View style={{ alignItems: "center", gap: 10, paddingVertical: 4 }}>
-                  <ActivityIndicator color={theme.colors.textPrimary} />
-                  <BodyText>Preparing the AddOne setup…</BodyText>
-                </View>
+                <ActivityIndicator accessibilityLabel="Starting" color={theme.colors.textPrimary} style={{ alignSelf: "flex-start" }} />
               )}
             </SetupStageLayout>
           </SetupStageScene>
@@ -905,9 +829,6 @@ function OnboardingScreen() {
           <SetupStageScene disableEnter={suppressInitialSceneAnimation} sceneKey="failure">
             <SetupStageLayout>
               <StepHeader
-                hideTitle
-                totalSteps={ONBOARDING_TOTAL_STEPS}
-                step={1}
                 subtitle={controller.terminalFailure?.message ?? "Keep your board plugged in and your home Wi‑Fi password handy."}
                 title={controller.terminalFailure?.title ?? "Restart setup"}
               />
@@ -919,53 +840,10 @@ function OnboardingScreen() {
           <SetupStageScene disableEnter={suppressInitialSceneAnimation} sceneKey="join_device_ap">
             <SetupStageLayout>
               <StepHeader
-                hideTitle
-                step={1}
-                subtitle="Join the temporary AddOne network on this phone. This screen continues automatically once the phone is connected."
+                subtitle="The board has its own Wi‑Fi for setup. This page goes on by itself once the phone has joined it."
                 title="Join AddOne Wi‑Fi"
-                totalSteps={ONBOARDING_TOTAL_STEPS}
               />
-              <View style={{ gap: 18 }}>
-                {ONBOARDING_JOIN_DEVICE_AP_STEPS.map((step, index) => (
-                  <View key={`${index + 1}-${step}`} style={{ alignItems: "flex-start", flexDirection: "row", gap: 14 }}>
-                    <View
-                      style={{
-                        alignItems: "center",
-                        justifyContent: "center",
-                        width: 26,
-                        height: 26,
-                        borderRadius: theme.radius.full,
-                        backgroundColor: "rgba(255,255,255,0.08)",
-                        borderWidth: 1,
-                        borderColor: "rgba(255,255,255,0.08)",
-                        marginTop: 1,
-                      }}
-                    >
-                      <Text
-                        style={{
-                          color: theme.colors.textPrimary,
-                          fontFamily: theme.typography.label.fontFamily,
-                          fontSize: 12,
-                          lineHeight: 14,
-                        }}
-                      >
-                        {index + 1}
-                      </Text>
-                    </View>
-                    <Text
-                      style={{
-                        color: theme.colors.textPrimary,
-                        flex: 1,
-                        fontFamily: theme.typography.body.fontFamily,
-                        fontSize: 16,
-                        lineHeight: 24,
-                      }}
-                    >
-                      {step}
-                    </Text>
-                  </View>
-                ))}
-              </View>
+              <SetupNumberedSteps steps={ONBOARDING_JOIN_DEVICE_AP_STEPS} />
             </SetupStageLayout>
           </SetupStageScene>
         ) : null}
@@ -973,102 +851,15 @@ function OnboardingScreen() {
         {showPairingStage ? <HotspotPairingScene view={controller.pairing.view} /> : null}
 
         {showHomeWifiStage ? (
-          <SetupStageScene disableEnter={suppressInitialSceneAnimation} sceneKey="home_wifi">
-            <SetupStageLayout>
-              <StepHeader
-                hideTitle
-                step={2}
-                subtitle="Choose the Wi‑Fi network your board should use."
-                title="Choose Wi‑Fi"
-                totalSteps={ONBOARDING_TOTAL_STEPS}
-              />
-
-              <SetupStageSwap gap={ONBOARDING_FIELD_GAP} swapKey={`home_wifi_${homeWifiStageState}`}>
-                {activeStage === "scan_home_wifi" ? (
-                  <SetupWifiScanState />
-                ) : (
-                  <>
-                    {controller.manualWifiEntry || controller.networks.length === 0 ? (
-                      <TextField
-                        disabled={controller.isSubmittingProvisioning}
-                        onChangeText={controller.setWifiSsid}
-                        placeholder="Wi‑Fi name"
-                        value={controller.draft.wifiSsid}
-                      />
-                    ) : (
-                      <SelectionField
-                        disabled={controller.isSubmittingProvisioning}
-                        onPress={controller.openNetworkPicker}
-                        placeholder="Choose Wi‑Fi"
-                        value={controller.draft.wifiSsid.trim()}
-                      />
-                    )}
-
-                    <PasswordField
-                      disabled={controller.isSubmittingProvisioning || !controller.draft.wifiSsid.trim()}
-                      onChangeText={controller.setWifiPassword}
-                      onToggleReveal={() => controller.setShowWifiPassword(!controller.showWifiPassword)}
-                      placeholder="Password"
-                      revealed={controller.showWifiPassword}
-                      value={controller.draft.wifiPassword}
-                    />
-
-                    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10, justifyContent: "center" }}>
-                      <SetupInlineButton
-                        disabled={controller.isSubmittingProvisioning || controller.isScanningNetworks}
-                        label={controller.isScanningNetworks ? "Scanning…" : "Rescan"}
-                        onPress={() => void controller.rescanNetworks()}
-                      />
-                      {controller.manualWifiEntry && controller.networks.length > 0 ? (
-                        <SetupInlineButton
-                          disabled={controller.isSubmittingProvisioning}
-                          label="Choose from list"
-                          onPress={() => controller.setPickerVisible(true)}
-                        />
-                      ) : !controller.manualWifiEntry ? (
-                        <SetupInlineButton
-                          disabled={controller.isSubmittingProvisioning}
-                          label="Type manually"
-                          onPress={controller.enableManualWifiEntry}
-                        />
-                      ) : null}
-                      {!controller.manualWifiEntry && controller.networks.length > 6 ? (
-                        <SetupInlineButton
-                          disabled={controller.isSubmittingProvisioning}
-                          label="All networks"
-                          onPress={controller.openNetworkPicker}
-                        />
-                      ) : null}
-                    </View>
-
-                    {controller.failureState?.retryable ? (
-                      <Text
-                        style={{
-                          color: theme.colors.statusErrorMuted,
-                          fontFamily: theme.typography.body.fontFamily,
-                          fontSize: 13,
-                          lineHeight: 18,
-                        }}
-                      >
-                        {controller.failureState.message}
-                      </Text>
-                    ) : null}
-                  </>
-                )}
-              </SetupStageSwap>
-            </SetupStageLayout>
-          </SetupStageScene>
+          <HomeWifiStep controller={controller} disableEnter={suppressInitialSceneAnimation} scanning={activeStage === "scan_home_wifi"} />
         ) : null}
 
         {activeStage === "reconnecting_board" ? (
           <SetupStageScene disableEnter={suppressInitialSceneAnimation} sceneKey="reconnecting_board">
             <SetupStageLayout>
               <StepHeader
-                hideTitle
-                step={2}
-                subtitle="Hold here while the board reconnects."
+                subtitle="Keep the board plugged in. This takes up to a minute."
                 title="Connecting your board"
-                totalSteps={ONBOARDING_TOTAL_STEPS}
               />
               <View style={{ gap: 18 }}>
                 {selectedWifiSsid ? <SelectionCard label="Wi-Fi network" value={selectedWifiSsid} /> : null}
@@ -1082,11 +873,8 @@ function OnboardingScreen() {
           <SetupStageScene disableEnter={suppressInitialSceneAnimation} sceneKey="restoring_board">
             <SetupStageLayout>
               <StepHeader
-                hideTitle
-                step={2}
-                subtitle="Hold here while setup finishes."
+                subtitle="Almost done."
                 title="Loading your board"
-                totalSteps={ONBOARDING_TOTAL_STEPS}
               />
               <View style={{ gap: 18 }}>
                 {selectedWifiSsid ? <SelectionCard label="Wi-Fi network" value={selectedWifiSsid} /> : null}
@@ -1100,60 +888,22 @@ function OnboardingScreen() {
           <SetupStageScene disableEnter={suppressInitialSceneAnimation} sceneKey="restore">
             <SetupStageLayout>
               <StepHeader
-                hideTitle
-                step={3}
                 subtitle="Keep both, and this board gets its own habit. Or replace a board you no longer use: its habit and days move here."
                 title="Add this board, or replace one?"
-                totalSteps={ONBOARDING_TOTAL_STEPS}
               />
-              <View style={{ gap: 12 }}>
-                {replacementRestoreCandidates.map((candidate) => {
-                  const selected = candidate.boardId === selectedRestoreCandidate.boardId;
-
-                  return (
-                    <Pressable
+              <View accessibilityRole="radiogroup">
+                <SettingsGroup title={replacementRestoreCandidates.length > 1 ? "Board to replace" : "Your other board"}>
+                  {replacementRestoreCandidates.map((candidate) => (
+                    <SettingsChoiceRow
                       key={candidate.boardId}
-                      accessibilityRole="radio"
-                      accessibilityState={{ checked: selected }}
                       onPress={() => setSelectedRestoreBoardId(candidate.boardId)}
-                      style={{
-                        gap: 4,
-                        borderRadius: theme.radius.card,
-                        borderCurve: "continuous",
-                        borderWidth: 1,
-                        borderColor: withAlpha(theme.colors.textPrimary, selected ? 0.18 : 0.08),
-                        backgroundColor: withAlpha(theme.colors.bgBase, selected ? 0.74 : 0.62),
-                        paddingHorizontal: 14,
-                        paddingVertical: 14,
-                      }}
-                    >
-                      <Text
-                        style={{
-                          color: theme.colors.textTertiary,
-                          fontFamily: theme.typography.micro.fontFamily,
-                          fontSize: theme.typography.micro.fontSize,
-                          lineHeight: theme.typography.micro.lineHeight,
-                          letterSpacing: theme.typography.micro.letterSpacing,
-                          textTransform: "uppercase",
-                        }}
-                      >
-                        Your board
-                      </Text>
-                      <Text
-                        style={{
-                          color: theme.colors.textPrimary,
-                          fontFamily: theme.typography.title.fontFamily,
-                          fontSize: 18,
-                          lineHeight: 22,
-                          letterSpacing: -0.2,
-                        }}
-                      >
-                        {candidate.boardName}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
+                      selected={candidate.boardId === selectedRestoreCandidate.boardId}
+                      title={candidate.boardName}
+                    />
+                  ))}
+                </SettingsGroup>
               </View>
+              {setupError ? <SetupError>{setupError}</SetupError> : null}
             </SetupStageLayout>
           </SetupStageScene>
         ) : null}
@@ -1164,161 +914,36 @@ function OnboardingScreen() {
             sceneKey={`habit_${session?.id ?? "none"}_${restoreChoice ?? "fresh"}`}
           >
             <SetupStageLayout>
-              <StepHeader hideTitle step={3} title="Set up your habit" totalSteps={ONBOARDING_TOTAL_STEPS} />
+              <StepHeader title="Your habit" />
 
-              <View style={{ gap: 28 }}>
-                <View style={{ gap: 14 }}>
-                  <TextField
-                    autoCapitalize="words"
-                    disabled={isSavingSettings}
-                    invalid={habitNameInvalid}
-                    multiline
-                    maxLength={HABIT_NAME_MAX_LENGTH}
-                    onChangeText={(value) => {
-                      setHasEditedSetupDraft(true);
-                      setHabitNameInput(value);
-                      if (hasAttemptedHabitContinue && normalizeOnboardingText(value).length > 0) {
-                        setHasAttemptedHabitContinue(normalizedMinimumGoal.length === 0);
-                      }
-                    }}
-                    placeholder="Habit Name"
-                    value={habitNameInput}
-                  />
-
-                  <View style={{ gap: 12 }}>
-                    <TextField
-                      autoCapitalize="sentences"
-                      disabled={isSavingSettings}
-                      invalid={minimumGoalInvalid}
-                      multiline
-                      maxLength={MINIMUM_GOAL_MAX_LENGTH}
-                      onChangeText={(value) => {
-                        setHasEditedSetupDraft(true);
-                        setMinimumGoalInput(value);
-                        if (hasAttemptedHabitContinue && normalizeMinimumGoalForSave(value).length > 0) {
-                          setHasAttemptedHabitContinue(normalizedHabitName.length === 0);
-                        }
-                      }}
-                      placeholder="15 minutes exercise a day"
-                      trailingAccessory={
-                        <Pressable
-                          disabled={isSavingSettings}
-                          onPress={() =>
-                            setTransientFeedback({
-                              body: "Smaller goals are easier to repeat. Pick the minimum action that still counts, because consistency grows faster when the bar is simple enough to clear every day.",
-                              title: "Make it easy to win",
-                              tone: "neutral",
-                            })
-                          }
-                          style={({ pressed }) => ({
-                            alignItems: "center",
-                            justifyContent: "center",
-                            width: 34,
-                            height: 34,
-                            borderRadius: 17,
-                            borderWidth: 1,
-                            borderColor: withAlpha(theme.colors.textPrimary, 0.1),
-                            backgroundColor: withAlpha(theme.colors.textPrimary, pressed ? 0.12 : 0.06),
-                          })}
-                        >
-                          <Ionicons color={theme.colors.textPrimary} name="information-circle-outline" size={17} />
-                        </Pressable>
-                      }
-                      value={minimumGoalInput}
-                    />
-                    <Text
-                      style={{
-                        color:
-                          habitNameInvalid || minimumGoalInvalid ? theme.colors.statusErrorMuted : theme.colors.textSecondary,
-                        fontFamily: theme.typography.body.fontFamily,
-                        fontSize: 15,
-                        lineHeight: 22,
-                        textAlign: "center",
-                      }}
-                    >
-                      {habitNameInvalid
-                        ? "Give your habit a name to continue."
-                        : minimumGoalInvalid
-                          ? "Add a small daily goal to continue."
-                          : "Create a goal that is so small it can't fail."}
-                    </Text>
-                  </View>
-                </View>
-
-                <View
-                  style={{
-                    height: 1,
-                    backgroundColor: withAlpha(theme.colors.textPrimary, 0.06),
-                  }}
-                />
-
-                <View style={{ alignItems: "center", gap: 14, paddingTop: 2 }}>
-                  <View
-                    accessibilityRole="radiogroup"
-                    style={{ flexDirection: "row", gap: 8, justifyContent: "center" }}
-                  >
-                    <ChoicePill
-                      disabled={isSavingSettings || !boardCanUseSimple}
-                      label="Simple"
-                      onPress={() => {
-                        setHasEditedSetupDraft(true);
-                        setHabitModeChoice("simple");
-                      }}
-                      selected={habitMode === "simple"}
-                    />
-                    <ChoicePill
-                      disabled={isSavingSettings}
-                      label="Goal"
-                      onPress={() => {
-                        setHasEditedSetupDraft(true);
-                        setHabitModeChoice("goal");
-                      }}
-                      selected={habitMode === "goal"}
-                    />
-                  </View>
-                  <Text
-                    style={{
-                      color: theme.colors.textSecondary,
-                      fontFamily: theme.typography.body.fontFamily,
-                      fontSize: theme.typography.body.fontSize,
-                      lineHeight: theme.typography.body.lineHeight,
-                      textAlign: "center",
-                    }}
-                  >
-                    {habitMode === "simple"
-                      ? "One pixel for every day you do it."
-                      : "How many days count as a good week?"}
-                  </Text>
-                  {habitMode === "goal" ? (
-                    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, justifyContent: "center" }}>
-                      {Array.from({ length: 7 }, (_, index) => index + 1).map((target) => (
-                        <ChoicePill
-                          key={`weekly-target-${target}`}
-                          disabled={isSavingSettings}
-                          label={String(target)}
-                          onPress={() => {
-                            setHasEditedSetupDraft(true);
-                            setWeeklyTarget(target);
-                          }}
-                          selected={weeklyTarget === target}
-                        />
-                      ))}
-                    </View>
-                  ) : null}
-                  <Text
-                    style={{
-                      color: theme.colors.textMuted,
-                      fontFamily: theme.typography.micro.fontFamily,
-                      fontSize: 12,
-                      lineHeight: 18,
-                      letterSpacing: 0.2,
-                      textAlign: "center",
-                    }}
-                  >
-                    {boardCanUseSimple ? "You can change this later in Settings." : "Update the board to use Simple."}
-                  </Text>
-                </View>
-              </View>
+              <HabitFields
+                disabled={isSavingSettings}
+                errors={{
+                  minimum: normalizedMinimumGoal ? null : "Add a daily minimum",
+                  name: normalizedHabitName ? null : "Give it a name",
+                }}
+                key={hasAttemptedHabitContinue ? "tried" : "first"}
+                namePlaceholder={DEFAULT_HABIT_NAME}
+                onChange={(patch) => {
+                  setHasEditedSetupDraft(true);
+                  if (patch.name !== undefined) setHabitNameInput(patch.name);
+                  if (patch.minimum !== undefined) setMinimumGoalInput(patch.minimum);
+                }}
+                showErrorsAtOnce={hasAttemptedHabitContinue}
+                value={{ minimum: minimumGoalInput, name: habitNameInput }}
+              />
+              <GoalPicker
+                canUseSimple={boardCanUseSimple}
+                disabled={isSavingSettings}
+                footer="You can change this later in the board’s settings."
+                mode={habitMode}
+                onChange={(next) => {
+                  setHasEditedSetupDraft(true);
+                  setHabitModeChoice(next.mode);
+                  setWeeklyTarget(next.target);
+                }}
+                target={weeklyTarget}
+              />
             </SetupStageLayout>
           </SetupStageScene>
         ) : null}
@@ -1326,38 +951,33 @@ function OnboardingScreen() {
         {activeStage === "board" ? (
           <SetupStageScene disableEnter={suppressInitialSceneAnimation} sceneKey="board">
             <SetupStageLayout>
-              <StepHeader
-                hideTitle
-                step={4}
-                subtitle="Pick the colors that feel right for your board."
-                title="Choose your style"
-                totalSteps={ONBOARDING_TOTAL_STEPS}
-              />
+              <StepHeader title="Choose the colors" />
 
               {onboardingPaletteDraft && onboardingPreviewDevice && previewPalette ? (
-                <View style={{ gap: ONBOARDING_FIELD_GAP + 2 }}>
-                  <PalettePreviewBoard device={onboardingPreviewDevice} palette={previewPalette} title="" />
-
-                  <View style={{ gap: 10 }}>
-                    {boardPalettes.map((palette) => {
-                      const isActive = paletteId === palette.id;
-                      const optionPalette = getDraftPalette({
-                        ...onboardingPaletteDraft,
-                        customPalette: isActive ? resolvedPaletteCustom : buildResolvedPaletteCustom(palette.id),
-                        paletteId: palette.id,
-                      });
-
-                      return (
-                        <OnboardingPaletteOption
-                          key={palette.id}
-                          active={isActive}
-                          colors={[optionPalette.dayOn, optionPalette.weekSuccess, optionPalette.weekFail]}
-                          label={palette.name}
-                          onPress={() => handleSelectPalettePreset(palette.id)}
-                        />
-                      );
-                    })}
+                <View style={{ gap: 24 }}>
+                  <PalettePreviewBoard device={onboardingPreviewDevice} palette={previewPalette} />
+                  <View accessibilityRole="radiogroup">
+                    <SettingsGroup>
+                      {boardPalettes.map((palette) => {
+                        const isActive = paletteId === palette.id;
+                        const colors = getDraftPalette({
+                          ...onboardingPaletteDraft,
+                          customPalette: isActive ? resolvedPaletteCustom : buildResolvedPaletteCustom(palette.id),
+                          paletteId: palette.id,
+                        });
+                        return (
+                          <SettingsChoiceRow
+                            key={palette.id}
+                            onPress={() => handleSelectPalettePreset(palette.id)}
+                            selected={isActive}
+                            title={palette.name}
+                            trailing={<SettingsSwatchStrip colors={[colors.dayOn, colors.weekSuccess, colors.weekFail]} />}
+                          />
+                        );
+                      })}
+                    </SettingsGroup>
                   </View>
+                  {setupError ? <SetupError>{setupError}</SetupError> : null}
                 </View>
               ) : null}
             </SetupStageLayout>
@@ -1380,7 +1000,7 @@ function OnboardingScreen() {
             left: 0,
             alignItems: "center",
             justifyContent: "center",
-            backgroundColor: "#000000",
+            backgroundColor: theme.colors.bgBase,
           }}
         >
           <OnboardingHandoffAnimation />

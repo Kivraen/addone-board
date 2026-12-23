@@ -1,8 +1,11 @@
 import { useReducedMotion } from "react-native-reanimated";
+
+import { StackMotion } from "@/components/app/stack-motion";
 import { Stack, useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Text, View } from "react-native";
+import { Text, View } from "react-native";
 
+import { showDialog } from "@/lib/dialog";
 import { useRoutedDevice } from "@/components/devices/device-route-context";
 import { ScreenView } from "@/components/layout/screen-frame";
 import { theme } from "@/constants/theme";
@@ -23,15 +26,8 @@ export default function DeviceSettingsLayout() {
   const draftDeviceId = useDeviceSettingsDraftStore((state) => state.deviceId);
   const [guardDeviceId, setGuardDeviceId] = useState<string | null>(null);
   const hasCrossDeviceDirtyDraft =
-    !!draftDeviceId &&
-    draftDeviceId !== device.id &&
-    !!baseDraft &&
-    !!draft &&
-    !areSettingsDraftsEqual(baseDraft, draft);
-  const nextPatch = useMemo(
-    () => (baseDraft && draft ? buildSettingsPatchFromDraft(baseDraft, draft) : null),
-    [baseDraft, draft],
-  );
+    !!draftDeviceId && draftDeviceId !== device.id && !!baseDraft && !!draft && !areSettingsDraftsEqual(baseDraft, draft);
+  const nextPatch = useMemo(() => (baseDraft && draft ? buildSettingsPatchFromDraft(baseDraft, draft) : null), [baseDraft, draft]);
   const draftIsValid = useMemo(() => (draft ? validateSettingsDraft(draft).isValid : false), [draft]);
 
   // The draft lives in memory: moving between screens keeps it, a reload does not.
@@ -53,7 +49,7 @@ export default function DeviceSettingsLayout() {
     const previousDeviceId = draftDeviceId;
     const canApply = draftIsValid && !!nextPatch;
 
-    Alert.alert(
+    showDialog(
       "Resolve device changes first",
       canApply
         ? "You still have unpublished changes for another AddOne device. Apply or discard them before opening a different device."
@@ -83,7 +79,7 @@ export default function DeviceSettingsLayout() {
                       clearDraft();
                     })
                     .catch((error) => {
-                      Alert.alert(
+                      showDialog(
                         "Couldn't apply changes",
                         error instanceof Error ? error.message : "The previous device did not confirm its settings.",
                       );
@@ -129,16 +125,18 @@ export default function DeviceSettingsLayout() {
   }
 
   return (
-    <Stack
-      screenOptions={{
-        animation: reduced ? "none" : "default",
-        contentStyle: { backgroundColor: theme.colors.bgBase },
-        headerBackButtonDisplayMode: "minimal",
-        headerShadowVisible: false,
-        headerStyle: { backgroundColor: theme.colors.bgBase },
-        headerTintColor: theme.colors.textPrimary,
-        headerTitleAlign: "left",
-      }}
-    />
+    <StackMotion>
+      <Stack
+        screenOptions={{
+          animation: reduced ? "none" : "default",
+          contentStyle: { backgroundColor: theme.colors.bgBase },
+          headerBackButtonDisplayMode: "minimal",
+          headerShadowVisible: false,
+          headerStyle: { backgroundColor: theme.colors.bgBase },
+          headerTintColor: theme.colors.textPrimary,
+          headerTitleAlign: "left",
+        }}
+      />
+    </StackMotion>
   );
 }

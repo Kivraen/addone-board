@@ -24,8 +24,9 @@ Never invented days. `boardPicture` marks each picture as the board's (`by: "boa
 
 | Step | Picture |
 |---|---|
-| Start, choosing the port, checking | The AddOne mark in white, or all off. The page's own. |
-| Installing | Columns fill with the real progress. The page's own; the caption says the real lights can stay off until the restart. |
+| Start, choosing the port | The AddOne mark in white, or all off. The page's own. |
+| Checking | One light runs over the board, up and down, through the AddOne mark. The page's own. |
+| Installing | Days fall into a week, a full week becomes one green light, and at the end the green lights gather into the AddOne mark. It follows the real progress (`lib/install-lights.ts`), at most 28 lights at a time. The page's own; the caption says the real lights can stay off until the restart. Test frames for a firmware copy: `tests/fixtures/install-lights.json`. |
 | Restarting | The start-up mark. |
 | Sign-in and Wi-Fi, new board | Blue middle light and four corner lights (`board_renderer.cpp`, `renderRecoveryState`). |
 | Joining | Blue middle light, pulsing. The page's own: it cannot see the board. |

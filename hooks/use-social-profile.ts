@@ -9,6 +9,7 @@ import {
   isUsernameConflictError,
   removeProfileAvatar,
   saveProfile as saveCloudProfile,
+  saveProfileNames,
   uploadProfileAvatar,
   UsernameConflictError,
 } from "@/lib/supabase/addone-repository";
@@ -168,6 +169,9 @@ export function useSocialProfile() {
 
       const firstName = input.firstName.trim();
       const lastName = input.lastName.trim();
+      const saved = profileQuery.data;
+      // A new photo or username alone does not rename anyone.
+      const keepsNames = Boolean(saved && saved.displayName !== fallbackProfile.displayName && saved.firstName === firstName && saved.lastName === lastName);
       let avatarUrl = profileQuery.data?.avatarUrl ?? fallbackProfile.avatarUrl;
 
       if (input.clearAvatar) {
@@ -185,6 +189,7 @@ export function useSocialProfile() {
         await saveCloudProfile({
           profile: {
             avatarUrl,
+            displayName: keepsNames ? saved!.displayName : undefined,
             firstName,
             lastName,
             username: input.username,
@@ -195,6 +200,8 @@ export function useSocialProfile() {
       );
     },
     onSuccess: async (nextProfile) => {
+      // An answer from before the save, still on its way, would bring the old names back.
+      await queryClient.cancelQueries({ queryKey: addOneQueryKeys.profile(resolvedUserId) });
       queryClient.setQueryData(addOneQueryKeys.profile(resolvedUserId), nextProfile);
 
       if (resolvedUserId && hasCompletedSocialProfile(nextProfile)) {
@@ -206,6 +213,16 @@ export function useSocialProfile() {
         await queryClient.invalidateQueries({ queryKey: addOneQueryKeys.devices(user.id) });
       }
     },
+  });
+
+  // The two names alone: the photo, the username and the shown name stay as they are.
+  const saveNamesMutation = useMutation({
+    mutationFn: async (input: { firstName: string; lastName: string }) => {
+      if (!resolvedUserId) throw new Error("You need to sign in before editing your profile.");
+      if (mode === "demo") demoProfileState = { ...demoProfileState, ...input };
+      else await saveProfileNames({ ...input, userId: resolvedUserId });
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: addOneQueryKeys.profile(resolvedUserId) }),
   });
 
   useEffect(() => {
@@ -262,10 +279,13 @@ export function useSocialProfile() {
     isLoading: profileQuery.isLoading || isLoadingCompletionMemory,
     isSaving: saveMutation.isPending,
     profile: profileQuery.data ?? fallbackProfile,
+    /** False while `profile` is only a stand-in: its name must not be shown as the person's own. */
+    isProfileKnown: profileQuery.data !== undefined,
     profileError: profileQuery.error,
     isFetchingProfile: profileQuery.isFetching,
     retryProfile: profileQuery.refetch,
     saveError: saveMutation.error,
+    saveNames: saveNamesMutation.mutateAsync,
     saveProfile: saveMutation.mutateAsync,
     usernameConflict: isUsernameConflictError(saveMutation.error),
   };

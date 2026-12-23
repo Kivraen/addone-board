@@ -1,27 +1,23 @@
 import { Stack, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { Alert, Text, View } from "react-native";
+import { View } from "react-native";
 
+import { showDialog } from "@/lib/dialog";
 import { useRoutedDevice } from "@/components/devices/device-route-context";
 import { ScreenFrame } from "@/components/layout/screen-frame";
 import {
   SetupActionButton as ActionButton,
   SetupFeedbackOverlay,
-  SetupInlineButton,
   SetupNumberedSteps as NumberedSteps,
-  SetupPasswordField as PasswordField,
   SetupProgressList,
   SetupRouteHeader,
   SetupSelectionCard as SelectionCard,
-  SetupSelectionField as SelectionField,
   SetupBottomActionBar,
   SetupStageLayout,
   SetupStageScene,
-  SetupStageSwap,
   SetupStepHeader as StepHeader,
-  SetupTextField as TextField,
-  SetupWifiScanState,
 } from "@/components/setup/setup-flow";
+import { HomeWifiStep } from "@/components/setup/home-wifi-step";
 import { HotspotPairingActionBar, HotspotPairingScene } from "@/components/setup/hotspot-pairing-scene";
 import { WifiNetworkPicker } from "@/components/ui/wifi-network-picker";
 import { theme } from "@/constants/theme";
@@ -38,7 +34,6 @@ import {
 import { deviceSettingsPath } from "@/lib/device-routes";
 import { BOARD_CAP_MESSAGE, canAddOwnedBoard } from "@/lib/owned-boards";
 
-const RECOVERY_FIELD_GAP = 16;
 const RECOVERY_DEVICE_REFRESH_MS = 1500;
 const RECOVERY_JOIN_DEVICE_AP_STEPS =
   process.env.EXPO_OS === "android"
@@ -157,19 +152,13 @@ export default function DeviceRecoveryRoute() {
   const showRecoveryHomeWifiStage =
     !showRecoveryPairingStage && (recoveryStage === "scan_home_wifi" || recoveryStage === "choose_home_wifi");
   const selectedWifiSsid = controller.draft.wifiSsid.trim();
-  const recoveryHomeWifiStageState =
-    recoveryStage === "scan_home_wifi"
-      ? "loading"
-      : controller.manualWifiEntry || controller.networks.length === 0
-        ? "manual"
-        : "picker";
-  const recoveryHeaderStepLabel =
+  const recoveryStepNumber =
     recoveryStage === "failure" || recoveryStage === "join_device_ap"
-      ? "Step 1 of 3"
+      ? 1
       : showRecoveryHomeWifiStage || showRecoveryPairingStage
-        ? "Step 2 of 3"
+        ? 2
         : recoveryStage === "reconnecting_board" || recoveryStage === "restoring_board" || recoveryStage === "success"
-          ? "Step 3 of 3"
+          ? 3
           : undefined;
 
   useEffect(() => {
@@ -506,7 +495,7 @@ export default function DeviceRecoveryRoute() {
                     setUpAsNewBoard: () => {
                       // A new board counts toward the account's cap (C2); refuse plainly there.
                       if (!canAddOwnedBoard(ownedBoardCount)) {
-                        Alert.alert("Board limit reached", BOARD_CAP_MESSAGE);
+                        showDialog("Board limit reached", BOARD_CAP_MESSAGE);
                         return;
                       }
                       controller.pairing.back();
@@ -540,21 +529,19 @@ export default function DeviceRecoveryRoute() {
   return (
     <>
       <ScreenFrame
-        bottomOverlay={recoveryBottomAction ? <SetupBottomActionBar>{recoveryBottomAction}</SetupBottomActionBar> : undefined}
+        footer={recoveryBottomAction ? <SetupBottomActionBar>{recoveryBottomAction}</SetupBottomActionBar> : undefined}
         contentContainerStyle={{ flexGrow: 1 }}
         contentMaxWidth={theme.layout.narrowContentWidth}
-        header={<SetupRouteHeader onClose={closeRecoveryScreen} stepLabel={recoveryHeaderStepLabel} />}
+        header={<SetupRouteHeader onClose={closeRecoveryScreen} step={recoveryStepNumber} totalSteps={3} />}
         scroll
       >
         <SetupFeedbackOverlay
           body={controller.overlay?.body ?? recoveryFinalizeError}
-          dismissible
           onClose={() => {
             controller.dismissOverlay();
             setRecoveryFinalizeError(null);
           }}
           title={controller.overlay?.title ?? (recoveryFinalizeError ? "Couldn't finish recovery" : "Status")}
-          tone={controller.overlay?.tone ?? (recoveryFinalizeError ? "error" : "neutral")}
           visible={!!controller.overlay || !!recoveryFinalizeError}
         />
 
@@ -572,8 +559,7 @@ export default function DeviceRecoveryRoute() {
             <SetupStageScene disableEnter={suppressInitialSceneAnimation} sceneKey="recovery_failure">
               <SetupStageLayout>
                 <StepHeader
-                  step={1}
-                  subtitle={recoveryRestoreError ?? controller.terminalFailure?.message ?? "Start a fresh recovery session on this phone."}
+                  subtitle={recoveryRestoreError ?? controller.terminalFailure?.message ?? "Check the connection and try again."}
                   title={controller.terminalFailure?.title ?? "Restart recovery"}
                 />
               </SetupStageLayout>
@@ -584,8 +570,7 @@ export default function DeviceRecoveryRoute() {
             <SetupStageScene disableEnter={suppressInitialSceneAnimation} sceneKey="recovery_join_device_ap">
               <SetupStageLayout>
                 <StepHeader
-                  step={1}
-                  subtitle="Join the temporary AddOne network on this phone. This screen continues automatically once the phone is connected."
+                  subtitle="The board has its own Wi‑Fi for setup. This page goes on by itself once the phone has joined it."
                   title="Join AddOne Wi‑Fi"
                 />
                 <NumberedSteps
@@ -598,94 +583,14 @@ export default function DeviceRecoveryRoute() {
           {showRecoveryPairingStage ? <HotspotPairingScene view={controller.pairing.view} /> : null}
 
           {showRecoveryHomeWifiStage ? (
-            <SetupStageScene disableEnter={suppressInitialSceneAnimation} sceneKey="recovery_home_wifi">
-              <SetupStageLayout>
-                <StepHeader step={2} subtitle="Choose the Wi‑Fi network your board should use." title="Choose Wi‑Fi" />
-                <SetupStageSwap gap={RECOVERY_FIELD_GAP} swapKey={`recovery_home_wifi_${recoveryHomeWifiStageState}`}>
-                  {recoveryStage === "scan_home_wifi" ? (
-                    <SetupWifiScanState />
-                  ) : (
-                    <>
-                      {controller.manualWifiEntry || controller.networks.length === 0 ? (
-                        <TextField
-                          disabled={controller.isSubmittingProvisioning}
-                          onChangeText={controller.setWifiSsid}
-                          placeholder="Wi‑Fi name"
-                          value={controller.draft.wifiSsid}
-                        />
-                      ) : (
-                        <SelectionField
-                          disabled={controller.isSubmittingProvisioning}
-                          onPress={controller.openNetworkPicker}
-                          placeholder="Choose Wi‑Fi"
-                          value={controller.draft.wifiSsid.trim()}
-                        />
-                      )}
-
-                      <PasswordField
-                        disabled={controller.isSubmittingProvisioning || !controller.draft.wifiSsid.trim()}
-                        onChangeText={controller.setWifiPassword}
-                        onToggleReveal={() => controller.setShowWifiPassword(!controller.showWifiPassword)}
-                        placeholder="Password"
-                        revealed={controller.showWifiPassword}
-                        value={controller.draft.wifiPassword}
-                      />
-
-                      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10, justifyContent: "center" }}>
-                        <SetupInlineButton
-                          disabled={controller.isSubmittingProvisioning || controller.isScanningNetworks}
-                          label={controller.isScanningNetworks ? "Scanning…" : "Rescan"}
-                          onPress={() => void controller.rescanNetworks()}
-                        />
-                        {controller.manualWifiEntry && controller.networks.length > 0 ? (
-                          <SetupInlineButton
-                            disabled={controller.isSubmittingProvisioning}
-                            label="Choose from list"
-                            onPress={() => {
-                              controller.setPickerVisible(true);
-                            }}
-                          />
-                        ) : !controller.manualWifiEntry ? (
-                          <SetupInlineButton
-                            disabled={controller.isSubmittingProvisioning}
-                            label="Type manually"
-                            onPress={controller.enableManualWifiEntry}
-                          />
-                        ) : null}
-                        {!controller.manualWifiEntry && controller.networks.length > 6 ? (
-                          <SetupInlineButton
-                            disabled={controller.isSubmittingProvisioning}
-                            label="All networks"
-                            onPress={controller.openNetworkPicker}
-                          />
-                        ) : null}
-                      </View>
-
-                      {controller.failureState?.retryable ? (
-                        <Text
-                          style={{
-                            color: theme.colors.statusErrorMuted,
-                            fontFamily: theme.typography.body.fontFamily,
-                            fontSize: 13,
-                            lineHeight: 18,
-                          }}
-                        >
-                          {controller.failureState.message}
-                        </Text>
-                      ) : null}
-                    </>
-                  )}
-                </SetupStageSwap>
-              </SetupStageLayout>
-            </SetupStageScene>
+            <HomeWifiStep controller={controller} disableEnter={suppressInitialSceneAnimation} scanning={recoveryStage === "scan_home_wifi"} />
           ) : null}
 
           {recoveryStage === "reconnecting_board" ? (
             <SetupStageScene disableEnter={suppressInitialSceneAnimation} sceneKey="recovery_reconnecting_board">
               <SetupStageLayout>
                 <StepHeader
-                  step={3}
-                  subtitle="Hold here while the board reconnects."
+                  subtitle="Keep the board plugged in. This takes up to a minute."
                   title="Connecting your board"
                 />
                 <View style={{ gap: 18 }}>
@@ -700,8 +605,7 @@ export default function DeviceRecoveryRoute() {
             <SetupStageScene disableEnter={suppressInitialSceneAnimation} sceneKey="recovery_restoring_board">
               <SetupStageLayout>
                 <StepHeader
-                  step={3}
-                  subtitle="Hold here while recovery finishes."
+                  subtitle="Almost done."
                   title="Restoring your board"
                 />
                 <View style={{ gap: 18 }}>

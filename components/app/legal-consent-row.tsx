@@ -1,20 +1,12 @@
-import { Ionicons } from "@expo/vector-icons";
 import { Pressable, Text, View } from "react-native";
 
+import { Icon } from "@/components/ui/icon";
 import { theme } from "@/constants/theme";
 import { withAlpha } from "@/lib/color";
 
 function LegalInlineLink({ label, onPress }: { label: string; onPress: () => void }) {
   return (
-    <Text
-      onPress={onPress}
-      style={{
-        color: theme.colors.textPrimary,
-        fontFamily: theme.typography.label.fontFamily,
-        textDecorationColor: withAlpha(theme.colors.textPrimary, 0.6),
-        textDecorationLine: "underline",
-      }}
-    >
+    <Text accessibilityRole="link" onPress={onPress} style={{ color: theme.colors.textPrimary, fontWeight: "500" }}>
       {label}
     </Text>
   );
@@ -26,7 +18,6 @@ export function LegalConsentRow(props: {
   onOpenPrivacy: () => void;
   onOpenTerms: () => void;
   onToggle?: () => void;
-  subtitle?: string | null;
 }) {
   const canToggle = Boolean(props.onToggle) && !props.disabled;
 
@@ -41,52 +32,26 @@ export function LegalConsentRow(props: {
         hitSlop={11}
         onPress={props.onToggle}
         style={{
-          width: 22,
-          height: 22,
-          // Centers the 22px box vertically against the 20px first-line of
-          // the text (was marginTop:2 which pushed the box ~3px below the
-          // text's first-line center, looked misaligned in screenshots).
-          marginTop: -1,
+          width: 24,
+          height: 24,
+          // The box is centred on the first line of the text.
+          marginTop: -2,
           alignItems: "center",
           justifyContent: "center",
-          borderRadius: 7,
+          borderRadius: 12,
           borderWidth: 1.5,
-          borderColor: props.accepted ? "transparent" : withAlpha(theme.colors.textPrimary, 0.34),
-          backgroundColor: props.accepted ? theme.colors.accentSuccess : withAlpha(theme.colors.bgCanvas, 0.24),
-          opacity: props.disabled ? 0.72 : 1,
+          borderColor: props.accepted ? theme.colors.control : withAlpha(theme.colors.textPrimary, 0.34),
+          backgroundColor: props.accepted ? theme.colors.control : "transparent",
+          opacity: props.disabled ? 0.6 : 1,
         }}
       >
-        {props.accepted ? <Ionicons color={theme.colors.textInverse} name="checkmark" size={15} /> : null}
+        {props.accepted ? <Icon color={theme.colors.textInverse} name="check" size={13} weight="semibold" /> : null}
       </Pressable>
-
-      <View style={{ flex: 1, gap: props.subtitle ? 4 : 0 }}>
-        <Text
-          style={{
-            color: theme.colors.textSecondary,
-            fontFamily: theme.typography.body.fontFamily,
-            fontSize: 14,
-            lineHeight: 20,
-          }}
-        >
-          I agree to the <LegalInlineLink label="Terms of Use" onPress={props.onOpenTerms} /> and{" "}
-          <LegalInlineLink label="Privacy Policy" onPress={props.onOpenPrivacy} />. AddOne may send onboarding, habit,
-          and product emails that I can unsubscribe from.
-        </Text>
-        {props.subtitle ? (
-          <Text
-            style={{
-              color: theme.colors.textMuted,
-              fontFamily: theme.typography.micro.fontFamily,
-              fontSize: theme.typography.micro.fontSize,
-              letterSpacing: theme.typography.micro.letterSpacing,
-              lineHeight: theme.typography.micro.lineHeight,
-              textTransform: "uppercase",
-            }}
-          >
-            {props.subtitle}
-          </Text>
-        ) : null}
-      </View>
+      <Text style={{ flex: 1, color: theme.colors.textSecondary, fontSize: 14, lineHeight: 20, letterSpacing: -0.05 }}>
+        I agree to the <LegalInlineLink label="Terms of Use" onPress={props.onOpenTerms} /> and{" "}
+        <LegalInlineLink label="Privacy Policy" onPress={props.onOpenPrivacy} />. AddOne may send onboarding, habit, and product emails that I can
+        unsubscribe from.
+      </Text>
     </View>
   );
 }

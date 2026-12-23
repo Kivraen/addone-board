@@ -1,0 +1,34 @@
+import { Children, type ReactNode, useState } from "react";
+import { useWindowDimensions, View } from "react-native";
+
+import { isWideWebLayout } from "@/lib/web-layout";
+
+/** Space between two boards in a list. */
+export const BOARD_GAP = 44;
+const COLUMN_GAP = 40;
+/** The least width of a board when two or three stand beside each other. */
+const TWO_FROM = 280;
+const THREE_FROM = 360;
+
+/** Boards one under the other on a phone, beside each other on a computer. */
+export function BoardGrid({ children }: { children: ReactNode }) {
+  const wide = isWideWebLayout(useWindowDimensions().width);
+  const [width, setWidth] = useState(0);
+  if (!wide) return <View style={{ gap: BOARD_GAP }}>{children}</View>;
+  const items = Children.toArray(children);
+  const columns =
+    items.length > 2 && width >= THREE_FROM * 3 + COLUMN_GAP * 2 ? 3 : width >= TWO_FROM * 2 + COLUMN_GAP ? 2 : 1;
+  const column = Math.floor((width - COLUMN_GAP * (columns - 1)) / columns);
+  return (
+    <View
+      onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
+      style={{ flexDirection: "row", flexWrap: "wrap", columnGap: COLUMN_GAP, rowGap: 52, opacity: width > 0 ? 1 : 0 }}
+    >
+      {items.map((item, index) => (
+        <View key={index} style={{ width: width > 0 ? column : "100%" }}>
+          {item}
+        </View>
+      ))}
+    </View>
+  );
+}

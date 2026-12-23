@@ -3,20 +3,15 @@ import { NativeTabs } from "expo-router/unstable-native-tabs";
 
 import { theme } from "@/constants/theme";
 import { IosTabs } from "@/components/app/ios-dock";
-import { useBoardChoice, useCommunityMe } from "@/hooks/use-community";
-import { useFriends } from "@/hooks/use-friends";
-import { useFriendsRequestNotifications } from "@/hooks/use-friends-request-notifications";
-import { shouldAskToShow } from "@/lib/community/rules";
+import { usePeopleBadge } from "@/hooks/use-people-badge";
+import { useSocialProfile } from "@/hooks/use-social-profile";
 import { withAlpha } from "@/lib/color";
 
 // Always visible: someone without a board still needs People and Profile. iOS and Android. Browsers use `_layout.web.tsx`.
 export default function TabsLayout() {
-  const { sharingState } = useFriends();
-  const { newPendingRequestCount } = useFriendsRequestNotifications(sharingState.pendingRequests);
-  const { me } = useCommunityMe();
-  const { choice } = useBoardChoice(Boolean(me?.available));
-  // The one-time question waits on People too.
-  const peopleBadge = newPendingRequestCount + (shouldAskToShow(choice) ? 1 : 0);
+  // Loaded ahead, so Profile opens with a name on it.
+  useSocialProfile();
+  const peopleBadge = usePeopleBadge();
   if (process.env.EXPO_OS === "ios") {
     return <IosTabs requests={peopleBadge} />;
   }

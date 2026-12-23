@@ -1,12 +1,12 @@
 import * as Linking from "expo-linking";
 import { type Href, Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Platform, Pressable, Text, View } from "react-native";
+import { Platform } from "react-native";
 
-import { ScreenFrame } from "@/components/layout/screen-frame";
-import { GlassCard } from "@/components/ui/glass-card";
+import { BootScreen } from "@/components/app/boot-screen";
+import { MessageScreen } from "@/components/app/message-screen";
+import { Button } from "@/components/ui/button";
 import { getReturnPath } from "@/lib/return-path";
-import { theme } from "@/constants/theme";
 import { useAuth } from "@/hooks/use-auth";
 
 function firstValue(value: string | string[] | undefined) {
@@ -100,68 +100,11 @@ export default function AuthCallbackScreen() {
     return <Redirect href="/" />;
   }
 
-  return (
-    <ScreenFrame>
-      <View style={{ flex: 1, justifyContent: "center" }}>
-        <GlassCard style={{ gap: 16, paddingHorizontal: 18, paddingVertical: 18 }}>
-          <Text
-            style={{
-              color: theme.colors.textPrimary,
-              fontFamily: theme.typography.title.fontFamily,
-              fontWeight: "600",
-              fontSize: theme.typography.title.fontSize,
-              lineHeight: theme.typography.title.lineHeight,
-            }}
-          >
-            {error ? "Couldn’t sign in" : "Completing sign-in"}
-          </Text>
+  if (!error) return <BootScreen />;
 
-          {error ? (
-            <Text
-              style={{
-                color: theme.colors.statusErrorMuted,
-                fontFamily: theme.typography.body.fontFamily,
-                fontSize: theme.typography.body.fontSize,
-                lineHeight: theme.typography.body.lineHeight,
-              }}
-            >
-              {error}
-            </Text>
-          ) : (
-            <View style={{ alignItems: "center", flexDirection: "row", gap: 12 }}>
-              <ActivityIndicator color={theme.colors.textPrimary} />
-              <Text
-                style={{
-                  color: theme.colors.textSecondary,
-                  fontFamily: theme.typography.body.fontFamily,
-                  fontSize: theme.typography.body.fontSize,
-                  lineHeight: theme.typography.body.lineHeight,
-                }}
-              >
-                Returning to your board…
-              </Text>
-            </View>
-          )}
-          {error && (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => router.replace("/sign-in")}
-              style={({ pressed }) => ({
-                minHeight: 50,
-                borderRadius: 16,
-                justifyContent: "center",
-                alignItems: "center",
-                backgroundColor: theme.colors.control,
-                opacity: pressed ? 0.8 : 1,
-              })}
-            >
-              <Text style={{ color: theme.colors.textInverse, fontSize: 16, fontWeight: "600" }}>
-                Back to sign in
-              </Text>
-            </Pressable>
-          )}
-        </GlassCard>
-      </View>
-    </ScreenFrame>
+  return (
+    <MessageScreen body={error} title="Couldn’t sign in">
+      <Button label="Back to sign in" onPress={() => router.replace("/sign-in")} />
+    </MessageScreen>
   );
 }

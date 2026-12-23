@@ -1,8 +1,8 @@
 import { useIsFocused } from "@react-navigation/native";
 import { useRouter } from "expo-router";
 import { useEffect } from "react";
-import { Alert } from "react-native";
 
+import { showDialog } from "@/lib/dialog";
 import { useAuth } from "@/hooks/use-auth";
 import { useDevices } from "@/hooks/use-devices";
 import { isDeviceControlReady, isDeviceRecovering, listReplacementRestoreCandidates } from "@/lib/device-recovery";
@@ -75,7 +75,7 @@ export function SetupFollowUp() {
 
     // Remembered only once answered: a reload before that asks again.
     asked.add(fresh.id);
-    Alert.alert(
+    showDialog(
       `Does ${fresh.name} replace another board?`,
       "You can bring the old board’s habit and days to it, or keep both.",
       [

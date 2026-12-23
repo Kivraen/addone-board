@@ -88,15 +88,18 @@ function AnimatedPixel({ delay, onComplete, skipAnimation, x, y }: AnimatedPixel
 }
 
 export function AnimatedLogoMark({
+  lit = false,
   onRevealComplete,
   size = 120,
 }: {
+  /** Shows the whole mark at once. */
+  lit?: boolean;
   onRevealComplete?: () => void;
   size?: number;
 }) {
   const width = size;
   const height = size / ASPECT_RATIO;
-  const skipAnimation = HAS_PLAYED;
+  const skipAnimation = lit || HAS_PLAYED;
 
   const handleLastPixelFinished = useCallback(() => {
     HAS_PLAYED = true;

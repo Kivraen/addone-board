@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { PropsWithChildren, createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 import { ADDONE_PRIVACY_VERSION, ADDONE_TERMS_VERSION } from "@/constants/legal";
+import { clearDialogs } from "@/lib/dialog";
 import { AppRuntimeMode, appRuntimeMode } from "@/lib/env";
 import { hasRememberedLegalAcceptance, rememberLegalAcceptance } from "@/lib/legal-acceptance-memory";
 import { loadReviewerPreviewEnabled, persistReviewerPreviewEnabled } from "@/lib/reviewer-access";
@@ -144,6 +145,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
   // App Review §5.1.1 contract so cross-user PII never bleeds into the next
   // sign-in regardless of WHICH path triggered the sign-out.
   async function teardownSignedInState() {
+    clearDialogs();
     queryClient.clear();
     resetAddOneRepositoryLocalState();
     useDeviceSettingsDraftStore.getState().clearDraft();
@@ -312,6 +314,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
       // survive into the next signedIn on the same install.
       if (previousSession && !nextSession) {
         void teardownSignedInState();
+      } else if (previousSession && !sameSignedInUser) {
+        clearDialogs();
       }
 
       setSession(nextSession);

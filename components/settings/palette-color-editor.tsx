@@ -1,19 +1,14 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, Text, TextInput, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import ColorPicker, { HueSlider, Panel1 } from "reanimated-color-picker";
 
-import { DeviceBoardStage } from "@/components/board/device-board-stage";
-import {
-  SettingsDivider,
-  SettingsFieldLabel,
-  SETTINGS_HEADER_GAP,
-  SettingsNote,
-  SETTINGS_PAGE_GAP,
-  SettingsSectionTitle,
-  SettingsSurface,
-} from "@/components/settings/device-settings-scaffold";
+import { BoardPhoto } from "@/components/board/board-photo";
+import { BoardBeside } from "@/components/layout/board-beside";
+import { SETTINGS_PAGE_GAP, SettingsSectionTitle } from "@/components/settings/device-settings-scaffold";
+import { Button } from "@/components/ui/button";
+import { TextField } from "@/components/ui/text-field";
 import { theme } from "@/constants/theme";
-import { buildBoardCells, getMergedPalette, isSimpleBoard } from "@/lib/board";
+import { buildBoardCells, isSimpleBoard } from "@/lib/board";
 import { addLocalDays } from "@/lib/board-layout";
 import {
   DeviceSettingsDraft,
@@ -21,7 +16,6 @@ import {
   areSettingsDraftsEqual,
   getDraftPalette,
   getEditablePaletteRoleColor,
-  getEditablePaletteRoleLabel,
   normalizeHexColor,
   resetPaletteToPreset,
   setEditablePaletteRoleColor,
@@ -29,14 +23,6 @@ import {
 import { withAlpha } from "@/lib/color";
 import { usePaletteHistoryStore } from "@/store/palette-history-store";
 import { AddOneDevice, BoardPalette } from "@/types/addone";
-
-const COLOR_CARD_INNER_GAP = 16;
-const COLOR_FIELD_LABEL_GAP = 10;
-const COLOR_FIELD_TOP_SPACE = 12;
-const COLOR_SUBSECTION_TOP_SPACE = 16;
-const COLOR_HUE_BOTTOM_SPACE = 10;
-const COLOR_ACTION_DIVIDER_TOP_SPACE = 18;
-const COLOR_ACTION_DIVIDER_GAP = 16;
 
 const PALETTE_PREVIEW_TODAY = {
   weekIndex: 0,
@@ -119,30 +105,17 @@ function buildGoalPalettePreviewDevice(device: AddOneDevice): AddOneDevice {
   };
 }
 
-export function PalettePreviewBoard({
-  device,
-  palette,
-  title = "Live preview",
-}: {
-  device: AddOneDevice;
-  palette: BoardPalette;
-  title?: string;
-}) {
-  const previewDevice = useMemo(() => buildPalettePreviewDevice(device), [device]);
-  const cells = useMemo(() => buildBoardCells(previewDevice), [previewDevice]);
-  const accentColor = useMemo(() => getMergedPalette(previewDevice.paletteId, previewDevice.customPalette).dayOn, [previewDevice]);
-
-  return (
-    <View style={{ gap: title ? SETTINGS_HEADER_GAP : 0 }}>
-      {title ? (
-        <View style={{ gap: SETTINGS_HEADER_GAP }}>
-          <SettingsSectionTitle>{title}</SettingsSectionTitle>
-        </View>
-      ) : null}
-      <DeviceBoardStage accentColor={accentColor} cells={cells} palette={palette} />
-    </View>
-  );
+export function PalettePreviewBoard({ device, palette }: { device: AddOneDevice; palette: BoardPalette }) {
+  const cells = useMemo(() => buildBoardCells(buildPalettePreviewDevice(device)), [device]);
+  return <BoardPhoto cells={cells} palette={palette} />;
 }
+
+// What each colour means on the board.
+const ROLES: { label: string; role: EditablePaletteRole }[] = [
+  { label: "Day", role: "on" },
+  { label: "Week at goal", role: "weekSuccess" },
+  { label: "Week missed", role: "weekFail" },
+];
 
 function QuickSwatches({
   activeColor,
@@ -157,7 +130,7 @@ function QuickSwatches({
 }) {
   const history = usePaletteHistoryStore((state) => state.appliedColorsByRole[activeRole] ?? []);
   const [availableWidth, setAvailableWidth] = useState(0);
-  const swatchSize = 34;
+  const swatchSize = 36;
   const swatchGap = 10;
   const visibleCount = availableWidth > 0 ? Math.max(1, Math.floor((availableWidth + swatchGap) / (swatchSize + swatchGap))) : 6;
   const swatches = useMemo(
@@ -166,8 +139,8 @@ function QuickSwatches({
   );
 
   return (
-    <View style={{ gap: COLOR_FIELD_LABEL_GAP, paddingTop: COLOR_SUBSECTION_TOP_SPACE }}>
-      <SettingsFieldLabel>Quick colors</SettingsFieldLabel>
+    <View style={{ gap: 12 }}>
+      <SettingsSectionTitle>Used before</SettingsSectionTitle>
 
       <View
         onLayout={(event) => {
@@ -189,7 +162,8 @@ function QuickSwatches({
               style={{
                 width: swatchSize,
                 height: swatchSize,
-                borderRadius: 17,
+                borderRadius: 10,
+                borderCurve: "continuous",
                 borderWidth: selected ? 2 : 1,
                 borderColor: selected ? theme.colors.textPrimary : withAlpha(theme.colors.textPrimary, 0.08),
                 backgroundColor: swatch,
@@ -272,242 +246,135 @@ export function PaletteColorEditor({
   }
 
   return (
-    <View style={{ gap: SETTINGS_PAGE_GAP }}>
-      <SettingsSurface>
-        <SettingsFieldLabel>Palette name</SettingsFieldLabel>
+    <BoardBeside
+      board={
+        <PalettePreviewBoard
+          device={{ ...device, customPalette: deferredEditorDraft.customPalette, paletteId: deferredEditorDraft.paletteId }}
+          palette={draftPalette}
+        />
+      }
+      gap={SETTINGS_PAGE_GAP}
+    >
+      <View accessibilityRole="radiogroup" style={{ flexDirection: "row", gap: 8 }}>
+        {ROLES.map(({ label, role }) => {
+          const color = getEditablePaletteRoleColor(editorDraft, role);
+          const selected = role === activeRole;
+          return (
+            <Pressable
+              accessibilityLabel={`${label}, ${color}`}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: selected }}
+              aria-checked={selected}
+              key={role}
+              onPress={() => onSelectRole(role)}
+              style={({ pressed }) => ({
+                flex: 1,
+                alignItems: "center",
+                gap: 10,
+                paddingVertical: 14,
+                borderRadius: 18,
+                borderCurve: "continuous",
+                backgroundColor: withAlpha(theme.colors.textPrimary, selected ? 0.13 : 0.045),
+                opacity: pressed ? 0.7 : 1,
+              })}
+            >
+              <View style={{ width: 30, height: 30, borderRadius: 8, borderCurve: "continuous", borderWidth: 1, borderColor: withAlpha(theme.colors.textPrimary, 0.16), backgroundColor: color }} />
+              <Text numberOfLines={1} style={{ color: selected ? theme.colors.textPrimary : theme.colors.textSecondary, fontSize: 13, lineHeight: 17, fontWeight: "500" }}>
+                {label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
 
-        <TextInput
+      <ColorPicker
+        adaptSpectrum
+        boundedThumb
+        onChangeJS={(colors) => {
+          isPickerInteractingRef.current = true;
+          applyRoleColorLocally(activeRole, colors.hex.toUpperCase());
+        }}
+        onCompleteJS={(colors) => {
+          isPickerInteractingRef.current = false;
+          const normalized = applyRoleColorLocally(activeRole, colors.hex.toUpperCase());
+          if (!normalized) {
+            return;
+          }
+
+          setPickerValue(normalized);
+          onChangeRoleColor(activeRole, normalized);
+        }}
+        style={{ gap: 18 }}
+        thumbAnimationDuration={0}
+        thumbScaleAnimationDuration={120}
+        thumbSize={26}
+        value={pickerValue}
+      >
+        <Panel1
+          style={{
+            width: "100%",
+            height: 200,
+            borderRadius: 18,
+          }}
+        />
+        {/* Always the full rainbow: with the picker's adaptSpectrum the bar takes on the
+            current saturation and brightness, so a white or black colour turned it into a
+            plain white or black bar. */}
+        <HueSlider adaptSpectrum={false} style={{ borderRadius: 14, width: "100%" }} />
+      </ColorPicker>
+
+      <QuickSwatches
+        activeColor={activeColor}
+        activeRole={activeRole}
+        appliedColor={appliedColor}
+        onChange={(next) => {
+          const normalized = applyRoleColorLocally(activeRole, next);
+          if (!normalized) {
+            return;
+          }
+
+          setPickerValue(normalized);
+          onChangeRoleColor(activeRole, normalized);
+        }}
+      />
+
+      <View style={{ gap: 22 }}>
+        <TextField
+          autoCapitalize="characters"
           autoCorrect={false}
+          label="Color code"
+          onChangeText={(value) => {
+            setHexInput(value.toUpperCase());
+            const normalized = normalizeHexColor(value);
+            if (normalized) {
+              applyRoleColorLocally(activeRole, normalized);
+              setPickerValue(normalized);
+              onChangeRoleColor(activeRole, normalized);
+            }
+          }}
+          placeholder="#FFFFFF"
+          value={hexInput}
+        />
+        <TextField
+          autoCorrect={false}
+          label="Name"
           onChangeText={(value) => {
             setPaletteNameInput(value);
             onChangePaletteLabel(value, paletteBaseLabel);
           }}
           placeholder={paletteBaseLabel}
-          placeholderTextColor={theme.colors.textTertiary}
-          style={{
-            borderRadius: theme.radius.sheet,
-            borderWidth: 1,
-            borderColor: withAlpha(theme.colors.textPrimary, 0.08),
-            backgroundColor: withAlpha(theme.colors.bgBase, 0.84),
-            color: theme.colors.textPrimary,
-            fontFamily: theme.typography.body.fontFamily,
-            fontSize: theme.typography.body.fontSize,
-            paddingHorizontal: 14,
-            paddingVertical: 12,
-          }}
           value={paletteNameInput}
         />
-      </SettingsSurface>
+      </View>
 
-      <PalettePreviewBoard
-        device={{
-          ...device,
-          customPalette: deferredEditorDraft.customPalette,
-          paletteId: deferredEditorDraft.paletteId,
+      <Button
+        label={`Reset ${paletteLabel}`}
+        onPress={() => {
+          resetPaletteLocally();
+          onResetPalette();
         }}
-        palette={draftPalette}
+        tone="secondary"
       />
-
-      <SettingsSurface>
-        <View style={{ gap: SETTINGS_HEADER_GAP }}>
-          <SettingsFieldLabel>Board colors</SettingsFieldLabel>
-          <SettingsNote>Pick a color to edit.</SettingsNote>
-        </View>
-
-        <View style={{ gap: 12 }}>
-          {(["on", "weekSuccess", "weekFail"] as EditablePaletteRole[]).map((role) => {
-            const color = getEditablePaletteRoleColor(editorDraft, role);
-            const selected = role === activeRole;
-
-            return (
-              <Pressable
-                accessibilityRole="button"
-                key={role}
-                onPress={() => onSelectRole(role)}
-                style={{
-                  minHeight: 56,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 12,
-                  borderRadius: theme.radius.card,
-                  borderWidth: 1,
-                  borderColor: selected ? withAlpha(theme.colors.textPrimary, 0.12) : withAlpha(theme.colors.textPrimary, 0.06),
-                  backgroundColor: selected ? withAlpha(theme.colors.textPrimary, 0.06) : withAlpha(theme.colors.bgBase, 0.34),
-                  paddingHorizontal: 12,
-                  paddingVertical: 12,
-                }}
-              >
-                <View style={{ gap: 3 }}>
-                  <SettingsFieldLabel>{getEditablePaletteRoleLabel(role)}</SettingsFieldLabel>
-                  <SettingsNote>{color}</SettingsNote>
-                </View>
-
-                <View
-                  style={{
-                    width: 28,
-                    height: 28,
-                    borderRadius: 14,
-                    borderWidth: 1,
-                    borderColor: withAlpha(theme.colors.textPrimary, 0.08),
-                    backgroundColor: color,
-                  }}
-                />
-              </Pressable>
-            );
-          })}
-        </View>
-      </SettingsSurface>
-
-      <SettingsSurface style={{ paddingVertical: 20 }}>
-        <View style={{ gap: SETTINGS_HEADER_GAP }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-            <View
-              style={{
-                width: 28,
-                height: 28,
-                borderRadius: 14,
-                borderWidth: 1,
-                borderColor: withAlpha(theme.colors.textPrimary, 0.08),
-                backgroundColor: activeColor,
-              }}
-            />
-            <SettingsFieldLabel>{getEditablePaletteRoleLabel(activeRole)}</SettingsFieldLabel>
-          </View>
-
-          <SettingsNote>Adjust with palette, hue, or hex.</SettingsNote>
-        </View>
-
-        <SettingsDivider />
-
-        <View style={{ gap: COLOR_CARD_INNER_GAP, paddingTop: 16 }}>
-          <ColorPicker
-            adaptSpectrum
-            boundedThumb
-            onChangeJS={(colors) => {
-              isPickerInteractingRef.current = true;
-              applyRoleColorLocally(activeRole, colors.hex.toUpperCase());
-            }}
-            onCompleteJS={(colors) => {
-              isPickerInteractingRef.current = false;
-              const normalized = applyRoleColorLocally(activeRole, colors.hex.toUpperCase());
-              if (!normalized) {
-                return;
-              }
-
-              setPickerValue(normalized);
-              onChangeRoleColor(activeRole, normalized);
-            }}
-            style={{ gap: COLOR_CARD_INNER_GAP }}
-            thumbAnimationDuration={0}
-            thumbScaleAnimationDuration={120}
-            thumbSize={26}
-            value={pickerValue}
-          >
-            <Panel1
-              style={{
-                width: "100%",
-                height: 220,
-                borderRadius: theme.radius.sheet,
-              }}
-            />
-            <View style={{ gap: COLOR_FIELD_LABEL_GAP, paddingTop: COLOR_FIELD_TOP_SPACE, paddingBottom: COLOR_HUE_BOTTOM_SPACE }}>
-              <SettingsFieldLabel>Hue</SettingsFieldLabel>
-              {/* Always the full rainbow: with the picker's adaptSpectrum the bar takes on the
-                  current saturation and brightness, so a white or black colour turned it into a
-                  plain white or black bar. */}
-              <HueSlider
-                adaptSpectrum={false}
-                style={{
-                  borderRadius: theme.radius.pill,
-                  width: "100%",
-                }}
-              />
-            </View>
-          </ColorPicker>
-        </View>
-
-        <View style={{ gap: COLOR_CARD_INNER_GAP }}>
-          <QuickSwatches
-            activeColor={activeColor}
-            appliedColor={appliedColor}
-            activeRole={activeRole}
-            onChange={(next) => {
-              const normalized = applyRoleColorLocally(activeRole, next);
-              if (!normalized) {
-                return;
-              }
-
-              setPickerValue(normalized);
-              onChangeRoleColor(activeRole, normalized);
-            }}
-          />
-        </View>
-
-        <View style={{ gap: COLOR_FIELD_LABEL_GAP, paddingTop: COLOR_SUBSECTION_TOP_SPACE }}>
-          <SettingsFieldLabel>Hex</SettingsFieldLabel>
-          <TextInput
-            autoCapitalize="characters"
-            autoCorrect={false}
-            onChangeText={(value) => {
-              setHexInput(value.toUpperCase());
-              const normalized = normalizeHexColor(value);
-              if (normalized) {
-                applyRoleColorLocally(activeRole, normalized);
-                setPickerValue(normalized);
-                onChangeRoleColor(activeRole, normalized);
-              }
-            }}
-            placeholder="#FFFFFF"
-            placeholderTextColor={theme.colors.textTertiary}
-            style={{
-              borderRadius: theme.radius.sheet,
-              borderWidth: 1,
-              borderColor: withAlpha(theme.colors.textPrimary, 0.08),
-              backgroundColor: withAlpha(theme.colors.bgBase, 0.84),
-              color: theme.colors.textPrimary,
-              fontFamily: theme.typography.body.fontFamily,
-              fontSize: theme.typography.body.fontSize,
-              paddingHorizontal: 14,
-              paddingVertical: 12,
-            }}
-            value={hexInput}
-          />
-        </View>
-
-        <View style={{ gap: COLOR_ACTION_DIVIDER_GAP, paddingTop: COLOR_ACTION_DIVIDER_TOP_SPACE }}>
-          <SettingsDivider />
-
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => {
-              resetPaletteLocally();
-              onResetPalette();
-            }}
-            style={{
-              minHeight: 46,
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: theme.radius.sheet,
-              borderWidth: 1,
-              borderColor: withAlpha(theme.colors.textPrimary, 0.08),
-              backgroundColor: withAlpha(theme.colors.textPrimary, 0.04),
-              paddingHorizontal: 16,
-            }}
-          >
-            <Text
-              style={{
-                color: theme.colors.textPrimary,
-                fontFamily: theme.typography.label.fontFamily,
-                fontSize: theme.typography.label.fontSize,
-                lineHeight: theme.typography.label.lineHeight,
-              }}
-            >
-              {`Reset ${paletteLabel}`}
-            </Text>
-          </Pressable>
-        </View>
-      </SettingsSurface>
-    </View>
+    </BoardBeside>
   );
 }

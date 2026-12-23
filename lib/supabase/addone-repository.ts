@@ -440,8 +440,18 @@ export async function fetchProfile(userId: string): Promise<ProfileRow | null> {
   });
 }
 
+/** First and last name alone. What others see (display_name) is changed by the community's own calls. */
+export async function saveProfileNames(params: { firstName: string; lastName: string; userId: string }): Promise<void> {
+  const supabase = ensureSupabase();
+  await withTransientNetworkRetry(async () => {
+    const { error } = await supabase.from("profiles").update({ first_name: params.firstName, last_name: params.lastName }).eq("user_id", params.userId);
+    if (error) throw new Error(error.message);
+  });
+}
+
 export async function saveProfile(params: {
-  profile: { avatarUrl: string | null; firstName: string; lastName: string; username: string };
+  /** displayName: the shown name to keep; without it, first and last name. */
+  profile: { avatarUrl: string | null; displayName?: string; firstName: string; lastName: string; username: string };
   userId: string;
 }): Promise<ProfileRow> {
   const { profile, userId } = params;
@@ -451,7 +461,7 @@ export async function saveProfile(params: {
 
   const payload: TablesInsert<"profiles"> = {
     avatar_url: profile.avatarUrl,
-    display_name: buildDisplayName(firstName, lastName),
+    display_name: profile.displayName ?? buildDisplayName(firstName, lastName),
     first_name: firstName,
     last_name: lastName,
     updated_at: new Date().toISOString(),

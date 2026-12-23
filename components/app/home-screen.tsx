@@ -5,7 +5,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Image,
-  Alert,
   NativeScrollEvent,
   NativeSyntheticEvent,
   Pressable,
@@ -16,24 +15,26 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { showDialog } from "@/lib/dialog";
 import { BootScreen } from "@/components/app/boot-screen";
+import { BoardPhoto } from "@/components/board/board-photo";
 import { LiveBoard } from "@/components/board/live-board";
 import { useNavigation } from "@react-navigation/native";
-import { Alert as DockAlert } from "react-native";
 import { HomeDesign, homeBackground } from "./home-designs";
 import { HomeBoardPager, type HomePagerPageProps } from "./home-board-pager";
 import { HOME_PAGER_NAV_HEIGHT, HomePagerNav } from "./home-pager-nav";
 import { DockFeedback, DockAction, dockHeight, dockInset } from "@/components/app/ios-dock";
+import { Button } from "@/components/ui/button";
 import { RecordButton } from "@/components/ui/record-button";
 import { ScreenScrollView } from "@/components/layout/screen-frame";
 import type { PrimaryActionState } from "@/components/ui/primary-action-button";
 import { ADDONE_LEARN_MORE_URL } from "@/constants/external-links";
+import { boardPalettes } from "@/constants/palettes";
 import { theme } from "@/constants/theme";
 import { useDeviceActions, useDevices, useDisplayedDevice } from "@/hooks/use-devices";
 import { useOnboarding } from "@/hooks/use-onboarding";
 import { buildBoardCells, getMergedPalette, getTodayHighlight, isSimpleBoard } from "@/lib/board";
 import { simpleBoardStats } from "@/lib/board-stats";
-import { withAlpha } from "@/lib/color";
 import { DEVICE_HEARTBEAT_INTERVAL_MS, latestConnectionActivityAt } from "@/lib/device-connection";
 import { isDevicePendingRemoval } from "@/lib/device-removal";
 import { isDeviceControlReady, isDeviceRecovering, needsDeviceRecovery } from "@/lib/device-recovery";
@@ -48,10 +49,11 @@ import {
 } from "@/lib/owned-boards";
 import { useStartBoardSetup } from "@/hooks/use-start-board-setup";
 import { deviceHistoryPath, deviceRecoveryPath, deviceSettingsPath } from "@/lib/device-routes";
-import { isWideWebLayout } from "@/lib/web-layout";
+import { isWideWebLayout, usesDock } from "@/lib/web-layout";
 import { homeHabitNameLabel, homeMinimumGoalLabel } from "@/lib/habit-details";
 import { triggerPrimaryActionFailureHaptic, triggerPrimaryActionSuccessHaptic } from "@/lib/haptics";
 import { analytics } from "@/lib/observability";
+import { STARTUP_MARK_COLOR, startupMarkCells } from "@/lib/startup-mark";
 import { useAppUiStore } from "@/store/app-ui-store";
 import { AddOneDevice, DeviceHistoryFreshnessState } from "@/types/addone";
 import { useAuth } from "@/hooks/use-auth";
@@ -59,137 +61,13 @@ import { useAuth } from "@/hooks/use-auth";
 const CLAIMED_SESSION_DEVICE_GRACE_MS = 15_000;
 type HomeHeaderConnectionState =
   "online" | "verifying-board" | "recovering" | "needs-recovery" | "checking-connection" | "offline" | "removing";
-type CompanionButtonTone = "primary" | "secondary" | "tertiary";
-const BOTTOM_GRID_BACKGROUND = require("../../assets/branding/no-device-dots2-v2.jpg");
+const EMPTY_HOME_PALETTE = { ...boardPalettes[0], dayOn: STARTUP_MARK_COLOR };
 
 // Module-level latch: flips true the first time Home rendered with real data
 // (or with a confirmed "no device" shell). Lets the cold-launch path render
 // BootScreen once so the boot animation flows straight into the board, while
 // any later loading state still shows the standard spinner + caption.
 let HAS_RENDERED_HOME_READY = false;
-
-function CompanionActionButton({
-  label,
-  onPress,
-  tone,
-  leadingIcon,
-  accessibilityLabel,
-  accessibilityHint,
-}: {
-  label: string;
-  onPress: () => void;
-  tone: CompanionButtonTone;
-  leadingIcon?: keyof typeof Ionicons.glyphMap;
-  accessibilityLabel?: string;
-  accessibilityHint?: string;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel ?? label}
-      accessibilityHint={accessibilityHint}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        alignItems: "center",
-        borderRadius: tone === "primary" ? theme.radius.hero : theme.radius.sheet,
-        borderWidth: tone === "tertiary" ? 0 : 1,
-        borderColor:
-          tone === "primary"
-            ? "transparent"
-            : tone === "secondary"
-              ? withAlpha(theme.colors.textPrimary, pressed ? 0.2 : 0.14)
-              : "transparent",
-        backgroundColor:
-          tone === "primary"
-            ? withAlpha(theme.colors.textPrimary, pressed ? 0.94 : 1)
-            : tone === "secondary"
-              ? withAlpha(theme.colors.textPrimary, pressed ? 0.08 : 0.03)
-              : "transparent",
-        flexDirection: "row",
-        justifyContent: tone === "primary" ? "flex-start" : "center",
-        minHeight: tone === "primary" ? 92 : 56,
-        paddingHorizontal: 18,
-        paddingVertical: tone === "primary" ? 14 : 0,
-        transform: [{ scale: pressed ? 0.99 : 1 }],
-        boxShadow: tone === "primary" ? theme.shadows.panel : undefined,
-      })}
-    >
-      {tone === "primary" && leadingIcon ? (
-        <View
-          style={{
-            alignItems: "center",
-            justifyContent: "center",
-            width: 44,
-            height: 44,
-            borderRadius: theme.radius.full,
-            backgroundColor: theme.colors.bgBase,
-            marginRight: 12,
-          }}
-        >
-          <Ionicons color={theme.colors.textPrimary} name={leadingIcon} size={20} />
-        </View>
-      ) : null}
-      <View style={{ alignItems: tone === "primary" ? "flex-start" : "center", flex: tone === "primary" ? 1 : undefined, flexShrink: 1 }}>
-        <Text
-          style={{
-            color:
-              tone === "primary"
-                ? theme.colors.textInverse
-                : tone === "secondary"
-                  ? theme.colors.textPrimary
-                  : theme.colors.textSecondary,
-            fontFamily: theme.typography.label.fontFamily,
-            fontSize: tone === "tertiary" ? 16 : 18,
-            lineHeight: tone === "tertiary" ? 20 : 22,
-            textAlign: tone === "primary" ? "left" : "center",
-          }}
-        >
-          {label}
-        </Text>
-      </View>
-    </Pressable>
-  );
-}
-
-function CompanionInlineLink({
-  label,
-  onPress,
-  tone = "default",
-}: {
-  label: string;
-  onPress: () => void;
-  tone?: "default" | "destructive";
-}) {
-  const color = tone === "destructive" ? theme.colors.statusErrorMuted : theme.colors.textSecondary;
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        alignItems: "center",
-        flex: 1,
-        justifyContent: "center",
-        minHeight: 40,
-        opacity: pressed ? 0.7 : 1,
-        paddingHorizontal: 8,
-      })}
-    >
-      <Text
-        style={{
-          color,
-          fontFamily: theme.typography.label.fontFamily,
-          fontSize: 15,
-          lineHeight: 20,
-          textDecorationLine: "underline",
-          textDecorationColor: withAlpha(color, 0.72),
-        }}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
 
 function headerConnectionState(
   device: AddOneDevice,
@@ -670,195 +548,54 @@ export function HomeScreen() {
 
   if (!effectiveDevice || !headerStatusState || pages.length === 0) {
     const emptyHomeBottomInset =
-      process.env.EXPO_OS === "ios"
+      usesDock(windowWidth)
         ? dockHeight + dockInset(insets.bottom) + 16
         : Math.max(insets.bottom + 20, theme.layout.scrollBottom);
     return (
       <ScreenScrollView
         alwaysBounceVertical
-        backgroundLayer={
-          <View style={{ flex: 1 }}>
-            <Image
-              resizeMode="cover"
-              source={BOTTOM_GRID_BACKGROUND}
-              style={{
-                width: "100%",
-                height: "106%",
-                alignSelf: "center",
-                opacity: 0.14,
-              }}
-            />
-          </View>
-        }
         bottomInset={emptyHomeBottomInset}
         contentContainerStyle={{ flexGrow: 1 }}
+        contentMaxWidth={theme.layout.narrowContentWidth}
         onScroll={handleRefreshPullScroll}
         onScrollEndDrag={handleRefreshPullEnd}
         refreshControl={homeRefreshControl}
         scrollEventThrottle={16}
       >
-        <View
-          style={{
-            flex: 1,
-            // No fixed floor: on a small iPhone it pushed the last lines under the menu.
-            minHeight:
-              height -
-              insets.top -
-              emptyHomeBottomInset -
-              theme.layout.scrollTop -
-              // The browser's bottom tabs take their own space; the iPhone's dock is in the inset.
-              (process.env.EXPO_OS === "web" && !isWideWebLayout(windowWidth) ? 60 : 0),
-            justifyContent: "space-between",
-            paddingTop: 24,
-            paddingBottom: Math.max(insets.bottom + 8, 18),
-          }}
-        >
-          <View
-            style={{
-              width: "100%",
-              maxWidth: theme.layout.narrowContentWidth,
-              alignSelf: "center",
-              flex: 1,
-              justifyContent: "space-between",
-              gap: 24,
-            }}
-          >
-            <View
-              style={{
-                gap: 14,
-                paddingTop: 8,
-                paddingBottom: 28,
-              }}
-            >
-              <Text
-                style={{
-                  color: theme.colors.textTertiary,
-                  fontFamily: theme.typography.micro.fontFamily,
-                  fontSize: theme.typography.micro.fontSize,
-                  lineHeight: theme.typography.micro.lineHeight,
-                  letterSpacing: theme.typography.micro.letterSpacing,
-                  textTransform: "uppercase",
-                }}
-              >
-                Hardware companion
-              </Text>
-
-              <Text
-                style={{
-                  color: theme.colors.textPrimary,
-                  fontFamily: theme.typography.title.fontFamily,
-                  fontSize: theme.typography.title.fontSize,
-                  lineHeight: theme.typography.title.lineHeight,
-                }}
-              >
-                {unfinishedSetup ? "Your board’s setup isn’t finished." : "This app works with the AddOne board."}
-              </Text>
-
-              <Text
-                style={{
-                  color: theme.colors.textSecondary,
-                  fontFamily: theme.typography.body.fontFamily,
-                  fontSize: theme.typography.body.fontSize,
-                  lineHeight: theme.typography.body.lineHeight,
-                }}
-              >
-                {unfinishedSetup
-                  ? "The board is in your account. Choose its habit to start using it."
-                  : "Set up your device, adjust habit settings, correct history, and share progress right here in the app."}
-              </Text>
-
-              <CompanionActionButton
-                label={unfinishedSetup ? "Finish setup" : "Set up my AddOne"}
-                leadingIcon={unfinishedSetup ? undefined : "add"}
-                onPress={unfinishedSetup ? () => void startBoardSetup() : startFirstBoardSetup}
-                tone="primary"
-              />
-            </View>
-
-            <View
-              style={{
-                gap: 18,
-                paddingTop: 28,
-                borderTopWidth: 1,
-                borderTopColor: withAlpha(theme.colors.textPrimary, 0.08),
-              }}
-            >
-              <Text
-                style={{
-                  color: theme.colors.textPrimary,
-                  fontFamily: theme.typography.title.fontFamily,
-                  fontSize: theme.typography.title.fontSize,
-                  lineHeight: theme.typography.title.lineHeight,
-                }}
-              >
-                {unfinishedSetup ? "Looking for another board?" : "No board yet?"}
-              </Text>
-
-              <Text
-                style={{
-                  color: theme.colors.textSecondary,
-                  fontFamily: theme.typography.body.fontFamily,
-                  fontSize: theme.typography.body.fontSize,
-                  lineHeight: theme.typography.body.lineHeight,
-                }}
-              >
-                {unfinishedSetup
-                  ? "Sign out, then sign in with the email you used for it."
-                  : "AddOne check-ins happen on the board itself. Get yours, then come back here to finish setup."}
-              </Text>
-
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-                <CompanionInlineLink
-                  label="Learn more"
-                  onPress={() => {
-                    analytics.trackLearnMoreCtaTapped({
-                      destination_url: ADDONE_LEARN_MORE_URL,
-                      entry_point: "home_no_device",
-                    });
-                    openExternalUrl(ADDONE_LEARN_MORE_URL);
-                  }}
-                />
-                {mode === "cloud" ? (
-                  <>
-                    <View
-                      style={{
-                        width: 1,
-                        alignSelf: "stretch",
-                        backgroundColor: withAlpha(theme.colors.textPrimary, 0.08),
-                      }}
-                    />
-                    <CompanionInlineLink
-                      label="Sign out"
-                      tone="destructive"
-                      onPress={() => {
-                        // TODO(post-launch): fold into a menu anchored to the
-                        // top-right gear icon once this screen gains an
-                        // account-action menu (Theme 10 follow-up).
-                        Alert.alert("Sign out?", "You'll need to sign in again to manage your AddOne boards.", [
-                          { style: "cancel", text: "Cancel" },
-                          {
-                            style: "destructive",
-                            text: "Sign out",
-                            onPress: () => {
-                              void signOut().then(() => {
-                                router.replace("/sign-in");
-                              });
-                            },
-                          },
-                        ]);
-                      }}
-                    />
-                  </>
-                ) : null}
-              </View>
-            </View>
+        <View style={{ minHeight: height - insets.top - emptyHomeBottomInset - theme.layout.scrollTop, justifyContent: "center", gap: 34, paddingVertical: 16 }}>
+          <BoardPhoto cells={startupMarkCells} palette={EMPTY_HOME_PALETTE} reflection />
+          <View style={{ gap: 10 }}>
+            <Text accessibilityRole="header" style={{ color: theme.colors.textPrimary, fontSize: 34, lineHeight: 40, fontWeight: "600", letterSpacing: -1.2 }}>
+              {unfinishedSetup ? "Finish your setup" : "Set up your board"}
+            </Text>
+            <Text style={{ color: theme.colors.textSecondary, fontSize: 17, lineHeight: 25, letterSpacing: -0.2 }}>
+              {unfinishedSetup
+                ? "The board is in your account. Choose its habit to start using it."
+                : "Plug your AddOne in and connect it to Wi‑Fi. Your days show up here and on the board."}
+            </Text>
           </View>
+          <View style={{ gap: 12 }}>
+            <Button label={unfinishedSetup ? "Finish setup" : "Set up my AddOne"} onPress={unfinishedSetup ? () => void startBoardSetup() : startFirstBoardSetup} />
+            <Button
+              label="Build your own"
+              onPress={() => {
+                analytics.trackLearnMoreCtaTapped({ destination_url: ADDONE_LEARN_MORE_URL, entry_point: "home_no_device" });
+                openExternalUrl(ADDONE_LEARN_MORE_URL);
+              }}
+              tone="secondary"
+            />
+          </View>
+          {mode === "cloud" ? (
+            <Text style={{ color: theme.colors.textTertiary, fontSize: 14, lineHeight: 20 }}>
+              Board missing? It is in the account it was set up with. Sign out in Profile, then use that email.
+            </Text>
+          ) : null}
         </View>
       </ScreenScrollView>
     );
   }
 
-  const hasDock = process.env.EXPO_OS === "ios";
+  const hasDock = usesDock(windowWidth);
   const wide = isWideWebLayout(windowWidth);
   const spaceAboveTabs = wide ? 0 : hasDock ? dockHeight + dockInset(insets.bottom) : Math.max(insets.bottom, 84);
   // In a browser the board switcher sits under the page: a desktop page makes room for all of it,
@@ -871,7 +608,7 @@ export function HomeScreen() {
     reviewerPreview: isReviewerPreview,
   });
   // In the dock layout the dots sit in the gap above the dock, so the page keeps its height.
-  const dockGapBelowContent = showPagerNav ? Math.max(0, 20 - HOME_PAGER_NAV_HEIGHT) : 20;
+  const dockGapBelowContent = showPagerNav ? 0 : 20;
   const activeShowsPullRefresh = manualRefreshPulling || manualRefreshInFlight;
 
   const dockDeviceId = dockActionDeviceId(pages[pageIndex]);
@@ -927,8 +664,8 @@ export function HomeScreen() {
       onScroll={handleRefreshPullScroll}
       onScrollEndDrag={handleRefreshPullEnd}
       scrollEventThrottle={16}
-      contentMaxWidth={wide ? 1180 : 520}
-      backgroundLayer={hasDock ? <View style={{ flex: 1, backgroundColor: homeBackground }} /> : undefined}
+      contentMaxWidth={wide ? 1440 : 520}
+      backgroundLayer={hasDock || wide ? <View style={{ flex: 1, backgroundColor: homeBackground }} /> : undefined}
       safeAreaEdges={hasDock ? ["top", "left", "right"] : undefined}
       contentInsetAdjustmentBehavior={hasDock ? "never" : "automatic"}
       contentContainerStyle={{
@@ -1118,7 +855,7 @@ function HomeBoardPage({
           triggerPrimaryActionFailureHaptic();
         }
         setTodayToggleError(message);
-        if (!homeNavigation.isFocused() || !activeRef.current) DockAlert.alert("Couldn’t update "+habitName,message);
+        if (!homeNavigation.isFocused() || !activeRef.current) showDialog("Couldn’t update "+habitName,message);
         console.warn("Failed to toggle today from app", error);
       })
       .finally(() => {
@@ -1162,13 +899,11 @@ function HomeBoardPage({
 
   const pageHeader = (
     <View style={{ zIndex: 1, paddingHorizontal: side, flexDirection: "row", alignItems: "center", gap: 12 }}>
-      {wide ? null : (
-        <Image
-          source={require("../../assets/branding/logos/ao_white_h.png")}
-          resizeMode="contain"
-          style={{ width: Math.min(112, contentWidth * 0.27), height: 28 }}
-        />
-      )}
+      <Image
+        source={require("../../assets/branding/logos/ao_white_h.png")}
+        resizeMode="contain"
+        style={{ width: Math.min(112, contentWidth * 0.27), height: 28 }}
+      />
       <View style={{ flex: 1 }} />
       <View style={{ flexDirection: "row", gap: 7, alignItems: "center" }}>
         {showInlineRefreshStatus ? (
@@ -1291,7 +1026,7 @@ function HomeBoardPage({
           </Text>
         )}
         {recovery ? (
-          <CompanionActionButton
+          <Button
             label={headerStatusState === "recovering" ? "View recovery" : "Reconnect board"}
             tone="secondary"
             onPress={() => router.push(deviceRecoveryPath(device.id))}
@@ -1319,7 +1054,7 @@ function HomeBoardPage({
           onPress={handlePrimaryActionPress}
         />
       )}
-      {hasDock ? (
+      {hasDock || wide ? (
         <HomeDesign
           trend={Array.from(
             { length: 16 },
@@ -1348,35 +1083,32 @@ function HomeBoardPage({
           onHistory={openHistory}
           onRecovery={() => router.push(deviceRecoveryPath(device.id))}
           board={board}
-          minHeight={homeDesignMinHeight(minHeight, recovery)}
+          minHeight={wide ? minHeight : homeDesignMinHeight(minHeight, recovery)}
+          action={
+            wide ? (
+              <RecordButton
+                state={todayState}
+                locked={isTodayToggleLocked}
+                reached={!simple && currentWeekCompleted >= currentWeekTarget}
+                onPress={handlePrimaryActionPress}
+              />
+            ) : undefined
+          }
         />
       ) : (
-        <View
-          style={
-            wide
-              ? { minHeight, flexDirection: "row", alignItems: "center", paddingHorizontal: 24, gap: 24 }
-              : { minHeight, justifyContent: "space-between" }
-          }
-        >
-          <View style={wide ? { flex: 1.35 } : undefined}>
-            {wide ? null : pageHeader}
+        <View style={{ minHeight, justifyContent: "space-between" }}>
+          <View>
+            {pageHeader}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Open board history"
               onPress={openHistory}
-              style={wide ? undefined : { marginTop: tiny ? -46 : compact ? -32 : -14, marginBottom: tiny ? -44 : compact ? -30 : -12 }}
+              style={{ marginTop: tiny ? -46 : compact ? -32 : -14, marginBottom: tiny ? -44 : compact ? -30 : -12 }}
             >
               {board}
             </Pressable>
           </View>
-          {wide ? (
-            <View style={{ flex: 1, maxWidth: 460 }}>
-              {pageHeader}
-              {details}
-            </View>
-          ) : (
-            details
-          )}
+          {details}
         </View>
       )}
     </View>
@@ -1423,39 +1155,7 @@ function HomeAddBoardPage({
       </View>
       )}
       <View style={{ flex: 1, justifyContent: "center", paddingHorizontal: side, gap: 28 }}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Add a board"
-          disabled={locked}
-          onPress={onAdd}
-          style={({ pressed }) => ({
-            alignSelf: "stretch",
-            aspectRatio: 21 / 8,
-            borderRadius: theme.radius.hero,
-            borderCurve: "continuous",
-            borderWidth: 1,
-            borderStyle: "dashed",
-            borderColor: withAlpha(theme.colors.textPrimary, pressed ? 0.28 : 0.16),
-            backgroundColor: withAlpha(theme.colors.textPrimary, pressed ? 0.06 : 0.025),
-            alignItems: "center",
-            justifyContent: "center",
-            transform: [{ scale: pressed ? 0.99 : 1 }],
-          })}
-        >
-          <View
-            style={{
-              width: 64,
-              height: 64,
-              borderRadius: 32,
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: theme.colors.control,
-              boxShadow: theme.shadows.panel,
-            }}
-          >
-            <Ionicons name="add" size={34} color={theme.colors.textInverse} />
-          </View>
-        </Pressable>
+        <BoardPhoto cells={startupMarkCells} palette={EMPTY_HOME_PALETTE} reflection />
         <View style={{ gap: 6 }}>
           <Text
             accessibilityRole="header"
@@ -1467,7 +1167,7 @@ function HomeAddBoardPage({
             Each board keeps its own habit.
           </Text>
         </View>
-        <CompanionActionButton label="Set up a board" leadingIcon="add" onPress={() => !locked && onAdd()} tone="primary" />
+        <Button disabled={locked} label="Set up a board" onPress={onAdd} />
       </View>
     </View>
   );

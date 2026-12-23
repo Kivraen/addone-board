@@ -1,15 +1,20 @@
-import {StudioAction, StudioBack, StudioTitle} from "@/components/app/studio-controls";
-import { Ionicons } from "@expo/vector-icons";
-import { Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useState } from "react";
+import { Pressable, Text, View, useWindowDimensions } from "react-native";
+
+import { StudioAction, StudioBack, StudioHeader } from "@/components/app/studio-controls";
+import { BoardPhoto } from "@/components/board/board-photo";
+import { ScreenScrollView } from "@/components/layout/screen-frame";
+import { SettingsGroup, SettingsRow } from "@/components/settings/device-settings-scaffold";
+import { Icon } from "@/components/ui/icon";
 import { theme } from "@/constants/theme";
 import { buildBoardCells, isCellBeforeHabitStart, isSimpleBoard } from "@/lib/board";
+import { columnAt } from "@/lib/board-photo";
+import { withAlpha } from "@/lib/color";
 import { resolveDeviceWeekTarget } from "@/lib/device-history-view";
 import { simpleColumnDates, simpleEditableColumnCount } from "@/lib/simple-history";
 import type { AddOneDevice, BoardPalette } from "@/types/addone";
 
 const c = theme.colors;
-const web = process.env.EXPO_OS === "web";
 
 export function HistoryWeek({
   device,
@@ -38,9 +43,8 @@ export function HistoryWeek({
   refresh: () => void;
   refreshing: boolean;
 }) {
-  const insets = useSafeAreaInsets();
-  const { fontScale, width } = useWindowDimensions();
-  const narrow = width < 350;
+  const { fontScale } = useWindowDimensions();
+  const [boardWidth, setBoardWidth] = useState(0);
   // Wide enough for "Wed" at every text size, so a weekday never breaks in two.
   const weekdayWidth = Math.round(63 * Math.max(1, fontScale / 1.3));
   const cells = buildBoardCells(device);
@@ -58,211 +62,114 @@ export function HistoryWeek({
     dates.length > 0 && (simple || dates.length === 7)
       ? short(dates[0]) + " – " + short(dates[dates.length - 1]) + ", " + dates[dates.length - 1].slice(0, 4)
       : "Dates unavailable";
+  const logged = count === 1 ? "1 day" : `${count} days`;
+  const summary = simple || target === 0 ? logged : `${count} of ${target} ${target === 1 ? "day" : "days"}`;
+  const reached = !simple && target > 0 && count >= target;
+  const canSelect = (next: number) => next >= (simple ? 0 : device.today.weekIndex) && next < columnCount;
+  const step = (d: 1 | -1) => (
+    <Pressable
+      accessibilityLabel={simple ? (d > 0 ? "Earlier days" : "Later days") : d > 0 ? "Previous week" : "Next week"}
+      accessibilityRole="button"
+      disabled={!canSelect(col + d)}
+      hitSlop={6}
+      onPress={() => select(col + d)}
+      style={({ pressed }) => ({ width: 38, height: 38, alignItems: "center", justifyContent: "center", borderRadius: 19, backgroundColor: withAlpha(c.textPrimary, 0.08), opacity: !canSelect(col + d) ? 0.3 : pressed ? 0.6 : 1 })}
+    >
+      <Icon color={c.textPrimary} name={d > 0 ? "back" : "chevron"} size={15} weight="semibold" />
+    </Pressable>
+  );
   return (
-    <View style={{ flex: 1, paddingTop: insets.top + (web ? theme.layout.scrollTop : 4), paddingHorizontal: theme.layout.pagePadding, ...(web ? { width: "100%", maxWidth: theme.layout.narrowContentWidth + theme.layout.pagePadding * 2, alignSelf: "center" } : null) }}>
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-        <StudioBack onPress={back}/>
-        <StudioAction label="Save" accessibilityLabel="Save history" busy={saving} disabled={saveDisabled} onPress={save}/>
-      </View>
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: insets.bottom + 36, paddingTop: 15 }}
-      >
-        <StudioTitle title="History"/>
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 10,
-            marginTop: 6,
-          }}
-        >
-          <Text numberOfLines={1} style={{ flex: 1, color: c.textSecondary, fontSize: 16 }}>
-            {device.name}
-          </Text>
-          {simple ? (
-            <Text style={{ color: c.textSecondary, fontWeight: "500", fontSize: 15 }}>
-              {count === 1 ? "1 day logged" : `${count} days logged`}
-            </Text>
-          ) : (
-            <Text
-              style={{ color: target > 0 && count >= target ? c.accentSuccess : c.textSecondary, fontWeight: "500", fontSize: 15 }}
-            >
-              {target > 0 ? `${count} of ${target} ${target === 1 ? "day" : "days"}` : count === 1 ? "1 day" : `${count} days`}
-            </Text>
-          )}
-        </View>
-        <View
-          accessible
+    <ScreenScrollView
+      contentContainerStyle={{ paddingTop: 8 }}
+      contentMaxWidth={theme.layout.narrowContentWidth}
+      header={
+        <StudioHeader
+          action={<StudioAction accessibilityLabel="Save history" busy={saving} disabled={saveDisabled} label="Save" onPress={save} />}
+          left={<StudioBack onPress={back} />}
+          title="History"
+        />
+      }
+    >
+      <View style={{ gap: 24, paddingTop: 8 }}>
+        <Pressable
           accessibilityLabel={(simple ? "21 columns of 8 days. Selected " : "21 weeks. Selected week ") + range}
-          style={{ marginVertical: 19, gap: 5 }}
-        >
-          {cells.map((row, r) => (
-            <View key={r} style={{ flexDirection: "row", justifyContent: "space-between" }}>
-              {row.map((cell, i) => {
-                const tint =
-                  cell === "done"
-                    ? palette.dayOn
-                    : cell === "weekSuccess"
-                      ? palette.weekSuccess
-                      : cell === "weekFail"
-                        ? palette.weekFail
-                        : null;
-                return (
-                  <View key={i} style={{ flex: 1, alignItems: "center" }}>
-                    <View
-                      style={{
-                        width: "58%",
-                        aspectRatio: 1,
-                        borderRadius: 2.2,
-                        backgroundColor: tint || (i === col ? "#495C50" : "#252629"),
-                        boxShadow: tint ? "0 0 6px " + tint + "44" : undefined,
-                      }}
-                    />
-                  </View>
-                );
-              })}
-            </View>
-          ))}
-          <View
-            style={{
-              position: "absolute",
-              left: `${(col * 100) / 21}%`,
-              width: "4.7619%",
-              top: -5,
-              bottom: -5,
-              backgroundColor: "#ABF7C416",
-              borderRadius: 7,
-              borderWidth: 1,
-              borderColor: "#B9FAD180",
-            }}
-          />
-        </View>
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            backgroundColor: c.bgElevated,
-            borderRadius: 15, borderCurve:"continuous",borderWidth:1,borderColor: c.borderSoft,
-            marginBottom: 10,
+          onLayout={(event) => setBoardWidth(event.nativeEvent.layout.width)}
+          onPress={(event) => {
+            const next = columnAt(event.nativeEvent.locationX / Math.max(1, boardWidth));
+            if (canSelect(next)) select(next);
           }}
         >
-          {([1, 0, -1] as const).map((d) => {
-            if (!d)
-              return (
-                <Text
-                  key={d}
-                  style={{
-                    fontSize: narrow ? 15 : 16,
-                    fontWeight: "500",
-                    letterSpacing: narrow ? -0.3 : 0,
-                    color: c.textPrimary,
-                    flexShrink: 1,
-                    textAlign: "center",
-                  }}
-                >
-                  {range}
-                </Text>
-              );
-            const disabled = col + d < (simple ? 0 : device.today.weekIndex) || col + d >= columnCount;
+          <BoardPhoto cells={cells} column={col} palette={palette} />
+        </Pressable>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+          {step(1)}
+          <View style={{ flex: 1, alignItems: "center", gap: 2 }}>
+            <Text style={{ color: c.textPrimary, fontSize: 17, lineHeight: 22, fontWeight: "600", letterSpacing: -0.35, textAlign: "center" }}>{range}</Text>
+            <Text style={{ color: reached ? c.accentSuccess : c.textSecondary, fontSize: 15, lineHeight: 20, letterSpacing: -0.15 }}>{summary}</Text>
+          </View>
+          {step(-1)}
+        </View>
+        {online ? null : (
+          <SettingsGroup>
+            <SettingsRow busy={refreshing} detail="You can look, but not change days until it is back." onPress={refreshing ? undefined : refresh} plain title="The board is offline" value={refreshing ? undefined : "Check again"} />
+          </SettingsGroup>
+        )}
+        <SettingsGroup
+          footer={
+            simple
+              ? "Turn the phone sideways to edit all 21 columns."
+              : dates.some((_, row) => isCellBeforeHabitStart(device, row, col))
+                ? "Dimmed days are before your habit started. Tap one to start earlier."
+                : "Turn the phone sideways to edit all 21 weeks."
+          }
+        >
+          {rowDates.map((date, row) => {
+            if (!date) return null;
+            const isToday = date === device.logicalToday;
+            const future = date > device.logicalToday;
+            const checked = cells[row][col] === "done";
+            const earlier = isCellBeforeHabitStart(device, row, col);
+            const disabled = future || !online || saving;
             return (
               <Pressable
-                key={d}
+                accessibilityLabel={
+                  fmt(date, { weekday: "long", month: "long", day: "numeric" }) + (isToday ? ", today" : "") + (earlier ? ", before habit started" : "")
+                }
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked, disabled }}
                 disabled={disabled}
-                accessibilityRole="button"
-                accessibilityLabel={simple ? (d > 0 ? "Earlier days" : "Later days") : d > 0 ? "Previous week" : "Next week"}
-                onPress={() => select(col + d)}
-                style={{
-                  width: 50,
-                  height: 46,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  opacity: disabled ? 0.25 : 1,
-                }}
+                key={date}
+                onPress={() => toggle(row, col)}
+                style={({ pressed }) => ({ minHeight: 54, flexDirection: "row", alignItems: "center", gap: 12, opacity: future ? 0.35 : pressed ? 0.6 : 1 })}
               >
-                <Ionicons name={d > 0 ? "chevron-back" : "chevron-forward"} size={19} color={c.textPrimary} />
+                <Text numberOfLines={1} style={{ width: weekdayWidth, color: earlier ? c.textTertiary : c.textPrimary, fontSize: 17, fontWeight: "500", letterSpacing: -0.3 }}>
+                  {fmt(date, { weekday: "short" })}
+                </Text>
+                <Text style={{ flex: 1, color: c.textTertiary, fontSize: 17, letterSpacing: -0.3 }}>{isToday ? "Today" : short(date)}</Text>
+                <DayLight color={palette.dayOn} lit={checked} />
               </Pressable>
             );
           })}
-        </View>
-        {!online && (
-          <Pressable
-            disabled={refreshing}
-            onPress={refresh}
-            accessibilityRole="button"
-            style={{ paddingVertical: 13 }}
-          >
-            <Text style={{ fontSize: 15, color: c.accentSuccess }}>
-              {refreshing ? "Checking connection…" : "Read only · Tap to check connection"}
-            </Text>
-          </Pressable>
-        )}
-        {rowDates.map((date, row) => {
-          if (!date) return null;
-          const isToday = date === device.logicalToday;
-          const future = date > device.logicalToday;
-          const checked = cells[row][col] === "done";
-          const earlier = isCellBeforeHabitStart(device, row, col);
-          const disabled = future || !online || saving;
-          return (
-            <Pressable
-              key={date}
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked, disabled }}
-              accessibilityLabel={
-                fmt(date, { weekday: "long", month: "long", day: "numeric" }) +
-                (isToday ? ", today" : "") +
-                (earlier ? ", before habit started" : "")
-              }
-              disabled={disabled}
-              onPress={() => toggle(row, col)}
-              style={({ pressed }) => ({
-                minHeight: 55,
-                paddingVertical: 8,
-                flexDirection: "row",
-                alignItems: "center",
-                paddingHorizontal: 13,
-                gap: 12,
-                borderBottomWidth: isToday ? 0 : 0.5,
-                borderColor: c.strokeSubtle,
-                borderRadius: isToday ? 14 : 0,
-                backgroundColor: isToday ? "#16261E" : pressed ? c.bgSurface : "transparent",
-                opacity: future ? 0.42 : 1,
-              })}
-            >
-              <Text numberOfLines={1} style={{ width: weekdayWidth, fontSize: 17, fontWeight: "600", color: c.textPrimary }}>
-                {fmt(date, { weekday: "short" })}
-              </Text>
-              <Text style={{ color: c.textSecondary, fontSize: 16, flex: 1 }}>{short(date)}</Text>
-              {isToday && <Text style={{ fontSize: 13, color: c.accentSuccess }}>Today</Text>}
-              <View
-                style={{
-                  width: 23,
-                  height: 23,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  borderRadius: 7,
-                  borderWidth: 1,
-                  borderColor: checked || isToday ? c.accentSuccess : "#55565B",
-                  backgroundColor: checked ? c.accentSuccess : "transparent",
-                }}
-              >
-                {checked && <Ionicons name="checkmark" size={17} color={c.bgBase} />}
-                {earlier && !checked && <Ionicons name="add" size={15} color={c.textSecondary} />}
-              </View>
-            </Pressable>
-          );
-        })}
-        <Text style={{ color: c.textTertiary, marginTop: 16, lineHeight: 19, fontSize: 14 }}>
-          {simple
-            ? "Rotate to edit all 21 columns."
-            : dates.some((_, row) => isCellBeforeHabitStart(device, row, col))
-              ? "Tap + to move the habit start date earlier."
-              : "Rotate to edit the full 21-week grid."}
-        </Text>
-      </ScrollView>
-    </View>
+        </SettingsGroup>
+      </View>
+    </ScreenScrollView>
+  );
+}
+
+/** A day drawn as the light it is on the board. */
+function DayLight({ color, lit }: { color: string; lit: boolean }) {
+  return (
+    <View
+      style={{
+        width: 26,
+        height: 26,
+        borderRadius: 7,
+        borderCurve: "continuous",
+        borderWidth: lit ? 0 : 1.5,
+        borderColor: withAlpha(c.textPrimary, 0.2),
+        backgroundColor: lit ? color : withAlpha(c.textPrimary, 0.04),
+        boxShadow: lit ? `0 0 14px ${withAlpha(color, 0.45)}` : undefined,
+      }}
+    />
   );
 }

@@ -1,14 +1,15 @@
-import { HeaderBackButton } from "@/components/app/header-back-button";
 import { useRouter } from "expo-router";
 import { useMemo, useState } from "react";
-import { Alert, TextInput, View } from "react-native";
+import { View } from "react-native";
 
-import { LegalActionButton, LegalBodyCopy, LegalCard, LegalPage, LegalSectionTitle } from "@/components/app/legal-page";
-import { ScreenScrollView, ScreenSection } from "@/components/layout/screen-frame";
+import { LegalBodyCopy } from "@/components/app/legal-page";
+import { CommunityScreen } from "@/components/community/community-ui";
+import { Button } from "@/components/ui/button";
+import { TextField } from "@/components/ui/text-field";
 import { ADDONE_SUPPORT_EMAIL } from "@/constants/external-links";
-import { theme } from "@/constants/theme";
 import { useAuth } from "@/hooks/use-auth";
 import { useDevices } from "@/hooks/use-devices";
+import { showDialog } from "@/lib/dialog";
 import { analytics } from "@/lib/observability";
 import {
   AccountDeletionRequestResult,
@@ -67,7 +68,7 @@ export default function AccountDeletionRoute() {
     // confirmation and server errors continue to use the banner since users
     // are already looking there after tapping Start.
     if (!signedInUserId) {
-      Alert.alert(
+      showDialog(
         "Sign in required",
         "Sign in to your AddOne account before requesting deletion. Demo mode doesn't have an account to delete.",
       );
@@ -75,7 +76,7 @@ export default function AccountDeletionRoute() {
     }
 
     if (!confirmReady) {
-      Alert.alert(
+      showDialog(
         "Type DELETE to confirm",
         `Type ${CONFIRM_PHRASE} into the confirmation box above before tapping the deletion button.`,
       );
@@ -137,7 +138,7 @@ export default function AccountDeletionRoute() {
       // Keep a condensed banner record in case the user scrolls back.
       setStatus(alertMessage);
 
-      Alert.alert(
+      showDialog(
         result.alreadyOpen ? "Already scheduled" : "Deletion scheduled",
         alertMessage,
         [
@@ -168,107 +169,44 @@ export default function AccountDeletionRoute() {
     } catch (error) {
       const message = error instanceof Error ? error.message : "The account deletion request could not be started.";
       setStatus(message);
-      Alert.alert("Couldn't schedule deletion", message);
+      showDialog("Couldn't schedule deletion", message);
     } finally {
       setIsSubmitting(false);
     }
   }
 
   return (
-    <ScreenScrollView contentContainerStyle={{ paddingTop: process.env.EXPO_OS === "web" ? theme.layout.scrollTop : 5 }} contentMaxWidth={560} safeAreaEdges={["top", "left", "right", "bottom"]}>
-      <ScreenSection style={{ gap: 18 }}>
-        <HeaderBackButton fallbackHref="/support" />
-        <LegalPage
-          intro="Delete your AddOne account and all of its data. Tap the button and your deletion is scheduled — your account and everything tied to it is permanently removed 7 days later."
-          title="Delete account"
-        >
-          <LegalCard>
-            <LegalSectionTitle>Before you continue</LegalSectionTitle>
-            <View style={{ gap: 10 }}>
-              <LegalBodyCopy>
-                Deleting the app does not delete your account. Use the button below if you want us to remove your account
-                and connected profile data.
-              </LegalBodyCopy>
-              <LegalBodyCopy>
-                After you tap "Start account deletion", your deletion is scheduled for 7 days later. During that window you
-                can cancel by contacting {ADDONE_SUPPORT_EMAIL}.
-              </LegalBodyCopy>
-              <LegalBodyCopy>
-                When deletion completes, AddOne removes or de-identifies the account data it no longer needs to keep. Some
-                records may still be retained where needed for security, fraud prevention, accounting, dispute handling, or
-                other legal obligations.
-              </LegalBodyCopy>
-            </View>
-          </LegalCard>
-
-          <LegalCard>
-            <LegalSectionTitle>What happens to your AddOne</LegalSectionTitle>
-            <View style={{ gap: 10 }}>
-              <LegalBodyCopy>
-                Your AddOne board will reset to factory state and can be re-claimed by anyone. If your board is offline at
-                the time of deletion, the reset will run when it reconnects.
-              </LegalBodyCopy>
-              <LegalBodyCopy>
-                History, palette, and habit name on the board are erased on reset. Cloud-side history tied to your account
-                is removed when the deletion request is completed; a few records may remain only where required for
-                accounting, fraud prevention, or other legal obligations.
-              </LegalBodyCopy>
-            </View>
-          </LegalCard>
-
-          <LegalCard>
-            <LegalSectionTitle>Start deletion</LegalSectionTitle>
-            <View style={{ gap: 12 }}>
-              <LegalBodyCopy>
-                Type {CONFIRM_PHRASE} below to turn on the button.
-              </LegalBodyCopy>
-              <TextInput
-                autoCapitalize="characters"
-                autoCorrect={false}
-                onChangeText={setConfirmText}
-                placeholder={CONFIRM_PHRASE}
-                placeholderTextColor={theme.colors.textMuted}
-                style={{
-                  backgroundColor: theme.colors.bgElevated,
-                  borderColor: confirmReady ? theme.colors.statusErrorMuted : "rgba(255,255,255,0.08)",
-                  borderRadius: 12,
-                  borderWidth: 1,
-                  color: theme.colors.textPrimary,
-                  fontFamily: theme.typography.body.fontFamily,
-                  fontSize: theme.typography.body.fontSize,
-                  letterSpacing: 2,
-                  paddingHorizontal: 14,
-                  paddingVertical: 14,
-                  textAlign: "center",
-                }}
-                value={confirmText}
-              />
-              <LegalActionButton
-                destructive
-                disabled={isSubmitting || !confirmReady}
-                label="Start account deletion"
-                loading={isSubmitting}
-                onPress={() => void requestDeletion()}
-              />
-              <LegalBodyCopy>Signed-in email: {signedInEmail ?? "Not signed in"}</LegalBodyCopy>
-              <LegalBodyCopy>User id: {signedInUserId ?? "Unavailable"}</LegalBodyCopy>
-              {requestResult ? (
-                <>
-                  <LegalBodyCopy>Request id: {requestResult.requestId}</LegalBodyCopy>
-                  <LegalBodyCopy>
-                    Requested at: {formatTimestamp(requestResult.requestedAt) ?? requestResult.requestedAt}
-                  </LegalBodyCopy>
-                </>
-              ) : null}
-              <LegalBodyCopy>
-                Your account is erased automatically 7 days after you tap the button, unless you ask{" "}
-                {ADDONE_SUPPORT_EMAIL} to cancel before then.
-              </LegalBodyCopy>
-              {status ? <LegalBodyCopy>{status}</LegalBodyCopy> : null}
-            </View>
-          </LegalCard>
-        </LegalPage>
-      </ScreenSection>
-    </ScreenScrollView>
+    <CommunityScreen fallbackHref="/support" title="Delete account">
+      <View style={{ gap: 14 }}>
+        <LegalBodyCopy>
+          Your account and its data are erased 7 days after you ask. Until then you can cancel by writing to {ADDONE_SUPPORT_EMAIL}. Deleting only the app
+          does not delete your account.
+        </LegalBodyCopy>
+        <LegalBodyCopy>
+          Your board resets to how it was when new: habit, history and colors are gone, and anyone can add it. If it is offline, it resets when it
+          reconnects.
+        </LegalBodyCopy>
+        <LegalBodyCopy>
+          We keep a few records only where the law, security, fraud prevention, accounting or a dispute requires it.
+        </LegalBodyCopy>
+      </View>
+      <View style={{ gap: 20 }}>
+        <TextField
+          autoCapitalize="characters"
+          autoCorrect={false}
+          helper={signedInEmail ? `Signed in as ${signedInEmail}` : "You aren’t signed in."}
+          label={`Type ${CONFIRM_PHRASE} to confirm`}
+          onChangeText={setConfirmText}
+          value={confirmText}
+        />
+        <Button disabled={!confirmReady} label="Delete my account" loading={isSubmitting} onPress={() => void requestDeletion()} tone="destructive" />
+        {status ? <LegalBodyCopy>{status}</LegalBodyCopy> : null}
+        {requestResult ? (
+          <LegalBodyCopy>
+            Request {requestResult.requestId}, {formatTimestamp(requestResult.requestedAt) ?? requestResult.requestedAt}
+          </LegalBodyCopy>
+        ) : null}
+      </View>
+    </CommunityScreen>
   );
 }

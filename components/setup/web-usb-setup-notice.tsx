@@ -1,11 +1,19 @@
 import * as Clipboard from "expo-clipboard";
 import { Stack, useRouter } from "expo-router";
 import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Text, useWindowDimensions, View } from "react-native";
 
+import { Notice } from "@/components/community/community-ui";
 import { StudioBack, StudioHeader } from "@/components/app/studio-controls";
+import { BoardPhoto } from "@/components/board/board-photo";
+import { BoardBeside } from "@/components/layout/board-beside";
 import { ScreenScrollView } from "@/components/layout/screen-frame";
+import { SetupNumberedSteps } from "@/components/setup/setup-flow";
+import { Button } from "@/components/ui/button";
 import { theme } from "@/constants/theme";
+import { boardPalettes } from "@/constants/palettes";
+import { startupMarkCells } from "@/lib/startup-mark";
+import { isWideWebLayout, WIDE_PAGE } from "@/lib/web-layout";
 import { USB_SETUP_URL } from "@/lib/setup/hotspot-pairing";
 import { browserCanReachUsb, WEB_SETUP_URL } from "@/lib/web-setup";
 
@@ -14,6 +22,7 @@ import { browserCanReachUsb, WEB_SETUP_URL } from "@/lib/web-setup";
 export function WebUsbSetupNotice({ kind }: { kind: "add" | "reconnect" }) {
   const router = useRouter();
   const [copied, setCopied] = useState(false);
+  const wide = isWideWebLayout(useWindowDimensions().width);
   const usb = browserCanReachUsb();
 
   function close() {
@@ -44,48 +53,29 @@ export function WebUsbSetupNotice({ kind }: { kind: "add" | "reconnect" }) {
       ];
 
   return (
-    <ScreenScrollView contentMaxWidth={theme.layout.narrowContentWidth}>
+    <ScreenScrollView contentMaxWidth={theme.layout.narrowContentWidth} {...(wide ? WIDE_PAGE : null)}>
       <Stack.Screen options={{ headerShown: false }} />
       <View style={{ gap: 26 }}>
         <StudioHeader
           left={<StudioBack onPress={close} />}
           title={kind === "add" ? "Set up your board" : "Reconnect your board"}
         />
-        {usb ? null : (
-          <Text style={{ color: theme.colors.textSecondary, fontSize: 16, lineHeight: 23 }}>
-            This browser can’t reach USB devices, so this one step needs a computer.
-          </Text>
-        )}
-        <Text style={{ color: theme.colors.accentAmber, fontSize: 16, lineHeight: 23 }}>{WIRED_BOARD_FIRST}</Text>
-        <View style={{ gap: 18 }}>
-          {steps.map((step, index) => (
-            <View key={step} style={{ flexDirection: "row", gap: 14 }}>
-              <View
-                style={{
-                  alignItems: "center",
-                  backgroundColor: theme.colors.bgElevated,
-                  borderRadius: 15,
-                  height: 30,
-                  justifyContent: "center",
-                  width: 30,
-                }}
-              >
-                <Text style={{ color: theme.colors.accentSuccess, fontSize: 15, fontWeight: "600" }}>{index + 1}</Text>
-              </View>
-              <Text style={{ color: theme.colors.textPrimary, flex: 1, fontSize: 17, lineHeight: 25, paddingTop: 2 }}>
-                {step}
-              </Text>
-            </View>
-          ))}
-        </View>
-        <View style={{ gap: 12 }}>
-          <NoticeButton
-            label={usb ? "Open setup" : copied ? "Link copied" : "Copy the setup link"}
-            onPress={usb ? openSetup : copyLink}
-            primary
-          />
-          {usb ? null : <NoticeButton label="Open setup here anyway" onPress={openSetup} />}
-        </View>
+        <BoardBeside board={<BoardPhoto cells={startupMarkCells} palette={boardPalettes[0]} />} gap={26} onPhone={false}>
+          {usb ? null : (
+            <Text style={{ color: theme.colors.textSecondary, fontSize: 16, lineHeight: 23 }}>
+              This browser can’t reach USB devices, so this one step needs a computer.
+            </Text>
+          )}
+          <SetupNumberedSteps steps={steps} />
+          <Notice text={WIRED_BOARD_FIRST} tone="info" />
+          <View style={{ gap: 12 }}>
+            <Button
+              label={usb ? "Open setup" : copied ? "Link copied" : "Copy the setup link"}
+              onPress={usb ? openSetup : copyLink}
+            />
+            {usb ? null : <Button label="Open setup here anyway" onPress={openSetup} tone="secondary" />}
+          </View>
+        </BoardBeside>
       </View>
     </ScreenScrollView>
   );
@@ -94,44 +84,3 @@ export function WebUsbSetupNotice({ kind }: { kind: "add" | "reconnect" }) {
 // The same warning as the setup page's first screen (START.wired in web/setup/src/copy.ts).
 const WIRED_BOARD_FIRST =
   "Is the board already wired to its lights? Unplug its 5 V supply first, then take the 5V and GPIO 5 plugs off the expansion board. Only then plug in USB.";
-
-export function NoticeButton({
-  disabled = false,
-  label,
-  onPress,
-  primary = false,
-}: {
-  disabled?: boolean;
-  label: string;
-  onPress: () => void;
-  primary?: boolean;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        alignItems: "center",
-        backgroundColor: primary ? theme.colors.control : "transparent",
-        borderColor: theme.colors.borderStrong,
-        borderRadius: theme.radius.hero,
-        borderWidth: primary ? 0 : 1,
-        justifyContent: "center",
-        minHeight: 56,
-        opacity: disabled ? 0.45 : pressed ? 0.75 : 1,
-      })}
-    >
-      <Text
-        style={{
-          color: primary ? theme.colors.textInverse : theme.colors.textPrimary,
-          fontSize: 17,
-          fontWeight: "600",
-        }}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  );
-}

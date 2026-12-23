@@ -196,12 +196,8 @@ function demoSharedBoards(): SharedBoard[] {
   // weeks, one "off" week each) so screenshots look like real social
   // data instead of a fresh board.
   //
-  // Avatar URLs: pravatar.cc serves stable stock portraits keyed by
-  // `?img=<n>`. Picked deterministic ids so the same faces render every
-  // launch. To swap to project-owned portraits, drop .jpg files at
-  // `assets/mock-friends/<name>.jpg` and replace each avatarUrl with
-  // `Image.resolveAssetSource(require("@/assets/mock-friends/<name>.jpg")).uri`
-  // (import from react-native).
+  // No photos: initials only, as in lib/community/demo-community.ts, so the
+  // sample data loads nothing from other hosts and shows no real people.
   const today = new Date().toISOString().slice(0, 10);
   const nowIso = new Date().toISOString();
 
@@ -276,7 +272,7 @@ function demoSharedBoards(): SharedBoard[] {
       boardId: "board-morgan-1",
       ownerUserId: "demo-morgan",
       ownerName: "Morgan Lee",
-      ownerAvatarUrl: "https://i.pravatar.cc/300?img=47",
+      ownerAvatarUrl: null,
       habitName: "Morning Stretch",
       habitStartedOnLocal: morganHabitStart,
       syncState: "online",
@@ -306,7 +302,7 @@ function demoSharedBoards(): SharedBoard[] {
       boardId: "board-jordan-1",
       ownerUserId: "demo-jordan",
       ownerName: "Jordan Park",
-      ownerAvatarUrl: "https://i.pravatar.cc/300?img=15",
+      ownerAvatarUrl: null,
       habitName: "Evening Run",
       habitStartedOnLocal: jordanHabitStart,
       syncState: "online",
@@ -336,7 +332,7 @@ function demoSharedBoards(): SharedBoard[] {
       boardId: "board-emily-1",
       ownerUserId: "demo-emily",
       ownerName: "Emily Chen",
-      ownerAvatarUrl: "https://i.pravatar.cc/300?img=32",
+      ownerAvatarUrl: null,
       habitName: "Read 10 pages",
       habitStartedOnLocal: emilyHabitStart,
       syncState: "online",

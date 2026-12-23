@@ -1,11 +1,13 @@
 import { LinearGradient } from "expo-linear-gradient";
 import { StatusBar } from "expo-status-bar";
-import { PropsWithChildren, ReactNode, forwardRef } from "react";
+import { PropsWithChildren, ReactNode, type Ref, forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from "react";
 import {
+  Keyboard,
   KeyboardAvoidingView,
   ScrollView,
   ScrollViewProps,
   StyleProp,
+  TextInput,
   View,
   ViewProps,
   ViewStyle,
@@ -55,7 +57,8 @@ function ScreenShell({
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.bgBase }}>
       <StatusBar style="light" />
-      <ScreenBackdrop />
+      {/* In a browser the page is one plain surface with the status bar above it and the navigation beside it. */}
+      {process.env.EXPO_OS === "web" ? null : <ScreenBackdrop />}
       {backgroundLayer ? (
         <View pointerEvents="none" style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}>
           {backgroundLayer}
@@ -68,9 +71,9 @@ function ScreenShell({
   );
 }
 
-function PageWidth({ children, fill, maxWidth = theme.layout.maxContentWidth }: PropsWithChildren<{ fill?: boolean; maxWidth?: number }>) {
+function PageWidth({ children, fill, maxWidth = theme.layout.maxContentWidth, ref }: PropsWithChildren<{ fill?: boolean; maxWidth?: number; ref?: Ref<View> }>) {
   return (
-    <View style={{ width: "100%", maxWidth, alignSelf: "center", flex: fill ? 1 : undefined }}>
+    <View ref={ref} style={{ width: "100%", maxWidth, alignSelf: "center", flex: fill ? 1 : undefined }}>
       {children}
     </View>
   );
@@ -143,6 +146,57 @@ export function ScreenView({
   );
 }
 
+// How much stays free under the field in use, for its hint.
+const FIELD_ROOM = 44;
+
+/**
+ * iOS keeps only the line being typed above its keyboard. This brings up the whole field and its
+ * hint, together with the keyboard, and again when a field of several lines grows.
+ */
+function useWholeFieldAboveKeyboard(active: boolean) {
+  const scroll = useRef<ScrollView>(null);
+  const content = useRef<View>(null);
+  const offset = useRef(0);
+  const keyboardTop = useRef<number | null>(null);
+
+  const reveal = useCallback(() => {
+    const top = keyboardTop.current;
+    if (!active || top === null) return;
+    const field = TextInput.State.currentlyFocusedInput();
+    const page = content.current;
+    if (!field || !page) return;
+    // Measured within the page, so it doesn't matter how far iOS has already scrolled.
+    field.measureLayout(
+      page,
+      (_x, y, _width, height) => {
+        page.measureInWindow((_pageX, pageY) => {
+          const pageTop = pageY + offset.current;
+          const wanted = Math.min(pageTop + y - 100, pageTop + y + height + FIELD_ROOM - top);
+          if (wanted > offset.current + 1) scroll.current?.scrollTo({ animated: true, y: wanted });
+        });
+      },
+      () => undefined,
+    );
+  }, [active]);
+
+  useEffect(() => {
+    if (!active) return;
+    const shown = Keyboard.addListener("keyboardWillShow", (event) => {
+      keyboardTop.current = event.endCoordinates.screenY;
+      reveal();
+    });
+    const hidden = Keyboard.addListener("keyboardWillHide", () => {
+      keyboardTop.current = null;
+    });
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
+  }, [active, reveal]);
+
+  return { content, offset, reveal, scroll };
+}
+
 interface ScreenScrollViewProps extends Omit<ScrollViewProps, "contentContainerStyle"> {
   backgroundLayer?: ReactNode;
   bottomOverlay?: ReactNode;
@@ -180,6 +234,11 @@ export const ScreenScrollView = forwardRef<ScrollView, ScreenScrollViewProps>(fu
   // instead of cutting it off in a hard line above it.
   const scrollsUnderHomeIndicator =
     IS_IOS && !footer && (scrollViewProps.contentInsetAdjustmentBehavior ?? "automatic") === "automatic";
+  // The page keeps its size and makes room at its end, in step with the keyboard. Only a bar at the
+  // bottom has to be lifted above it.
+  const liftsForKeyboard = Boolean(footer || bottomOverlay);
+  const { content, offset, reveal, scroll } = useWholeFieldAboveKeyboard(IS_IOS && !liftsForKeyboard);
+  useImperativeHandle(ref, () => scroll.current as ScrollView, [scroll]);
   const shellEdges = scrollsUnderHomeIndicator
     ? (safeAreaEdges ?? DEFAULT_SAFE_AREA_EDGES).filter((edge) => edge !== "bottom")
     : safeAreaEdges;
@@ -188,11 +247,13 @@ export const ScreenScrollView = forwardRef<ScrollView, ScreenScrollViewProps>(fu
     <ScreenShell backgroundLayer={backgroundLayer} safeAreaEdges={shellEdges}>
       <KeyboardAvoidingView
         behavior={IS_IOS ? "padding" : undefined}
+        enabled={liftsForKeyboard}
         keyboardVerticalOffset={IS_IOS ? 8 : 0}
         style={{ flex: 1 }}
       >
         <ScrollView
-          ref={ref}
+          ref={scroll}
+          automaticallyAdjustKeyboardInsets={IS_IOS && !liftsForKeyboard}
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={[
             {
@@ -206,8 +267,16 @@ export const ScreenScrollView = forwardRef<ScrollView, ScreenScrollViewProps>(fu
           keyboardShouldPersistTaps={keyboardShouldPersistTaps}
           showsVerticalScrollIndicator={showsVerticalScrollIndicator}
           {...scrollViewProps}
+          onContentSizeChange={(contentWidth, contentHeight) => {
+            scrollViewProps.onContentSizeChange?.(contentWidth, contentHeight);
+            reveal();
+          }}
+          onScroll={(event) => {
+            offset.current = event.nativeEvent.contentOffset.y;
+            scrollViewProps.onScroll?.(event);
+          }}
         >
-          <PageWidth maxWidth={contentMaxWidth}>
+          <PageWidth maxWidth={contentMaxWidth} ref={content}>
             {header ? <View style={{ marginBottom: theme.spacing[16] }}>{header}</View> : null}
             {children}
           </PageWidth>

@@ -192,7 +192,7 @@ export function useBoardChoice(enabledByCaller = true) {
     retry: shouldRetry,
     staleTime: 60_000,
   });
-  return { choice: query.data ?? null };
+  return { choice: enabledByCaller ? (query.data ?? null) : null, isLoading: query.isLoading && enabled && enabledByCaller };
 }
 
 export function useBlockedPeople(enabledByCaller = true) {

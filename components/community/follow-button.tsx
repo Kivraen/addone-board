@@ -1,42 +1,25 @@
 import { type ReactNode, useState } from "react";
-import { Alert } from "react-native";
 
+import { Button } from "@/components/ui/button";
 import { useBoardChoice, useBoardVisibility, useCommunityActions, useFollowing } from "@/hooks/use-community";
 import { useDevices } from "@/hooks/use-devices";
 import { classifyCommunityError, followShowsBoardCopy, followStatusMessage, isShown, UNFOLLOW_COPY } from "@/lib/community/rules";
+import { askFirst, showToast } from "@/lib/dialog";
 import { triggerPrimaryActionFailureHaptic, triggerPrimaryActionSuccessHaptic } from "@/lib/haptics";
-
-import { Button } from "./community-ui";
-
-/** A yes or no question. Works in a browser too (lib/web-alert.web.ts). */
-export function askFirst(copy: { title: string; body: string; confirm: string; destructive?: boolean }): Promise<boolean> {
-  return new Promise((resolve) => {
-    Alert.alert(
-      copy.title,
-      copy.body,
-      [
-        { style: "cancel", text: "Cancel", onPress: () => resolve(false) },
-        { style: copy.destructive ? "destructive" : "default", text: copy.confirm, onPress: () => resolve(true) },
-      ],
-      { onDismiss: () => resolve(false) },
-    );
-  });
-}
 
 function tell(title: string) {
   triggerPrimaryActionFailureHaptic();
-  Alert.alert(title);
+  showToast(title, "error");
 }
 
-/** The one follow button: the same on a board, a person and a follower. */
-export function FollowButton(props: {
-  compact?: boolean;
+/** Following and unfollowing one person, with the questions that belong to it. */
+export function useFollow(props: {
   isFollowing: boolean;
   /** Boards a follow would add, for the message at the limit. */
   boardCount?: number;
   name: string;
   userId: string;
-}): ReactNode {
+}) {
   const { follow, unfollow } = useCommunityActions();
   const { entries } = useFollowing();
   const { choice } = useBoardChoice();
@@ -44,7 +27,7 @@ export function FollowButton(props: {
   const { byDeviceId, isLoaded: isVisibilityLoaded } = useBoardVisibility(devices.map((device) => device.id));
   const [busy, setBusy] = useState(false);
 
-  async function press() {
+  async function toggle() {
     if (busy) return;
     if (props.isFollowing) {
       if (!(await askFirst({ title: `Unfollow ${props.name}?`, body: UNFOLLOW_COPY, confirm: "Unfollow", destructive: true }))) return;
@@ -79,13 +62,19 @@ export function FollowButton(props: {
     }
   }
 
+  return { busy, toggle };
+}
+
+/** The one follow button: the same on a board, a person and a follower. */
+export function FollowButton(props: { compact?: boolean; isFollowing: boolean; boardCount?: number; name: string; userId: string }): ReactNode {
+  const { busy, toggle } = useFollow(props);
   return (
     <Button
       accessibilityLabel={props.isFollowing ? `Following ${props.name}. Unfollow` : `Follow ${props.name}`}
       compact={props.compact}
       label={props.isFollowing ? "Following" : "Follow"}
       loading={busy}
-      onPress={() => void press()}
+      onPress={() => void toggle()}
       tone={props.isFollowing ? "secondary" : "primary"}
     />
   );

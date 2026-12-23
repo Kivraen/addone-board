@@ -22,6 +22,7 @@ const ENTRIES = [
   "web/setup/src/supabase-lite.ts",
   "web/setup/src/fake-cloud.ts",
   "web/setup/src/page-rules.ts",
+  "lib/community/rules.ts",
   "web/setup/src/live-board.ts",
   "web/setup/src/port-window.ts",
 ];
@@ -38,6 +39,7 @@ export async function loadWebSetupModules() {
     browser: await load("web/setup/src/browser-support.ts"),
     cloud: await load("lib/setup/cloud.ts"),
     fakeCloud: await load("web/setup/src/fake-cloud.ts"),
+    communityRules: await load("lib/community/rules.ts"),
     supabase: await load("web/setup/src/supabase-lite.ts"),
     types: await load("lib/setup/types.ts"),
     cleanup: () => rm(tempDir, { force: true, recursive: true }),

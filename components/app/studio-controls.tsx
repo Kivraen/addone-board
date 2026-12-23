@@ -1,55 +1,62 @@
-import { Ionicons } from "@expo/vector-icons";
+import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
 import type { ReactNode } from "react";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, Text, useWindowDimensions, View } from "react-native";
+import { Icon, type IconName } from "@/components/ui/icon";
 import { theme } from "@/constants/theme";
+import { withAlpha } from "@/lib/color";
+import { isWideWebLayout } from "@/lib/web-layout";
 
-export function StudioBack({
-  onPress,
-  label = "Back",
-  disabled,
-}: {
-  onPress: () => void;
-  label?: string;
-  disabled?: boolean;
-}) {
+/** A round button in a page's top bar: back, more, edit. */
+export function BarButton({ disabled, icon, label, onPress }: { disabled?: boolean; icon: IconName; label: string; onPress: () => void }) {
   return (
     <Pressable
-      disabled={disabled}
-      onPress={onPress}
       accessibilityLabel={label}
       accessibilityRole="button"
-      style={({ pressed }) => ({
-        opacity: disabled ? 0.45 : 1,
-        width: 44,
-        height: 44,
-        alignItems: "center",
-        justifyContent: "center",
-        borderRadius: 14,
-        borderCurve: "continuous",
-        borderWidth: 1,
-        backgroundColor: pressed ? theme.colors.bgStrong : theme.colors.bgElevated,
-        borderColor: theme.colors.borderStrong,
-      })}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => ({ opacity: disabled ? 0.45 : pressed ? 0.7 : 1, transform: [{ scale: pressed ? 0.96 : 1 }] })}
     >
-      <Ionicons name="chevron-back" size={22} color={theme.colors.textPrimary} />
+      <GlassView
+        colorScheme="dark"
+        isInteractive
+        style={{
+          width: 44,
+          height: 44,
+          borderRadius: 22,
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: isLiquidGlassAvailable() ? undefined : withAlpha(theme.colors.textPrimary, 0.09),
+        }}
+      >
+        <Icon color={theme.colors.textPrimary} name={icon} size={18} weight="semibold" />
+      </GlassView>
     </Pressable>
   );
 }
 
+export function StudioBack({ onPress, label = "Back", disabled }: { onPress: () => void; label?: string; disabled?: boolean }) {
+  return <BarButton disabled={disabled} icon="back" label={label} onPress={onPress} />;
+}
+
+/** The page's own step, top right: Apply, Save. */
 export function StudioAction({
   label,
   onPress,
   disabled,
   busy,
   accessibilityLabel,
+  quiet,
 }: {
   label: string;
   onPress: () => void;
   disabled?: boolean;
   busy?: boolean;
   accessibilityLabel?: string;
+  /** Not the step that finishes the page. */
+  quiet?: boolean;
 }) {
   const blocked = !!(busy || disabled);
+  const color = disabled ? theme.colors.textTertiary : quiet ? theme.colors.textPrimary : theme.colors.textInverse;
   return (
     <Pressable
       accessibilityRole="button"
@@ -59,30 +66,17 @@ export function StudioAction({
       onPress={onPress}
       style={({ pressed }) => ({
         minHeight: 44,
-        minWidth: 84,
-        paddingHorizontal: 18,
-        borderRadius: 14,
+        paddingHorizontal: 20,
+        borderRadius: 22,
         borderCurve: "continuous",
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: blocked ? theme.colors.bgElevated : theme.colors.control,
+        backgroundColor: disabled || quiet ? withAlpha(theme.colors.textPrimary, quiet ? 0.09 : 0.07) : theme.colors.control,
         opacity: pressed ? 0.78 : 1,
       })}
     >
-      {busy ? (
-        <ActivityIndicator color={theme.colors.textPrimary} />
-      ) : (
-        <Text
-          style={{
-            fontSize: 16,
-            fontWeight: "600",
-            letterSpacing: -0.25,
-            color: blocked ? theme.colors.textSecondary : theme.colors.textInverse,
-          }}
-        >
-          {label}
-        </Text>
-      )}
+      <Text style={{ fontSize: 16, fontWeight: "600", letterSpacing: -0.25, color, opacity: busy ? 0 : 1 }}>{label}</Text>
+      {busy ? <ActivityIndicator color={color} size="small" style={{ position: "absolute" }} /> : null}
     </Pressable>
   );
 }
@@ -108,13 +102,23 @@ export function StudioTitle({ title, action }: { title: string; action?: ReactNo
 }
 
 export function StudioHeader({ left, title, action }: { left: ReactNode; title: string; action?: ReactNode }) {
+  const wide = isWideWebLayout(useWindowDimensions().width);
+  if (wide) {
+    return (
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 18, minHeight: 48 }}>
+        {left}
+        <View style={{ flex: 1, minWidth: 0 }}>{title ? <StudioTitle title={title} /> : null}</View>
+        {action}
+      </View>
+    );
+  }
   return (
-    <View style={{ gap: 15 }}>
+    <View style={{ gap: 18 }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 44 }}>
         {left}
         {action}
       </View>
-      <StudioTitle title={title} />
+      {title ? <StudioTitle title={title} /> : null}
     </View>
   );
 }

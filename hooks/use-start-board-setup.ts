@@ -1,6 +1,6 @@
 import { useRouter } from "expo-router";
-import { Alert } from "react-native";
 
+import { showDialog } from "@/lib/dialog";
 import { useDevices } from "@/hooks/use-devices";
 import { BOARD_CAP_MESSAGE, boardSetupStart } from "@/lib/owned-boards";
 import { useAppUiStore } from "@/store/app-ui-store";
@@ -36,7 +36,7 @@ export function useStartBoardSetup(options?: { clearLocal?: () => void }) {
     const start = boardSetupStart({ devices, onboardingDeviceId, onboardingSessionId });
 
     if (start.kind === "at_cap") {
-      Alert.alert("Board limit reached", BOARD_CAP_MESSAGE);
+      showDialog("Board limit reached", BOARD_CAP_MESSAGE);
       return start;
     }
 

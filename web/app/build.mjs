@@ -25,6 +25,12 @@ const ICONS = [
   ["assets/branding/app-icon-rounded.png", "icons/app-icon-rounded.png"],
 ];
 
+const START_MARK = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 804 594" fill="white">' +
+    [[0, 207], [208, 412], [415, 205], [622, 0]].map(([x, y]) => `<rect x="${x}" y="${y}" width="182" height="182" rx="27"/>`).join("") +
+    "</svg>",
+)}`;
+
 export function webManifest(basePath) {
   return {
     background_color: "#090A0B",
@@ -66,6 +72,8 @@ export function finishIndexHtml(html, { basePath, csp }) {
     '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">',
     `<link rel="manifest" href="${basePath}/manifest.webmanifest">`,
     `<link rel="apple-touch-icon" href="${basePath}/icons/app-icon.png">`,
+    // The mark in place while the app downloads. The app draws the same one over it (components/app/boot-screen.tsx).
+    `<style>#root:empty{background:url("${START_MARK}") center/120px auto no-repeat}</style>`,
     "<style>html,body{background:#090A0B}:focus-visible{outline:2px solid #A5F6CE;outline-offset:2px}input:focus-visible,textarea:focus-visible{outline:none}" +
       // An iPhone zooms the page in when a field's text is under 16 px, and part of the screen ends up outside.
       "@media (pointer:coarse){input:not([autocomplete=one-time-code]),textarea{font-size:16px!important}}</style>",

@@ -35,10 +35,20 @@ document.addEventListener("focusout", () => {
   }, 100);
 });
 
+// Swiping back leaves the field behind, and an iPhone would keep its keyboard open over the next page.
+window.addEventListener(
+  "popstate",
+  () => {
+    if (isTyping()) (document.activeElement as HTMLElement).blur();
+  },
+  { capture: true },
+);
+
 // Safari pushes the whole page up when a tap opens the keyboard, even for a field that stays in
-// view above it. The two sign-in fields sit high on the screen: giving them the focus here, during
+// view above it. The sign-in and search fields sit high on the screen: giving them the focus here, during
 // the tap, opens the keyboard and leaves the page where it is. Lower fields keep Safari's push.
 const SIGN_IN_FIELD = "input[autocomplete=email], input[autocomplete=one-time-code]";
+const HIGH_FIELD = `${SIGN_IN_FIELD}, input[aria-label^=Search]`;
 let touchStart: { x: number; y: number; time: number } | null = null;
 document.addEventListener(
   "touchstart",
@@ -54,7 +64,13 @@ document.addEventListener(
     const field = event.target;
     const start = touchStart;
     touchStart = null;
-    if (!start || !(field instanceof HTMLElement) || !field.matches(SIGN_IN_FIELD) || isTyping()) {
+    if (!start || !(field instanceof HTMLElement) || !field.matches(HIGH_FIELD)) {
+      return;
+    }
+    // The field can have the cursor while the keyboard is closed, and a tap then opens nothing.
+    const viewport = window.visualViewport;
+    const isKeyboardOpen = isTyping() && viewport !== null && viewport.height * viewport.scale < window.innerHeight - 120;
+    if (isKeyboardOpen) {
       return;
     }
     const touch = event.changedTouches[0];
@@ -63,7 +79,21 @@ document.addEventListener(
       return;
     }
     event.preventDefault();
+    if (document.activeElement === field) field.blur();
     field.focus({ preventScroll: true });
   },
   { capture: true, passive: false },
+);
+
+// A tap on the terms box or a button would take the focus, and with it the keyboard, away from the
+// sign-in field, only for it to come back a moment later. The press itself still works.
+document.addEventListener(
+  "mousedown",
+  (event) => {
+    const target = event.target;
+    if (document.activeElement?.matches(SIGN_IN_FIELD) && target instanceof Element && target.closest("[role=checkbox], [role=button], button")) {
+      event.preventDefault();
+    }
+  },
+  { capture: true },
 );

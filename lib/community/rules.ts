@@ -68,7 +68,7 @@ export function normalizeHandleInput(value: string) {
 export function validateHandle(value: string): string | null {
   const handle = normalizeHandleInput(value);
   if (!handle) {
-    return "Choose a handle.";
+    return "Choose a username.";
   }
   if (!/^[a-z0-9_]+$/.test(handle)) {
     return "Use letters, numbers and _ only.";
@@ -101,6 +101,26 @@ export function validateDisplayName(value: string): string | null {
   return null;
 }
 
+// The two name fields: "First Last", null when both are empty (the board stays
+// hidden), or what is wrong and where.
+export type NameCheck = { field: "first" | "last"; ok: false; problem: "missingFirst" | "missingLast" | "tooLong" } | { first: string; last: string; ok: true; shown: string | null };
+
+export function checkNames(rawFirst: string, rawLast: string): NameCheck {
+  const [first, last] = [cleanDisplayName(rawFirst), cleanDisplayName(rawLast)];
+  if (!first && !last) return { first, last, ok: true, shown: null };
+  if (!first) return { field: "first", ok: false, problem: "missingFirst" };
+  if (!last) return { field: "last", ok: false, problem: "missingLast" };
+  const shown = `${first} ${last}`;
+  if ([...shown].length > DISPLAY_NAME_MAX) return { field: "last", ok: false, problem: "tooLong" };
+  return { first, last, ok: true, shown };
+}
+
+export const NAME_PROBLEMS = {
+  missingFirst: "Add your first name too, or leave both empty.",
+  missingLast: "Add your last name too, or leave both empty.",
+  tooLong: "Use at most 40 characters for both names together.",
+} as const;
+
 /** The day a changed handle can change again, or null when it can change now. */
 export function handleChangeAvailableOn(handleChangedAt: string | null, now: Date = new Date()): Date | null {
   if (!handleChangedAt) {
@@ -127,7 +147,7 @@ export function profileStatusMessage(status: ProfileStatus): string | null {
     case "handle_invalid":
       return "Use 3 to 20 letters, numbers or _.";
     case "handle_unavailable":
-      return "That handle is not available.";
+      return "That username is not available.";
     case "handle_change_too_soon":
       return `You can change your handle once every ${HANDLE_CHANGE_DAYS} days.`;
     case "display_name_invalid":
@@ -158,34 +178,35 @@ export function profileStatusField(status: ProfileStatus): "handle" | "displayNa
   }
 }
 
-/**
- * The old Profile editor (first name, last name, username). For a joined
- * person it never sends a name or handle to the community: their community
- * name and handle show read only, with a link to the community profile, and
- * first and last name stay private fields (the direct write keeps the
- * community name and handle as they are). The username it saves is the
- * current handle, unchanged.
- */
-export type LegacyProfileEditor =
-  | { mode: "community"; handle: string; displayName: string; usernameToSave: string; editHref: "/community/profile" }
-  | { mode: "legacy"; usernameToSave: string };
+interface NamesAndUsername {
+  firstName: string;
+  lastName: string;
+  username: string;
+}
 
-export function legacyProfileEditor(input: {
-  joined: boolean;
-  communityHandle: string | null;
-  communityDisplayName: string | null;
-  draftUsername: string;
-}): LegacyProfileEditor {
-  if (input.joined && input.communityHandle) {
-    return {
-      mode: "community",
-      handle: input.communityHandle,
-      displayName: input.communityDisplayName ?? input.communityHandle,
-      usernameToSave: input.communityHandle,
-      editHref: "/community/profile",
-    };
+/**
+ * What saving the Profile page changes for the people who see my boards. Others
+ * see first and last name. The database ignores direct writes to the shown name
+ * and the username of someone in People, so these go through the community's own
+ * call. null: nothing they typed changed (a new photo alone never renames).
+ */
+export function communityChangeFromProfile(input: { draft: NamesAndUsername; joined: boolean; saved: NamesAndUsername }): { displayName: string; handle: string | null } | null {
+  if (!input.joined) return null;
+  const clean = (names: NamesAndUsername) => ({ name: cleanDisplayName(`${names.firstName} ${names.lastName}`), username: normalizeHandleInput(names.username) });
+  const draft = clean(input.draft);
+  const saved = clean(input.saved);
+  const renamed = draft.username !== saved.username;
+  if (!renamed && draft.name === saved.name) return null;
+  return { displayName: draft.name, handle: renamed ? draft.username : null };
+}
+
+/** Under the names: what others see, said before saving when it is about to change. */
+export function shownNameNote(input: { change: { displayName: string } | null; shownName: string | null }) {
+  const { change, shownName } = input;
+  if (change?.displayName && shownName && change.displayName !== shownName) {
+    return `Others see ${shownName} now. After saving they see ${change.displayName}.`;
   }
-  return { mode: "legacy", usernameToSave: input.draftUsername.trim().toLowerCase() };
+  return "Others see your first and last name.";
 }
 
 // ---------------------------------------------------------------------------
@@ -210,6 +231,9 @@ export const SHOW_BOARD_COPY = {
   hidden: "Only people you follow, and people who already follow you, can see it.",
 };
 
+/** What blocking someone does. */
+export const BLOCK_COPY = "You stop seeing and following each other. They aren’t told.";
+
 /** Asked once, of people who had a board before boards were shown to everyone. */
 export function shouldAskToShow(choice: BoardChoice | null) {
   return choice !== null && !choice.answered && choice.boards > 0;
@@ -226,7 +250,11 @@ export function newBoardVisibility(input: { choice: BoardChoice | null; hadEarli
   return input.hadEarlierBoard || !input.choice.firstBoard || input.choice.needsName ? "ask" : "shown";
 }
 
-export const NEW_BOARD_SHOWN_COPY = "Everyone can see this board. Hide it in its settings.";
+/** Said before setup ends: a name goes public only after the screen has shown it. */
+export function newBoardShownCopy(name: string | null | undefined) {
+  const shown = name?.trim();
+  return `Everyone can see this board${shown ? `, under the name ${shown}` : ""}. Hide it in its settings.`;
+}
 
 /**
  * Said before every follow by someone with a hidden board: the followed person
@@ -604,26 +632,3 @@ export function listOrEmpty<T>(value: T[] | null | undefined): T[] {
 export function recordOrEmpty<T>(value: Record<string, T> | null | undefined): Record<string, T> {
   return value ?? (EMPTY_RECORD as Record<string, T>);
 }
-
-// ---------------------------------------------------------------------------
-// Inline confirms
-// ---------------------------------------------------------------------------
-
-/**
- * How far to scroll so a box [top, top + height] in window points is fully
- * visible between the obstructions: 0 when it already is. A box taller than
- * the visible area is aligned to its top.
- */
-export function revealDelta(
-  box: { top: number; height: number },
-  view: { windowHeight: number; topObstruction: number; bottomObstruction: number },
-  margin = 12,
-) {
-  const visibleTop = view.topObstruction + margin;
-  const visibleBottom = view.windowHeight - view.bottomObstruction - margin;
-  const bottom = box.top + box.height;
-  if (box.top < visibleTop) return box.top - visibleTop;
-  if (bottom > visibleBottom) return Math.min(bottom - visibleBottom, box.top - visibleTop);
-  return 0;
-}
-

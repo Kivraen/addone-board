@@ -4,6 +4,7 @@ import { StyleProp, StyleSheet, View, ViewStyle } from "react-native";
 import { theme } from "@/constants/theme";
 import { withAlpha } from "@/lib/color";
 
+/** A group of rows, like a grouped list on iPhone: one flat surface, never inside another. */
 interface GlassCardProps extends PropsWithChildren {
   style?: StyleProp<ViewStyle>;
 }
@@ -56,11 +57,8 @@ export function GlassCard({ children, style }: GlassCardProps) {
         {
           overflow: "hidden",
           borderRadius: theme.radius.card,
-          borderWidth: StyleSheet.hairlineWidth,
           borderCurve: "continuous",
-          borderColor: theme.materials.panel.border,
           backgroundColor: theme.materials.panel.fill,
-          boxShadow: theme.shadows.panel,
         },
         outerStyle,
       ]}

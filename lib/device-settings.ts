@@ -272,19 +272,6 @@ export function buildResolvedPaletteCustom(paletteId: string, customPalette?: Pa
   });
 }
 
-export function getEditablePaletteRoleLabel(role: EditablePaletteRole) {
-  switch (role) {
-    case "off":
-      return "Off";
-    case "on":
-      return "On";
-    case "weekSuccess":
-      return "Week success";
-    case "weekFail":
-      return "Week miss";
-  }
-}
-
 export function getEditablePaletteRoleColor(draft: DeviceSettingsDraft, role: EditablePaletteRole) {
   const palette = getDraftPalette(draft);
   switch (role) {

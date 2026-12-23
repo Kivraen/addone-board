@@ -6,7 +6,7 @@ const posthogApiKey = process.env.EXPO_PUBLIC_POSTHOG_API_KEY?.trim() ?? "";
 const posthogHost = process.env.EXPO_PUBLIC_POSTHOG_HOST?.trim() ?? "https://us.i.posthog.com";
 const sentryDsn = process.env.EXPO_PUBLIC_SENTRY_DSN?.trim() ?? "";
 const observabilityDebugFlag = process.env.EXPO_PUBLIC_ENABLE_OBSERVABILITY_DEBUG?.trim() ?? "";
-const demoCommunityFlag = process.env.EXPO_PUBLIC_DEMO_COMMUNITY?.trim() ?? "";
+const demoCommunityFlag = process.env.EXPO_PUBLIC_DEMO_COMMUNITY?.trim() || "1";
 
 function isValidUrl(value: string) {
   return /^https?:\/\//i.test(value);
@@ -19,7 +19,8 @@ function isTruthyFlag(value: string) {
 
 export const runtimeConfig = {
   deviceApBaseUrl: isValidUrl(deviceApBaseUrl) ? deviceApBaseUrl.replace(/\/+$/, "") : "http://192.168.4.1",
-  /** Demo mode has no server to ask, so its community switch is a build flag. Off by default. */
+  /** Demo mode has no server to ask, so its community switch is a build flag. On by default,
+   *  as on the live server: App Review sees People only through the sample data. */
   demoCommunityEnabled: isTruthyFlag(demoCommunityFlag),
   deviceApTimeoutMs: Number.isFinite(deviceApTimeoutMs) && deviceApTimeoutMs > 0 ? deviceApTimeoutMs : 8000,
   observabilityDebugEnabled: isTruthyFlag(observabilityDebugFlag),

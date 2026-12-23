@@ -1,38 +1,47 @@
+import { PortalProvider } from "@gorhom/portal";
 import { Tabs } from "expo-router";
-import { useWindowDimensions } from "react-native";
+import type { ComponentProps } from "react";
+import { useWindowDimensions, View } from "react-native";
 
-import { WebNav } from "@/components/app/web-nav";
+import { Dock } from "@/components/app/ios-dock";
 import { theme } from "@/constants/theme";
-import { useBoardChoice, useCommunityMe } from "@/hooks/use-community";
-import { useFriends } from "@/hooks/use-friends";
-import { useFriendsRequestNotifications } from "@/hooks/use-friends-request-notifications";
-import { shouldAskToShow } from "@/lib/community/rules";
+import { usePeopleBadge } from "@/hooks/use-people-badge";
+import { useTyping } from "@/hooks/use-typing.web";
+import { useSocialProfile } from "@/hooks/use-social-profile";
 import { isWideWebLayout } from "@/lib/web-layout";
 
-// Browser tabs: a bar at the bottom on a phone, a rail at the side on a computer.
+// Safari would lift the bar above its keyboard. On an iPhone the keyboard covers it.
+function PhoneDock(props: ComponentProps<typeof Dock>) {
+  const typing = useTyping();
+  return (
+    <View style={{ display: typing ? "none" : "contents" }}>
+      <Dock {...props} />
+    </View>
+  );
+}
+
+// Browser tabs: the iPhone's floating bar on a phone, the side navigation around the pages on a computer (web-frame).
 // They stay visible without a board, so an account that only follows friends can
 // still reach People and Profile.
 export default function TabsWebLayout() {
   const wide = isWideWebLayout(useWindowDimensions().width);
-  const { sharingState } = useFriends();
-  const { newPendingRequestCount } = useFriendsRequestNotifications(sharingState.pendingRequests);
-  const { me } = useCommunityMe();
-  const { choice } = useBoardChoice(Boolean(me?.available));
-  // The one-time question waits on People too.
-  const peopleBadge = newPendingRequestCount + (shouldAskToShow(choice) ? 1 : 0);
+  // Loaded ahead, so Profile opens with a name on it.
+  useSocialProfile();
+  const peopleBadge = usePeopleBadge();
 
   return (
-    <Tabs
-      screenOptions={{
-        headerShown: false,
-        sceneStyle: { backgroundColor: theme.colors.bgBase },
-        tabBarPosition: wide ? "left" : "bottom",
-      }}
-      tabBar={(props) => <WebNav {...props} requests={peopleBadge} wide={wide} />}
-    >
-      <Tabs.Screen name="index" options={{ title: "Home" }} />
-      <Tabs.Screen name="friends" options={{ title: "People" }} />
-      <Tabs.Screen name="profile" options={{ title: "Profile" }} />
-    </Tabs>
+    <PortalProvider shouldAddRootHost={false}>
+      <Tabs
+        screenOptions={{
+          headerShown: false,
+          sceneStyle: { backgroundColor: theme.colors.bgBase },
+        }}
+        tabBar={(props) => (wide ? null : <PhoneDock {...props} requests={peopleBadge} />)}
+      >
+        <Tabs.Screen name="index" options={{ title: "Home" }} />
+        <Tabs.Screen name="friends" options={{ title: "People" }} />
+        <Tabs.Screen name="profile" options={{ title: "Profile" }} />
+      </Tabs>
+    </PortalProvider>
   );
 }

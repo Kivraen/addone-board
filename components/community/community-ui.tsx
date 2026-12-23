@@ -2,34 +2,28 @@
 // black-glass language (constants/theme.ts, Docs/AddOne_UI_Direction.md):
 // one obvious action, short lines, quiet helpers.
 
-import { Ionicons } from "@expo/vector-icons";
 import { Image as ExpoImage } from "expo-image";
 import { Stack, useRouter, type Href } from "expo-router";
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import {
-  AccessibilityInfo,
-  ActivityIndicator,
-  Dimensions,
-  findNodeHandle,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
-  Pressable,
-  type ScrollView,
-  Text,
-  View,
-} from "react-native";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { ActivityIndicator, Pressable, Text, useWindowDimensions, View } from "react-native";
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { FriendsRouteHeader } from "@/components/app/friends-route-header";
+import { StudioBack, StudioHeader } from "@/components/app/studio-controls";
+import { BoardBeside } from "@/components/layout/board-beside";
 import { ScreenScrollView, ScreenSection } from "@/components/layout/screen-frame";
+import { Appear } from "@/components/ui/appear";
+import { Button } from "@/components/ui/button";
 import { GlassCard } from "@/components/ui/glass-card";
+import { Icon, type IconName } from "@/components/ui/icon";
+import { Toggle } from "@/components/ui/toggle";
 import { theme } from "@/constants/theme";
 import { withAlpha } from "@/lib/color";
 import { triggerNavigationHaptic } from "@/lib/haptics";
-import { revealDelta } from "@/lib/community/rules";
 import type { CommunityProblem } from "@/lib/community/types";
+import { isWideWebLayout, WIDE_PAGE } from "@/lib/web-layout";
 
-export type IconName = keyof typeof Ionicons.glyphMap;
+export { Button, type IconName };
 
 export function initials(name: string) {
   const letters = name
@@ -44,16 +38,6 @@ export function initials(name: string) {
 /** A person's picture: the URL the server gave (its own storage path) or initials when there is none or it fails. */
 export function Avatar({ name, size = 44, url }: { name: string; size?: number; url?: string | null }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  if (url && failedUrl !== url) {
-    return (
-      <ExpoImage
-        accessibilityIgnoresInvertColors
-        onError={() => setFailedUrl(url)}
-        source={{ uri: url }}
-        style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: withAlpha(theme.colors.textPrimary, 0.08) }}
-      />
-    );
-  }
   return (
     <View
       style={{
@@ -68,24 +52,24 @@ export function Avatar({ name, size = 44, url }: { name: string; size?: number; 
       <Text style={{ color: theme.colors.textPrimary, fontSize: Math.max(13, Math.round(size * 0.36)), fontWeight: "600" }}>
         {initials(name)}
       </Text>
+      {/* Over the initials, so a slow or missing picture leaves no hole. */}
+      {url && failedUrl !== url ? (
+        <ExpoImage
+          accessibilityIgnoresInvertColors
+          onError={() => setFailedUrl(url)}
+          source={{ uri: url }}
+          style={{ position: "absolute", width: size, height: size, borderRadius: size / 2 }}
+          transition={160}
+        />
+      ) : null}
     </View>
   );
 }
 
 export function SectionLabel({ children, trailing }: { children: string; trailing?: ReactNode }) {
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 4 }}>
-      <Text
-        accessibilityRole="header"
-        style={{
-          color: theme.colors.textTertiary,
-          fontFamily: theme.typography.micro.fontFamily,
-          fontSize: theme.typography.micro.fontSize,
-          lineHeight: theme.typography.micro.lineHeight,
-          letterSpacing: theme.typography.micro.letterSpacing,
-          textTransform: "uppercase",
-        }}
-      >
+    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+      <Text accessibilityRole="header" style={{ color: theme.colors.textSecondary, fontSize: 15, lineHeight: 20, fontWeight: "500", letterSpacing: -0.15 }}>
         {children}
       </Text>
       {trailing}
@@ -125,92 +109,15 @@ export function Body({ children, tone = "default", center }: { children: ReactNo
   );
 }
 
-export function Button(props: {
-  label: string;
-  onPress: () => void;
-  tone?: "primary" | "secondary" | "destructive";
-  loading?: boolean;
-  disabled?: boolean;
-  icon?: IconName;
-  compact?: boolean;
-  accessibilityLabel?: string;
-}) {
-  const tone = props.tone ?? "primary";
-  const blocked = Boolean(props.disabled || props.loading);
-  const filled = tone === "primary";
-  const color = filled
-    ? blocked
-      ? theme.colors.textSecondary
-      : theme.colors.textInverse
-    : tone === "destructive"
-      ? theme.colors.statusErrorMuted
-      : theme.colors.textPrimary;
-  return (
-    <Pressable
-      accessibilityLabel={props.accessibilityLabel ?? props.label}
-      accessibilityRole="button"
-      accessibilityState={{ busy: props.loading, disabled: blocked }}
-      disabled={blocked}
-      onPress={props.onPress}
-      style={({ pressed }) => ({
-        minHeight: props.compact ? 36 : 48,
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 8,
-        paddingHorizontal: props.compact ? 14 : 18,
-        borderRadius: props.compact ? 12 : theme.radius.sheet,
-        borderCurve: "continuous",
-        borderWidth: filled ? 0 : 1,
-        borderColor:
-          tone === "destructive" ? withAlpha(theme.colors.statusErrorMuted, 0.28) : withAlpha(theme.colors.textPrimary, 0.12),
-        backgroundColor: filled
-          ? blocked
-            ? withAlpha(theme.colors.textPrimary, 0.12)
-            : theme.colors.control
-          : tone === "destructive"
-            ? withAlpha(theme.colors.statusErrorMuted, 0.08)
-            : withAlpha(theme.colors.bgElevated, 0.8),
-        opacity: pressed ? 0.78 : props.disabled ? 0.6 : 1,
-      })}
-    >
-      {props.loading ? (
-        <ActivityIndicator color={color} />
-      ) : (
-        <>
-          {props.icon ? <Ionicons color={color} name={props.icon} size={props.compact ? 15 : 18} /> : null}
-          <Text style={{ color, fontSize: props.compact ? 14 : 16, fontWeight: "600", letterSpacing: -0.2 }}>{props.label}</Text>
-        </>
-      )}
-    </Pressable>
-  );
-}
-
+/** One line about what happened or what is off, without a box of its own. */
 export function Notice({ tone, text }: { tone: "success" | "error" | "info"; text: string }) {
   const color = tone === "error" ? theme.colors.statusErrorMuted : tone === "success" ? theme.colors.accentSuccess : theme.colors.textSecondary;
   return (
-    <View
-      accessibilityLiveRegion="polite"
-      style={{
-        flexDirection: "row",
-        alignItems: "flex-start",
-        gap: 10,
-        borderRadius: theme.radius.sheet,
-        borderCurve: "continuous",
-        borderWidth: 1,
-        borderColor: withAlpha(color, 0.22),
-        backgroundColor: withAlpha(color, 0.08),
-        paddingHorizontal: 14,
-        paddingVertical: 12,
-      }}
-    >
-      <Ionicons
-        color={color}
-        name={tone === "error" ? "alert-circle-outline" : tone === "success" ? "checkmark-circle-outline" : "information-circle-outline"}
-        size={18}
-        style={{ marginTop: 2 }}
-      />
-      <Text selectable style={{ flex: 1, color, fontSize: 14, lineHeight: 20 }}>
+    <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
+      <View style={{ marginTop: 1 }}>
+        <Icon color={color} name={tone === "error" ? "alert" : tone === "success" ? "checkCircle" : "info"} size={17} />
+      </View>
+      <Text selectable style={{ flex: 1, color, fontSize: 15, lineHeight: 21 }}>
         {text}
       </Text>
     </View>
@@ -218,22 +125,22 @@ export function Notice({ tone, text }: { tone: "success" | "error" | "info"; tex
 }
 
 const PROBLEM_ICONS: Record<CommunityProblem["kind"], IconName> = {
-  offline: "cloud-offline-outline",
-  rate_limited: "hourglass-outline",
-  suspended: "pause-circle-outline",
-  join_required: "people-outline",
-  not_found: "search-outline",
-  request_gone: "mail-open-outline",
-  signed_out: "log-in-outline",
-  error: "alert-circle-outline",
+  offline: "offline",
+  rate_limited: "wait",
+  suspended: "pause",
+  join_required: "people",
+  not_found: "search",
+  request_gone: "mail",
+  signed_out: "person",
+  error: "alert",
 };
 
-/** One centred message with at most one action. Used for empty, offline, limited and failed states. */
 /** What every community page shows while the server's community switch is off. */
 export function CommunityClosedCard() {
-  return <StateCard body="The community isn't open on this server yet." icon="time-outline" title="Not available yet" />;
+  return <StateCard body="The community isn't open on this server yet." icon="wait" title="Not available yet" />;
 }
 
+/** One centred message with at most one action, for empty, offline, limited and failed states. It stands on the page itself, not in a box. */
 export function StateCard(props: {
   icon: IconName;
   title: string;
@@ -243,28 +150,16 @@ export function StateCard(props: {
   actionLoading?: boolean;
 }) {
   return (
-    <GlassCard style={{ alignItems: "center", gap: 12, paddingHorizontal: 22, paddingVertical: 26 }}>
-      <View
-        style={{
-          alignItems: "center",
-          alignSelf: "center",
-          justifyContent: "center",
-          width: 48,
-          height: 48,
-          borderRadius: 24,
-          backgroundColor: withAlpha(theme.colors.accentSuccess, 0.1),
-        }}
-      >
-        <Ionicons color={theme.colors.accentSuccess} name={props.icon} size={22} />
+    <View style={{ alignItems: "center", gap: 20, paddingHorizontal: 12, paddingVertical: 56 }}>
+      <Icon color={theme.colors.textTertiary} name={props.icon} size={34} weight="regular" />
+      <View style={{ alignItems: "center", gap: 6, maxWidth: 300 }}>
+        <Text style={{ color: theme.colors.textPrimary, fontSize: 20, lineHeight: 25, fontWeight: "600", letterSpacing: -0.45, textAlign: "center" }}>{props.title}</Text>
+        {props.body ? <Body center>{props.body}</Body> : null}
       </View>
-      <Text style={{ color: theme.colors.textPrimary, fontSize: 17, fontWeight: "600", textAlign: "center" }}>{props.title}</Text>
-      {props.body ? <Body center>{props.body}</Body> : null}
       {props.actionLabel && props.onAction ? (
-        <View style={{ alignSelf: "stretch", paddingTop: 4 }}>
-          <Button label={props.actionLabel} loading={props.actionLoading} onPress={props.onAction} tone="secondary" />
-        </View>
+        <Button compact label={props.actionLabel} loading={props.actionLoading} onPress={props.onAction} tone="secondary" />
       ) : null}
-    </GlassCard>
+    </View>
   );
 }
 
@@ -282,34 +177,61 @@ export function ProblemCard({ problem, onRetry }: { problem: CommunityProblem; o
 
 export function LoadingCard({ label }: { label: string }) {
   return (
-    <GlassCard style={{ paddingHorizontal: 18, paddingVertical: 18 }}>
-      <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 12 }}>
-        <ActivityIndicator color={theme.colors.accentSuccess} />
-        <Body>{label}</Body>
-      </View>
-    </GlassCard>
+    <View accessibilityLabel={label} accessibilityLiveRegion="polite" accessibilityRole="progressbar" accessible style={{ alignItems: "center", paddingVertical: 72 }}>
+      {/* A quick answer shows no spinner at all. */}
+      <Appear delay={250}>
+        <ActivityIndicator color={theme.colors.textSecondary} />
+      </Appear>
+    </View>
   );
 }
 
+const SEGMENT_INSET = 3;
+
+/** Apple's segmented control in the app's own dark: the thumb slides, the text only gets brighter. */
 export function Segmented<Value extends string>(props: {
   options: { value: Value; label: string; badge?: number }[];
   value: Value;
   onChange: (value: Value) => void;
 }) {
+  const [width, setWidth] = useState(0);
+  const reduced = useReducedMotion();
+  const count = props.options.length;
+  const index = Math.max(0, props.options.findIndex((option) => option.value === props.value));
+  const step = width > 0 ? (width - SEGMENT_INSET * 2) / count : 0;
+  const x = useSharedValue(0);
+  const placedAt = useRef(0);
+  // It slides only when another option is chosen, not when the page appears or changes its width.
+  useLayoutEffect(() => {
+    x.value = step > 0 && placedAt.current === step && !reduced ? withTiming(index * step, { duration: 220 }) : index * step;
+    placedAt.current = step;
+  }, [index, reduced, step, x]);
+  const thumb = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
   return (
     <View
       accessibilityRole="tablist"
-      style={{
-        flexDirection: "row",
-        gap: 2,
-        padding: 4,
-        borderRadius: 16,
-        borderCurve: "continuous",
-        borderWidth: 1,
-        borderColor: withAlpha(theme.colors.textPrimary, 0.08),
-        backgroundColor: withAlpha(theme.colors.bgElevated, 0.7),
-      }}
+      onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
+      style={{ flexDirection: "row", padding: SEGMENT_INSET, borderRadius: 14, borderCurve: "continuous", backgroundColor: withAlpha(theme.colors.textPrimary, 0.07) }}
     >
+      {step > 0 ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            {
+              position: "absolute",
+              top: SEGMENT_INSET,
+              bottom: SEGMENT_INSET,
+              left: SEGMENT_INSET,
+              width: step,
+              borderRadius: 11,
+              borderCurve: "continuous",
+              backgroundColor: "#383B40",
+              boxShadow: "0px 2px 8px rgba(0,0,0,0.28)",
+            },
+            thumb,
+          ]}
+        />
+      ) : null}
       {props.options.map((option) => {
         const selected = option.value === props.value;
         return (
@@ -317,6 +239,7 @@ export function Segmented<Value extends string>(props: {
             accessibilityLabel={option.badge ? `${option.label}, ${option.badge} new` : option.label}
             accessibilityRole="tab"
             accessibilityState={{ selected }}
+            aria-selected={selected}
             key={option.value}
             onPress={() => {
               if (!selected) {
@@ -324,44 +247,12 @@ export function Segmented<Value extends string>(props: {
                 props.onChange(option.value);
               }
             }}
-            style={{
-              flexGrow: 1,
-              flexShrink: 1,
-              flexBasis: "auto",
-              minHeight: 38,
-              paddingHorizontal: 6,
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 4,
-              borderRadius: 12,
-              borderCurve: "continuous",
-              backgroundColor: selected ? theme.colors.control : "transparent",
-            }}
+            style={{ flex: 1, minHeight: 38, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 }}
           >
-            <Text
-              numberOfLines={1}
-              style={{ color: selected ? theme.colors.textInverse : theme.colors.textSecondary, fontSize: 13.5, fontWeight: selected ? "600" : "500" }}
-            >
+            <Text numberOfLines={1} style={{ color: selected ? theme.colors.textPrimary : theme.colors.textSecondary, fontSize: 15, fontWeight: selected ? "600" : "500", letterSpacing: -0.2 }}>
               {option.label}
             </Text>
-            {option.badge ? (
-              <View
-                style={{
-                  minWidth: 18,
-                  height: 18,
-                  borderRadius: 9,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  paddingHorizontal: 5,
-                  backgroundColor: theme.colors.statusErrorMuted,
-                }}
-              >
-                <Text style={{ color: theme.colors.textInverse, fontSize: 11, fontWeight: "700", fontVariant: ["tabular-nums"] }}>
-                  {option.badge > 9 ? "9+" : String(option.badge)}
-                </Text>
-              </View>
-            ) : null}
+            {option.badge ? <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: theme.colors.accentSuccess }} /> : null}
           </Pressable>
         );
       })}
@@ -392,7 +283,7 @@ export function PersonRow(props: {
         ) : null}
       </View>
       {props.trailing}
-      {props.onPress && !props.trailing ? <Ionicons color={theme.colors.textTertiary} name="chevron-forward" size={17} /> : null}
+      {props.onPress && !props.trailing ? <Icon color={theme.colors.textTertiary} name="chevron" size={14} /> : null}
     </View>
   );
   if (!props.onPress) return content;
@@ -413,150 +304,11 @@ export function PersonRow(props: {
 }
 
 export function ListCard({ children }: { children: ReactNode }) {
-  return <GlassCard style={{ paddingHorizontal: 16, paddingVertical: 6 }}>{children}</GlassCard>;
+  return <GlassCard style={{ paddingHorizontal: 18, paddingVertical: 4 }}>{children}</GlassCard>;
 }
 
 export function Divider() {
   return <View style={{ height: 1, backgroundColor: withAlpha(theme.colors.textPrimary, 0.06) }} />;
-}
-
-/**
- * An inline "are you sure" panel. Works the same on iPhone and web, and keeps
- * the choice on the page. When it opens, screen readers move to its title and
- * hear the question.
- */
-// ---------------------------------------------------------------------------
-// Inline confirms scroll themselves into view
-// ---------------------------------------------------------------------------
-
-interface RevealScroll {
-  /** Scroll the page by dy points (positive: down). */
-  scrollBy: (dy: number) => void;
-  /** Window points covered at the top (header, safe area) and bottom (dock, home indicator). */
-  topObstruction: number;
-  bottomObstruction: number;
-}
-
-const RevealScrollContext = createContext<RevealScroll | null>(null);
-
-/**
- * For the screen that owns the scroll view: pass `ref` and `onScroll` to it
- * and wrap its content in `<RevealScrollProvider value={value}>`. Every
- * ConfirmPanel inside then scrolls itself fully into view when it opens.
- */
-export function useRevealScrollHost(options: { topObstruction: number; bottomObstruction: number }) {
-  const ref = useRef<ScrollView>(null);
-  const offset = useRef(0);
-  const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    offset.current = event.nativeEvent.contentOffset.y;
-  }, []);
-  const { topObstruction, bottomObstruction } = options;
-  const value = useMemo<RevealScroll>(
-    () => ({
-      scrollBy: (dy) => ref.current?.scrollTo({ y: Math.max(0, offset.current + dy), animated: true }),
-      topObstruction,
-      bottomObstruction,
-    }),
-    [bottomObstruction, topObstruction],
-  );
-  return { ref, onScroll, value };
-}
-
-export const RevealScrollProvider = RevealScrollContext.Provider;
-
-export function ConfirmPanel(props: {
-  title: string;
-  body: string;
-  confirmLabel: string;
-  destructive?: boolean;
-  busy?: boolean;
-  /** The confirm button can't be pressed yet (something it needs hasn't loaded). */
-  confirmDisabled?: boolean;
-  onConfirm: () => void;
-  onCancel: () => void;
-}) {
-  const titleRef = useRef<Text>(null);
-  const boxRef = useRef<View>(null);
-  const reveal = useContext(RevealScrollContext);
-  const pendingReveal = useRef(true);
-  const revealNow = () => {
-    const box = boxRef.current;
-    if (!box) return;
-    if (!reveal) {
-      // No host (a screen that doesn't provide one): the browser can still do it.
-      if (process.env.EXPO_OS === "web") {
-        (box as unknown as { scrollIntoView?: (options: object) => void }).scrollIntoView?.({ block: "nearest", behavior: "smooth" });
-      }
-      return;
-    }
-    box.measureInWindow((_x, top, _width, height) => {
-      const dy = revealDelta(
-        { top, height },
-        { windowHeight: Dimensions.get("window").height, topObstruction: reveal.topObstruction, bottomObstruction: reveal.bottomObstruction },
-      );
-      if (dy !== 0) reveal.scrollBy(dy);
-    });
-  };
-  useEffect(() => {
-    pendingReveal.current = true;
-  }, [props.title]);
-  useEffect(() => {
-    const node = titleRef.current as unknown as { focus?: () => void } | null;
-    if (process.env.EXPO_OS === "web") {
-      node?.focus?.();
-    } else {
-      const handle = titleRef.current ? findNodeHandle(titleRef.current) : null;
-      if (handle) AccessibilityInfo.setAccessibilityFocus(handle);
-    }
-    AccessibilityInfo.announceForAccessibility(`${props.title} ${props.body}`);
-    // Only when the panel opens or its question changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.title]);
-  return (
-    <View
-      collapsable={false}
-      onLayout={() => {
-        // Once per opening (or new question), after it has its place.
-        if (!pendingReveal.current) return;
-        pendingReveal.current = false;
-        requestAnimationFrame(revealNow);
-      }}
-      ref={boxRef}
-    >
-    <GlassCard
-      style={{
-        gap: 12,
-        paddingHorizontal: 18,
-        paddingVertical: 18,
-        borderColor: props.destructive ? withAlpha(theme.colors.statusErrorMuted, 0.3) : undefined,
-      }}
-    >
-      <Text
-        accessibilityRole="header"
-        ref={titleRef}
-        style={{ color: theme.colors.textPrimary, fontSize: 17, fontWeight: "600" }}
-        {...(process.env.EXPO_OS === "web" ? ({ tabIndex: -1 } as object) : {})}
-      >
-        {props.title}
-      </Text>
-      <Body>{props.body}</Body>
-      <View style={{ flexDirection: "row", gap: 10 }}>
-        <View style={{ flex: 1 }}>
-          <Button disabled={props.busy} label="Cancel" onPress={props.onCancel} tone="secondary" />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Button
-            disabled={props.confirmDisabled}
-            label={props.confirmLabel}
-            loading={props.busy}
-            onPress={props.onConfirm}
-            tone={props.destructive ? "destructive" : "primary"}
-          />
-        </View>
-      </View>
-    </GlassCard>
-    </View>
-  );
 }
 
 export function RowAction(props: { icon: IconName; label: string; onPress: () => void; destructive?: boolean; detail?: string }) {
@@ -565,63 +317,73 @@ export function RowAction(props: { icon: IconName; label: string; onPress: () =>
     <Pressable
       accessibilityRole="button"
       onPress={props.onPress}
-      style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 13, opacity: pressed ? 0.6 : 1 })}
+      style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 14, minHeight: 56, paddingVertical: 10, opacity: pressed ? 0.6 : 1 })}
     >
-      <View
-        style={{
-          alignItems: "center",
-          justifyContent: "center",
-          width: 32,
-          height: 32,
-          borderRadius: 10,
-          backgroundColor: props.destructive ? withAlpha(theme.colors.statusErrorMuted, 0.08) : withAlpha(theme.colors.accentSuccess, 0.06),
-        }}
-      >
-        <Ionicons color={props.destructive ? theme.colors.statusErrorMuted : theme.colors.accentSuccess} name={props.icon} size={18} />
+      <View style={{ width: 26, alignItems: "center" }}>
+        <Icon color={props.destructive ? color : theme.colors.textSecondary} name={props.icon} size={19} />
       </View>
       <View style={{ flex: 1, gap: 2 }}>
-        <Text style={{ color, fontSize: 16, fontWeight: "500" }}>{props.label}</Text>
-        {props.detail ? <Text style={{ color: theme.colors.textTertiary, fontSize: 13 }}>{props.detail}</Text> : null}
+        <Text style={{ color, fontSize: 17, letterSpacing: -0.3 }}>{props.label}</Text>
+        {props.detail ? <Text numberOfLines={1} style={{ color: theme.colors.textTertiary, fontSize: 14, lineHeight: 19 }}>{props.detail}</Text> : null}
       </View>
-      <Ionicons color={props.destructive ? theme.colors.statusErrorMuted : theme.colors.textTertiary} name="chevron-forward" size={16} />
     </Pressable>
   );
 }
 
+/** One setting that is on or off, with a line on what it does. */
+export function SwitchRow(props: {
+  accessibilityLabel?: string;
+  body?: string;
+  disabled?: boolean;
+  onChange: (value: boolean) => void;
+  title: string;
+  value: boolean;
+}) {
+  return (
+    <View style={{ gap: 6 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 16, minHeight: 32 }}>
+        <Text style={{ flex: 1, color: theme.colors.textPrimary, fontSize: 17, lineHeight: 22, letterSpacing: -0.35 }}>{props.title}</Text>
+        <Toggle disabled={props.disabled} label={props.accessibilityLabel ?? props.title} onChange={props.onChange} value={props.value} />
+      </View>
+      {props.body ? <Body tone="quiet">{props.body}</Body> : null}
+    </View>
+  );
+}
+
 /** A pushed community screen: header with back, then content. */
-export function CommunityScreen(props: { title: string; children: ReactNode; fallbackHref?: Href }) {
+export function CommunityScreen(props: { title: string; children: ReactNode; fallbackHref?: Href; action?: ReactNode; /** Stands beside the page on a computer. */ board?: ReactNode; boardOnPhone?: boolean; /** The page lays out the whole width of a computer itself. */ fill?: boolean }) {
+  const wide = isWideWebLayout(useWindowDimensions().width);
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  // The header scrolls with the page; only the safe areas cover it.
-  const reveal = useRevealScrollHost({ topObstruction: insets.top, bottomObstruction: insets.bottom });
   return (
-    <RevealScrollProvider value={reveal.value}>
+    <>
       <Stack.Screen options={{ headerShown: false }} />
       <ScreenScrollView
-        onScroll={reveal.onScroll}
-        ref={reveal.ref}
-        scrollEventThrottle={16}
         // The page runs to the bottom edge, under the home indicator, and ends above it.
         bottomInset={theme.layout.scrollBottom + insets.bottom}
-        contentContainerStyle={{ gap: 18, paddingTop: 8 }}
+        contentContainerStyle={{ paddingTop: 8 }}
         contentInsetAdjustmentBehavior="never"
         contentMaxWidth={560}
+        {...(wide ? WIDE_PAGE : null)}
         header={
-          <FriendsRouteHeader
-            onBack={() => {
-              if (router.canGoBack()) {
-                router.back();
-                return;
-              }
-              router.replace(props.fallbackHref ?? "/friends");
-            }}
+          <StudioHeader
+            action={props.action}
+            left={<StudioBack onPress={() => (router.canGoBack() ? router.back() : router.replace(props.fallbackHref ?? "/friends"))} />}
             title={props.title}
           />
         }
         safeAreaEdges={["top", "left", "right"]}
       >
-        <ScreenSection style={{ gap: 18 }}>{props.children}</ScreenSection>
+        {props.board ? (
+          <View style={{ paddingTop: wide ? 20 : 8 }}>
+            <BoardBeside board={props.board} gap={24} onPhone={props.boardOnPhone}>
+              {props.children}
+            </BoardBeside>
+          </View>
+        ) : (
+          <ScreenSection style={wide ? { gap: 24, maxWidth: props.fill ? undefined : 600, paddingTop: 20 } : { gap: 24, paddingTop: 8 }}>{props.children}</ScreenSection>
+        )}
       </ScreenScrollView>
-    </RevealScrollProvider>
+    </>
   );
 }

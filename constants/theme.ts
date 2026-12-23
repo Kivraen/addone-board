@@ -34,7 +34,7 @@ export const theme = {
   },
   radius: {
     sm: 8,
-    card: 19,
+    card: 22,
     sheet: 16,
     pill: 16,
     hero: 22,
@@ -64,7 +64,7 @@ export const theme = {
   },
   materials: {
     panel: {
-      fill: "#161719",
+      fill: "#17181B",
       fillStrong: "#161719",
       border: "rgba(244,245,247,0.08)",
       borderStrong: "rgba(244,245,247,0.12)",

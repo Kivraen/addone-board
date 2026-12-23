@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test, { after, before } from "node:test";
 
 import { loadWebSetupModules } from "./setup-web-loader.mjs";
@@ -52,17 +53,40 @@ test("no board connected: the AddOne mark, four lights, as the page's own", () =
   }
 });
 
-test("the install fills the board, a week at a time, and never claims to be the board's lights", () => {
-  const lit = (progress) => draw("flashing", { progress }).pixels.filter((pixel) => !pixel.pulse);
-  assert.equal(lit(0).length, 0);
-  assert.equal(draw("flashing", { progress: 0 }).pixels.length, 1); // one light already at work
-  assert.equal(lit(0.5).length, 84);
-  assert.equal(draw("flashing", { progress: 1 }).pixels.length, 168);
-  assert.equal(draw("flashing", { progress: 7 }).pixels.length, 168);
-  assert.ok(lit(1).every((pixel) => (pixel.color === "goal") === (pixel.row === 7)));
+test("the check: one light runs over the board, through the AddOne mark", () => {
+  const picture = draw("probing");
+  assert.equal(picture.motion, "scan");
+  assert.equal(picture.pixels.length, 21);
+  assert.deepEqual(picture.pixels.map((pixel) => pixel.col), Array.from({ length: 21 }, (_, col) => col));
+  assert.ok(MARK.every((spot) => at(picture.pixels).includes(spot)));
+});
+
+test("the install builds up week by week, never lights the whole board and never claims to be the board's lights", () => {
+  const lit = (progress) => draw("flashing", { progress }).pixels;
+  assert.deepEqual(at(lit(0)), ["0,0"]); // the first day starts to fall
+  assert.deepEqual(at(lit(0.9399)).filter((spot) => spot.startsWith("7,")).length, 21);
+  assert.deepEqual(at(lit(1)), MARK);
+  assert.ok(lit(1).every((pixel) => pixel.color === "day"));
+  assert.deepEqual(at(lit(7)), MARK);
+  for (let step = 0; step <= 2000; step += 1) {
+    const pixels = lit(step / 2000);
+    assert.ok(pixels.length >= 1 && pixels.length <= 28, `${pixels.length} lights at ${step / 20} %`);
+    assert.ok(pixels.filter((pixel) => pixel.color === "day").length <= 7);
+    assert.equal(new Set(at(pixels)).size, pixels.length, "one light per place");
+    assert.ok(pixels.every(({ col, level, row }) => col >= 0 && col < 21 && row >= 0 && row < 8 && Number.isInteger(level) && level >= 77 && level <= 255));
+  }
   assert.equal(draw("flashing", { progress: 0.5 }).by, "page");
   assert.match(m.copy.BOARD_CAPTIONS.installing, /until it restarts/);
   assert.match(m.copy.INSTALLING_LINE, /two minutes/);
+});
+
+test("the install's frames, for the firmware's copy of the pattern", async () => {
+  const frames = JSON.parse(await readFile(new URL("./fixtures/install-lights.json", import.meta.url), "utf8"));
+  assert.ok(frames.length >= 20);
+  for (const { lights, progress } of frames) {
+    const now = draw("flashing", { progress: progress / 10000 }).pixels.map(({ col, color, level, row }) => [row, col, color === "goal" ? "green" : "white", level]);
+    assert.deepEqual(now, lights, `at ${progress}`);
+  }
 });
 
 test("starting: the board's own four lights, one after the other in its own colours", () => {

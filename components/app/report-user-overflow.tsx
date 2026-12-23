@@ -10,14 +10,14 @@
 // arrange screens; this file intentionally does NOT duplicate that action —
 // Report is the thing that was missing for 1.2 compliance.
 
-import { Ionicons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
 import * as Linking from "expo-linking";
-import { ActionSheetIOS, Alert, Platform, Pressable } from "react-native";
+import { Pressable } from "react-native";
 
+import { Icon } from "@/components/ui/icon";
 import { ADDONE_SUPPORT_EMAIL } from "@/constants/external-links";
 import { theme } from "@/constants/theme";
-import { withAlpha } from "@/lib/color";
+import { showDialog, showMenu } from "@/lib/dialog";
 import { triggerNavigationHaptic } from "@/lib/haptics";
 
 interface ReportUserOverflowProps {
@@ -50,13 +50,13 @@ function buildReportMailto(params: ReportUserOverflowProps) {
   return `mailto:${ADDONE_SUPPORT_EMAIL}?subject=${subject}&body=${body}`;
 }
 
-async function fireReport(params: ReportUserOverflowProps) {
+export async function reportByMail(params: ReportUserOverflowProps) {
   const url = buildReportMailto(params);
   try {
     await Linking.openURL(url);
   } catch {
     await Clipboard.setStringAsync(`${ADDONE_SUPPORT_EMAIL}\n\n${decodeURIComponent(url.split("?body=")[1] ?? "")}`);
-    Alert.alert(
+    showDialog(
       "Mail didn't open",
       `The report address and draft were copied. Please send the report to ${ADDONE_SUPPORT_EMAIL}.`,
     );
@@ -69,57 +69,25 @@ export function ReportUserOverflow(props: ReportUserOverflowProps) {
   function openMenu() {
     triggerNavigationHaptic();
 
-    if (Platform.OS === "ios") {
-      ActionSheetIOS.showActionSheetWithOptions(
-        {
-          options: ["Report user", "Cancel"],
-          destructiveButtonIndex: 0,
-          cancelButtonIndex: 1,
-          userInterfaceStyle: "dark",
-        },
-        (buttonIndex) => {
-          if (buttonIndex === 0) {
-            void fireReport(props);
-          }
-        },
-      );
-      return;
-    }
-
-    // Android fallback: confirm + send. ActionSheetIOS isn't available so the
-    // Alert takes its place without pulling in another dep.
-    Alert.alert(
-      `Report ${props.displayName?.trim() || "user"}?`,
-      "This opens an email draft to support@justadd.one. AddOne reviews every report within 24 hours.",
-      [
-        { style: "cancel", text: "Cancel" },
-        {
-          style: "destructive",
-          text: "Report",
-          onPress: () => {
-            void fireReport(props);
-          },
-        },
-      ],
-    );
+    const name = props.displayName?.trim() || "user";
+    showMenu(name, [{ destructive: true, label: `Report ${name}`, onPress: () => void reportByMail(props) }]);
   }
 
   return (
     <Pressable
       accessibilityLabel={`Report ${props.displayName?.trim() || "user"}`}
       accessibilityRole="button"
-      hitSlop={Math.max(0,(44-size)/2)}
+      hitSlop={Math.max(0, (44 - size) / 2)}
       onPress={openMenu}
       style={({ pressed }) => ({
         alignItems: "center",
         justifyContent: "center",
         width: size,
         height: size,
-        borderRadius: Math.min(14,size / 2),
-        backgroundColor: withAlpha(theme.colors.textPrimary, pressed ? 0.1 : 0.04),
+        opacity: pressed ? 0.5 : 1,
       })}
     >
-      <Ionicons color={theme.colors.textTertiary} name="ellipsis-horizontal" size={18} />
+      <Icon color={theme.colors.textSecondary} name="more" size={18} />
     </Pressable>
   );
 }

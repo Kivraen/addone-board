@@ -429,32 +429,20 @@ test("rpc: the name list is the C1 function set, nothing pending", () => {
 // Follow-up rules (C1 fixes, C7, C8)
 // ---------------------------------------------------------------------------
 
-test("legacy profile editor: a joined person's community name never comes from it (the nickname case)", () => {
-  // Joined as "Ziggy" (@ziggy); first and last name are the real name. Saving a
-  // photo or the real name sends nothing to the community and keeps the handle.
-  assert.equal(rules.legacyProfileCommunityChange, undefined);
-  const joined = rules.legacyProfileEditor({
-    joined: true,
-    communityHandle: "ziggy",
-    communityDisplayName: "Ziggy",
-    draftUsername: "ziggy",
-  });
-  assert.equal(joined.mode, "community");
-  assert.equal(joined.displayName, "Ziggy");
-  assert.equal(joined.handle, "ziggy");
-  assert.equal(joined.usernameToSave, "ziggy");
-  assert.equal(joined.editHref, "/community/profile");
-  assert.ok(!JSON.stringify(joined).includes("Ava"));
-  // Even a stale draft username is not what gets saved.
-  assert.equal(
-    rules.legacyProfileEditor({ joined: true, communityHandle: "ziggy", communityDisplayName: "Ziggy", draftUsername: "ava_moreno" }).usernameToSave,
-    "ziggy",
-  );
-  // Not joined: today's editor, username as typed.
-  assert.deepEqual(rules.legacyProfileEditor({ joined: false, communityHandle: null, communityDisplayName: null, draftUsername: " Ava_M " }), {
-    mode: "legacy",
-    usernameToSave: "ava_m",
-  });
+test("profile: others see first and last name, and a new photo alone never renames", () => {
+  // Shown as "Ziggy" from before; first and last name are something else.
+  const saved = { firstName: "Ava", lastName: "Moreno", username: "ziggy" };
+  assert.equal(rules.communityChangeFromProfile({ draft: { ...saved }, joined: true, saved }), null);
+  assert.equal(rules.communityChangeFromProfile({ draft: { ...saved, firstName: " Ava  " }, joined: true, saved }), null);
+  // The username is sent only when it changed: after the first change it can change once in 30 days.
+  const renamed = rules.communityChangeFromProfile({ draft: { ...saved, lastName: "Cruz" }, joined: true, saved });
+  assert.deepEqual(renamed, { displayName: "Ava Cruz", handle: null });
+  assert.deepEqual(rules.communityChangeFromProfile({ draft: { ...saved, username: " Ava_M " }, joined: true, saved }), { displayName: "Ava Moreno", handle: "ava_m" });
+  // Not in People: the profile row alone is saved.
+  assert.equal(rules.communityChangeFromProfile({ draft: { ...saved, lastName: "Cruz" }, joined: false, saved }), null);
+  // The new name is on screen before it goes out.
+  assert.equal(rules.shownNameNote({ change: renamed, shownName: "Ziggy" }), "Others see Ziggy now. After saving they see Ava Cruz.");
+  assert.equal(rules.shownNameNote({ change: null, shownName: "Ziggy" }), "Others see your first and last name.");
 });
 
 test("visibility row says when it couldn't load", () => {
@@ -861,32 +849,6 @@ test("stable empties: no hook returns a fresh `?? []` or `?? {}` as a value", as
 // ---------------------------------------------------------------------------
 // Simulator pass fixes
 // ---------------------------------------------------------------------------
-
-test("inline confirm: scrolls by exactly what it takes to be fully visible", () => {
-  const view = { windowHeight: 800, topObstruction: 60, bottomObstruction: 120 };
-  // Visible band: 72..668 (12-point margin).
-  assert.equal(rules.revealDelta({ top: 200, height: 200 }, view), 0);
-  // Under the fold (the Block confirm): scroll down until its bottom clears the dock.
-  assert.equal(rules.revealDelta({ top: 700, height: 220 }, view), 252);
-  // Buttons cut off at the bottom (the Make-public confirm).
-  assert.equal(rules.revealDelta({ top: 560, height: 200 }, view), 92);
-  // Above the top: scroll up.
-  assert.equal(rules.revealDelta({ top: 20, height: 100 }, view), -52);
-  // Taller than the band: its top lines up with the band's top.
-  assert.equal(rules.revealDelta({ top: 300, height: 900 }, view), 228);
-});
-
-test("inline confirm: every screen that shows one has a scroll host", async () => {
-  const ui = await readFile(path.resolve("components/community/community-ui.tsx"), "utf8");
-  const panel = ui.slice(ui.indexOf("export function ConfirmPanel("), ui.indexOf("export function RowAction("));
-  assert.match(panel, /revealDelta\(/);
-  assert.match(panel, /announceForAccessibility/);
-  assert.match(ui.slice(ui.indexOf("export function CommunityScreen(")), /RevealScrollProvider value=\{reveal\.value\}/);
-  for (const file of ["board-visibility-screen.tsx", "community-profile-screen.tsx", "person-screen.tsx"]) {
-    const source = await readFile(path.resolve(`components/community/${file}`), "utf8");
-    if (source.includes("<ConfirmPanel")) assert.match(source, /<CommunityScreen/, file);
-  }
-});
 
 test("community boards: no synthetic id or board id reaches a device call", async () => {
   const settings = await readFile(path.resolve("components/app/friends-board-settings-screen.tsx"), "utf8");
