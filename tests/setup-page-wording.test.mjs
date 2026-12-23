@@ -186,14 +186,11 @@ test("a habit step for the plugged-in board does not read as an older board", ()
 });
 
 test("the board on the page never draws invented days on the habit step", () => {
-  // The owner's rule: no made-up history. The habit step lights one week, the
-  // goal picked on the form and its green light, and says it as the page's own.
+  // The owner's rule: no made-up history, and nothing the real board doesn't show.
   const facts = { boardEvent: null, flow: "onboarding", info: { ready_for_tracking: false, state: "SetupRecovery" }, linkLost: false, namingResumed: false, namingThisBoard: false, plan: null, refused: false, usbUnavailable: false, wifiSent: true };
   for (const name of ["naming", "saving_habit", "finalizing"]) {
     const picture = m.pageRules.boardPicture(name, { ...facts, habit: { weeklyTarget: 3 } });
-    assert.equal(picture.by, "page", name);
-    assert.equal(picture.pixels.length, 4, name);
-    assert.ok(picture.pixels.every((pixel) => pixel.col === 0), name);
+    assert.deepEqual(picture.pixels, [], name);
   }
   assert.deepEqual(m.pageRules.boardPicture("done", facts).pixels, []);
   assert.equal(m.pageRules.boardLight, undefined, "the old progress fill is gone");

@@ -10,6 +10,7 @@ import { ADDONE_SUPPORT_EMAIL } from "@/constants/external-links";
 import { useAuth } from "@/hooks/use-auth";
 import { useDevices } from "@/hooks/use-devices";
 import { showDialog } from "@/lib/dialog";
+import { showProblem } from "@/lib/problem-dialog";
 import { analytics } from "@/lib/observability";
 import {
   AccountDeletionRequestResult,
@@ -169,7 +170,7 @@ export default function AccountDeletionRoute() {
     } catch (error) {
       const message = error instanceof Error ? error.message : "The account deletion request could not be started.";
       setStatus(message);
-      showDialog("Couldn't schedule deletion", message);
+      showProblem("Couldn't schedule deletion", message, error);
     } finally {
       setIsSubmitting(false);
     }

@@ -13,7 +13,8 @@ export function preserveCurrentWeekTarget(device: AddOneDevice, weekTargets: num
   }
 
   const nextWeekTargets = [...weekTargets];
-  nextWeekTargets[0] = resolveDeviceWeekTarget(device, 0);
+  // This week always has a goal; the server refuses 0 for it.
+  nextWeekTargets[0] = resolveDeviceWeekTarget(device, 0) || device.weeklyTarget;
   return nextWeekTargets;
 }
 
@@ -56,9 +57,23 @@ export function applyBackdatedHabitStartTarget(
   };
 }
 
+/**
+ * The goals to save, for the weeks `current` shows. The two can be a week apart: a draft from Sunday
+ * saved after midnight belongs to the board of the new week, so goals are matched by date.
+ */
 export function finalizeHistoryDraftWeekTargetsForSave(
-  currentWeekSourceDevice: AddOneDevice,
-  draftWeekTargets: number[] | null,
+  current: AddOneDevice,
+  draft: Pick<AddOneDevice, "dateGrid" | "days" | "weekTargets">,
 ) {
-  return preserveCurrentWeekTarget(currentWeekSourceDevice, draftWeekTargets);
+  const drafted = draft.weekTargets;
+  if (!Array.isArray(drafted) || drafted.length !== draft.days.length) {
+    return null;
+  }
+
+  const draftedByWeek = new Map(draft.dateGrid?.map((week, weekIndex) => [week[0], drafted[weekIndex]]));
+  const weekTargets =
+    current.dateGrid && draft.dateGrid
+      ? current.dateGrid.map((week, weekIndex) => draftedByWeek.get(week[0]) ?? resolveDeviceWeekTarget(current, weekIndex))
+      : [...drafted];
+  return preserveCurrentWeekTarget(current, weekTargets);
 }

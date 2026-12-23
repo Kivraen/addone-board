@@ -145,5 +145,6 @@ test("only the app's copy shares the sign-in; the public copy's config is as bef
     await rm(dir, { force: true, recursive: true });
   }
   const main = await readFile(new URL("../web/setup/src/main.ts", import.meta.url), "utf8");
-  assert.match(main, /config\.appSignIn\s*\? appSignInStore\([^\n]*\n\s*: storageStore\(window\.sessionStorage,/);
+  assert.match(main, /store: signInStore\(config\.appSignIn === true,/);
+  assert.match(main, /return appSignIn\s*\? appSignInStore\([^\n]*\n\s*: storageStore\(window\.sessionStorage,/);
 });

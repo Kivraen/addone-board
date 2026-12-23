@@ -86,6 +86,7 @@ public:
   // it. Only when no network is saved in ao_wifi (an upgrade whose copy did
   // not parse). Must restore that config even after a join by name.
   virtual void joinStored() = 0;
+  virtual bool linked() { return false; }  // associated, with or without an address
   virtual bool connected() = 0;
   // The driver could not be put back to RAM storage after a copy into the
   // ESP-IDF store: a join by name would write that network to flash. No new
@@ -350,6 +351,7 @@ private:
     explicit CoreRadio(Service& service) : s_(service) {}
     void join(const char* ssid, const char* pass) override;
     void joinStored() override;
+    bool linked() override { return s_.wifi_.linked(); }
     void openHotspot() override;
 
   private:

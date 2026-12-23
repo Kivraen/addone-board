@@ -1,5 +1,5 @@
 import { Stack, useRouter } from "expo-router";
-import { ReactNode, useState } from "react";
+import { ReactNode, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Text, useWindowDimensions, View } from "react-native";
 
 import { StudioBack, StudioHeader } from "@/components/app/studio-controls";
@@ -11,20 +11,39 @@ import { Button } from "@/components/ui/button";
 import { theme } from "@/constants/theme";
 import { useDeviceActions, useDevices } from "@/hooks/use-devices";
 import { askFirst } from "@/lib/dialog";
-import { listReplacementRestoreCandidates } from "@/lib/device-recovery";
+import { RESTORE_WAITING_MESSAGE } from "@/lib/device-command-messages";
+import { isDeviceRecovering, listReplacementRestoreCandidates } from "@/lib/device-recovery";
 import { isWideWebLayout, WIDE_PAGE } from "@/lib/web-layout";
 import { AddOneDevice } from "@/types/addone";
 
-type RestorePhase = "idle" | "working" | "done";
+// waiting: the days are on their way, and the board hasn't answered yet.
+type RestorePhase = "idle" | "working" | "waiting" | "done";
+const WAITING_REFRESH_MS = 10_000;
 
 /**
  * A board of this account that was factory reset and is connected again: its saved days go back on it,
  * once the person says so. The board may hold days of its own by then.
  */
 export function RestoreResetBoardScreen({ device }: { device: AddOneDevice }) {
-  const { restoreRecoveringBoard } = useDeviceActions();
+  const { refreshDevices, restoreRecoveringBoard } = useDeviceActions();
   const [phase, setPhase] = useState<RestorePhase>("idle");
   const [error, setError] = useState<string | null>(null);
+  const refresh = useRef(refreshDevices);
+  refresh.current = refreshDevices;
+
+  // The board takes its days whenever it is back, also after the wait here ran out.
+  if (phase === "waiting" && !isDeviceRecovering(device)) {
+    setPhase("done");
+  }
+  useEffect(() => {
+    if (phase !== "waiting") {
+      return;
+    }
+    const timer = setInterval(() => {
+      refresh.current({ probeDeviceId: device.id }).catch((cause: unknown) => console.warn("[restore] refresh failed", cause));
+    }, WAITING_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [device.id, phase]);
 
   async function restore() {
     setPhase("working");
@@ -33,23 +52,30 @@ export function RestoreResetBoardScreen({ device }: { device: AddOneDevice }) {
       await restoreRecoveringBoard(device.id);
       setPhase("done");
     } catch (cause) {
+      const message = cause instanceof Error ? cause.message : "We couldn’t restore the board.";
+      if (message === RESTORE_WAITING_MESSAGE) {
+        setPhase("waiting");
+        return;
+      }
       setPhase("idle");
-      setError(cause instanceof Error ? cause.message : "We couldn’t restore the board.");
+      setError(message);
     }
   }
 
   return (
-    <RestoreLayout device={device} title={phase === "done" ? "Your board is back" : phase === "working" ? "Restoring your board" : "Bring your days back?"}>
+    <RestoreLayout device={device} title={phase === "done" ? "Your board is back" : phase === "waiting" ? "Waiting for your board" : phase === "working" ? "Restoring your board" : "Bring your days back?"}>
       <RestoreText>
         {phase === "done"
           ? `${device.name} has its habit and days again.`
-          : phase === "working"
+          : phase === "waiting"
+            ? `${RESTORE_WAITING_MESSAGE} Keep it plugged in. This page changes when it’s done, and you can also leave it.`
+            : phase === "working"
             ? "Your habit and days are going back onto the board. Keep it plugged in."
             : "This board was reset. Your account still has its habit and days. Bringing them back replaces anything on the board now."}
       </RestoreText>
-      <RestoreStatus error={error} working={phase === "working"} />
+      <RestoreStatus error={error} working={phase === "working" || phase === "waiting"} />
       {phase === "idle" ? <Button label={error ? "Try again" : "Bring my days back"} onPress={() => void restore()} /> : null}
-      {phase === "done" ? <HomeButton /> : null}
+      {phase === "done" || phase === "waiting" ? <HomeButton /> : null}
     </RestoreLayout>
   );
 }

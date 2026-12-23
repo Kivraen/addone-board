@@ -16,6 +16,7 @@
 // are never logged and never put in a URL. The one-time code is sent once
 // and not kept.
 
+import { isSignInRefusal } from "../../../lib/auth-fetch";
 import type { CloudBackend } from "../../../lib/setup/cloud";
 
 export interface StoredSession {
@@ -156,6 +157,8 @@ export class SupabaseError extends Error {
     message: string,
     public readonly status: number,
     public readonly code: string | null,
+    // The service itself said no, not a proxy or a busy server in front of it.
+    public readonly refused = false,
   ) {
     super(message);
     this.name = "SupabaseError";
@@ -296,7 +299,7 @@ export function createSupabaseLite(options: SupabaseLiteOptions): SupabaseLite {
       // PostgREST: {code, message}. Auth: {error_code, msg} or {error, error_description}.
       const message = pick("message", "msg", "error_description", "error") ?? `HTTP ${response.status}`;
       const code = pick("error_code", "code");
-      throw new SupabaseError(message, response.status, code);
+      throw new SupabaseError(message, response.status, code, isSignInRefusal(response.status, parsed));
     }
     return parsed;
   }
@@ -335,12 +338,15 @@ export function createSupabaseLite(options: SupabaseLiteOptions): SupabaseLite {
         const data = await call("/auth/v1/token?grant_type=refresh_token", { body: { refresh_token: current.refreshToken }, method: "POST" });
         if (session === current) setSession(adopt(data, current.email));
       } catch (error) {
-        // Offline or rate limited: keep the sign-in and let the caller retry.
-        // Refused: it is over.
-        if (error instanceof SupabaseError && error.status >= 400 && error.status < 500 && error.status !== 429 && session === current) {
-          setSession(null, "expired");
+        // Refused by the sign-in service: it is over. Anything else (offline, rate limited,
+        // a server fault, a web page instead of an answer): keep the sign-in and let the caller retry.
+        if (!(error instanceof SupabaseError)) throw error;
+        if (error.refused) {
+          if (session === current) setSession(null, "expired");
+          throw error;
         }
-        throw error;
+        if (error.status === 0 || error.status === 429) throw error;
+        throw new SupabaseError(`Sign-in service unavailable (${error.status})`, 503, null);
       }
     }).finally(() => {
       refreshing = null;

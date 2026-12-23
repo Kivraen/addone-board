@@ -11,6 +11,8 @@ public:
   static unsigned long bootHoldDurationMs();
   bool consumeLongHold();
   bool consumeShortPress();
+  // A short press is waiting; it stays in the queue.
+  bool hasShortPress();
   // Every release before the long hold, with the debounced DOWN and UP edge
   // times (millis(), the edges that survived debouncing), oldest first. The
   // pairing confirm press needs these, never the time the press is consumed

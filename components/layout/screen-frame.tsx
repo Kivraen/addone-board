@@ -185,11 +185,14 @@ function useWholeFieldAboveKeyboard(active: boolean) {
       keyboardTop.current = event.endCoordinates.screenY;
       reveal();
     });
+    // A tap makes iOS scroll as well, which can cancel ours. This does nothing if the field is in place.
+    const settled = Keyboard.addListener("keyboardDidShow", reveal);
     const hidden = Keyboard.addListener("keyboardWillHide", () => {
       keyboardTop.current = null;
     });
     return () => {
       shown.remove();
+      settled.remove();
       hidden.remove();
     };
   }, [active, reveal]);
@@ -198,6 +201,8 @@ function useWholeFieldAboveKeyboard(active: boolean) {
 }
 
 interface ScreenScrollViewProps extends Omit<ScrollViewProps, "contentContainerStyle"> {
+  /** Off for a page that scrolls to its field itself: two scrolls at once would fight. */
+  keepsFieldVisible?: boolean;
   backgroundLayer?: ReactNode;
   bottomOverlay?: ReactNode;
   bottomInset?: number;
@@ -218,6 +223,7 @@ export const ScreenScrollView = forwardRef<ScrollView, ScreenScrollViewProps>(fu
     contentContainerStyle,
     contentMaxWidth,
     footer,
+    keepsFieldVisible = true,
     keyboardDismissMode = "interactive",
     keyboardShouldPersistTaps = "handled",
     safeAreaEdges,
@@ -237,7 +243,7 @@ export const ScreenScrollView = forwardRef<ScrollView, ScreenScrollViewProps>(fu
   // The page keeps its size and makes room at its end, in step with the keyboard. Only a bar at the
   // bottom has to be lifted above it.
   const liftsForKeyboard = Boolean(footer || bottomOverlay);
-  const { content, offset, reveal, scroll } = useWholeFieldAboveKeyboard(IS_IOS && !liftsForKeyboard);
+  const { content, offset, reveal, scroll } = useWholeFieldAboveKeyboard(IS_IOS && keepsFieldVisible && !liftsForKeyboard);
   useImperativeHandle(ref, () => scroll.current as ScrollView, [scroll]);
   const shellEdges = scrollsUnderHomeIndicator
     ? (safeAreaEdges ?? DEFAULT_SAFE_AREA_EDGES).filter((edge) => edge !== "bottom")

@@ -1,7 +1,9 @@
-import { View } from "react-native";
+import { Text, View } from "react-native";
 
 import { LegalBodyCopy, LegalBullet, LegalCard, LegalPage, LegalSectionTitle } from "@/components/app/legal-page";
 import { ADDONE_LEGAL_LAST_UPDATED_LABEL } from "@/constants/legal";
+import { theme } from "@/constants/theme";
+import { askAboutMeasuring, canMeasure } from "@/lib/measure";
 
 export default function PrivacyPolicyRoute() {
   return (
@@ -44,14 +46,44 @@ export default function PrivacyPolicyRoute() {
             how full its storage is. Your Wi-Fi password stays on the board.
           </LegalBodyCopy>
           <LegalBodyCopy>
-            AddOne in a browser uses the same account and data. It keeps you signed in with data stored in your browser
-            and has no analytics or crash reporting.
+            AddOne in a browser uses the same account and data. It keeps you signed in with data stored in your browser.
+            When something fails, it can send an error report to Sentry.
           </LegalBodyCopy>
+          <LegalBodyCopy>
+            Our website, the setup page and AddOne in a browser can count visits and button presses with Google
+            Analytics: the page or screen, the button, the setup step, whether a day was marked done or undone, the site
+            or link you came from, your browser and device type, and your approximate location. We don’t send Google
+            your name, email, account, habit, board, Wi-Fi details or anything you type. A random ID stays in cookies
+            for up to 13 months, and Google Analytics keeps the details of each visit for up to 14 months. It never runs
+            if your browser sends a Global Privacy Control signal. Otherwise it runs from the start if your browser’s
+            time zone is in the United States, and everywhere else only if you say yes. We don’t use its advertising
+            features.
+          </LegalBodyCopy>
+          {canMeasure ? (
+            <Text
+              accessibilityRole="button"
+              onPress={askAboutMeasuring}
+              style={{ color: theme.colors.textPrimary, fontSize: 16, lineHeight: 24, textDecorationLine: "underline" }}
+            >
+              Change my analytics choice
+            </Text>
+          ) : null}
           <LegalBodyCopy>
             The iPhone app sends a curated stream of product interaction events to PostHog and crash or diagnostic data to Sentry
             so we can understand app opens, sign-in and onboarding progress, day toggles, firmware updates, reliability
             issues, and launch-blocking failures. The app does not forward support-body text into analytics or crash
             reporting.
+          </LegalBodyCopy>
+          <LegalBodyCopy>
+            An error report holds the error message, the screen it happened on, the app version, details about your device
+            or browser, and your user ID. Before an error the app has caught is sent, it removes email addresses, board IDs
+            and quoted text from the message.
+          </LegalBodyCopy>
+          <LegalBodyCopy>
+            If you use Report a problem, we store what you write with the app version, your device or browser, your boards’
+            firmware versions, whether they are online, and the last error the app showed. It is emailed to our support
+            address through Brevo together with your email address, so we can answer. We may use AI tools to read and sort
+            reports. The stored copy is deleted after 180 days, or with your account; the email may be kept longer.
           </LegalBodyCopy>
           <LegalBodyCopy>
             If you contact support, we keep the messages and account or device details you send to us. If you start account
@@ -120,7 +152,7 @@ export default function PrivacyPolicyRoute() {
         <View style={{ gap: 10 }}>
           <LegalBodyCopy>
             We do not sell personal data, and AddOne does not use cross-app advertising tracking. Service providers such as
-            Supabase, PostHog, Sentry, Brevo, Tally, hosting providers, website providers, and email or support tooling may
+            Supabase, PostHog, Google Analytics, Sentry, Brevo, Tally, hosting providers, website providers, and email or support tooling may
             process data on our behalf so the product can function, stay stable, communicate with users, collect feedback,
             and support launch operations.
           </LegalBodyCopy>

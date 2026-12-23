@@ -3,6 +3,8 @@
 #include <esp_system.h>
 #include <math.h>
 
+#include "board_animation.h"
+
 namespace {
 constexpr uint16_t kTotalPixels = Config::kPanelRows * Config::kPanelCols;
 constexpr uint16_t kUnchangedPixelRank = 0xFFFF;
@@ -13,6 +15,16 @@ struct TransitionPixelEntry {
   uint16_t primaryKey = 0;
   uint16_t secondaryKey = 0;
 };
+
+static_assert(sizeof(BoardFrame) == BoardAnimation::kFrameBytes, "a frame is 168 lights of red, green, blue");
+
+bool isAnimation(BoardTransitionStyle style) {
+  return style >= BoardTransitionStyle::FirstAnimation;
+}
+
+uint8_t animationId(BoardTransitionStyle style) {
+  return static_cast<uint8_t>(style) - static_cast<uint8_t>(BoardTransitionStyle::FirstAnimation);
+}
 
 bool colorsMatch(const CRGB& left, const CRGB& right) {
   return left.r == right.r && left.g == right.g && left.b == right.b;
@@ -738,6 +750,12 @@ void BoardTransition::apply(BoardTransitionStyle style,
                             unsigned long durationMs,
                             BoardTransitionPhase phase,
                             BoardFrame& outFrame) {
+  if (isAnimation(style)) {
+    BoardAnimation::draw(animationId(style), phase == BoardTransitionPhase::Reverse, fromFrame.pixels[0][0].raw,
+                         toFrame.pixels[0][0].raw, elapsedMs, durationMs, outFrame.pixels[0][0].raw);
+    return;
+  }
+
   switch (style) {
     case BoardTransitionStyle::ColumnWipe:
       applyColumnWipe(
@@ -798,6 +816,8 @@ void BoardTransition::apply(BoardTransitionStyle style,
       return;
     case BoardTransitionStyle::CometOverwrite:
       applyCometOverwrite(fromFrame, toFrame, elapsedMs, durationMs, phase, outFrame);
+      return;
+    default:
       return;
   }
 }
@@ -862,6 +882,10 @@ void BoardTransition::applyRandomOverlap(const BoardFrame& fromFrame,
 }
 
 const char* BoardTransition::label(BoardTransitionStyle style) {
+  if (isAnimation(style)) {
+    return BoardAnimation::name(animationId(style));
+  }
+
   switch (style) {
     case BoardTransitionStyle::ColumnWipe:
       return "blade-sweep";
@@ -895,6 +919,8 @@ const char* BoardTransition::label(BoardTransitionStyle style) {
       return "glitch-overwrite";
     case BoardTransitionStyle::CometOverwrite:
       return "comet-overwrite";
+    default:
+      break;
   }
 
   return "blade-sweep";
@@ -925,6 +951,7 @@ void BoardTransition::prepare(BoardTransitionStyle style,
     case BoardTransitionStyle::LaserScan:
     case BoardTransitionStyle::GlitchOverwrite:
     case BoardTransitionStyle::CometOverwrite:
+    default:
       prepareColumnWipe(fromFrame, toFrame, outPlan);
       return;
   }

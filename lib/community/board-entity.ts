@@ -82,6 +82,7 @@ export function communityBoardEntity(board: CommunityBoard): SharedBoard | null 
     // No online status or check-in time for community followers.
     syncState: "offline",
     lastSnapshotAt: null,
+    lastActivityAt: board.lastActivityAt,
     recordedDaysTotal,
     successfulWeeksTotal,
     weeklyTarget: board.weeklyTarget,

@@ -93,6 +93,18 @@ export default function TermsRoute() {
       </LegalCard>
 
       <LegalCard>
+        <LegalSectionTitle>Analytics</LegalSectionTitle>
+        <View style={{ gap: 10 }}>
+          <LegalBodyCopy>
+            Our website, the setup page and AddOne in a browser use Google Analytics to count visits and button presses,
+            so we can see what works and what doesn’t. We don’t send it your name, email, habit or anything you type. If
+            your browser’s time zone is outside the United States, it runs only if you say yes. You can change your
+            choice at any time on the Privacy page, which has the details, and AddOne works the same either way.
+          </LegalBodyCopy>
+        </View>
+      </LegalCard>
+
+      <LegalCard>
         <LegalSectionTitle>License, profile content, and acceptable use</LegalSectionTitle>
         <View style={{ gap: 10 }}>
           <LegalBodyCopy>

@@ -35,8 +35,10 @@ namespace Config {
 #endif
 
 // The board's web app on the home network (src/home_page.h): for boards
-// without a server.
-#if defined(ADDONE_CONFIG_PROFILE_PUBLIC)
+// without a server. ADDONE_SMALL_SLOT leaves it out, and most of the page on
+// the setup hotspot: an update over the air for boards in an account that still
+// have the old, smaller update slots (partitions/addone_ota.csv).
+#if defined(ADDONE_CONFIG_PROFILE_PUBLIC) && !defined(ADDONE_SMALL_SLOT)
 #define ADDONE_HOME_NETWORK 1
 #endif
 #if defined(ADDONE_HOME_NETWORK)

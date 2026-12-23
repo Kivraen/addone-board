@@ -560,6 +560,8 @@ public:
   int storedJoins = 0;
   void join(const char* ssid, const char* pass) override { joins.push_back(std::string(ssid) + "/" + pass); }
   void joinStored() override { ++storedJoins; }
+  bool onNetwork = false;
+  bool linked() override { return onNetwork; }
   void openHotspot() override { ++hotspotOpens; }
   std::string lastJoin() const { return joins.empty() ? "" : joins.back(); }
 };
@@ -730,6 +732,7 @@ TEST(core_with_only_the_radios_stored_config_reverts_there_not_to_the_hotspot) {
   b.core.submit(kA, Source::Usb, true);
   b.core.onWifiDisconnected(15);
   b.core.onWifiDisconnected(15);
+  b.clock.now += 30000;
   b.core.onWifiDisconnected(15);
   CHECK(b.events.has(EventKind::Reverted, Cause::WrongPassword, true));
   CHECK(b.radio.storedJoins == 1);
@@ -948,6 +951,73 @@ TEST(join_timeout_is_not_final) {
   CHECK(b.core.readyToClaim());
 }
 
+TEST(a_failed_join_tries_again_within_seconds) {
+  Board b;
+  b.withSaved("Home", "homepass1");
+  b.core.boot();
+  b.core.submit(kA, Source::Usb, false);
+  size_t tries = b.radio.joins.size();
+  b.core.onWifiDisconnected(202);  // the library leaves this one alone
+  b.advance(2000);
+  CHECK(b.radio.joins.size() == tries);
+  b.advance(1000);
+  CHECK(b.radio.joins.size() == tries + 1);
+  b.core.onWifiDisconnected(201);  // the library is trying again: not disturbed
+  b.advance(19000);
+  CHECK(b.radio.joins.size() == tries + 1);
+  b.advance(1000);
+  CHECK(b.radio.joins.size() == tries + 2);  // silence: started again
+  CHECK(b.radio.lastJoin() == "NewNet/newpass12");
+  CHECK(!b.events.has(EventKind::WifiFailed, Cause::None, false));  // still reported once a minute
+  b.core.onWifiConnected();
+  tries = b.radio.joins.size();
+  b.advance(120000);
+  CHECK(b.radio.joins.size() == tries);  // on the network: no more joins
+}
+
+TEST(refusals_in_a_short_bad_spell_are_no_wrong_password) {
+  Board b;
+  b.withSaved("Home", "homepass1");
+  b.core.boot();
+  b.core.submit(kA, Source::Usb, false);
+  for (int refused = 0; refused < 9; ++refused) {
+    b.core.onWifiDisconnected(202);
+    b.advance(3000);
+  }
+  CHECK(b.core.hasPendingClaim());
+  b.core.onWifiConnected();
+  CHECK(b.core.readyToClaim());
+}
+
+TEST(waiting_for_an_address_is_not_cut_off) {
+  Board b;
+  b.core.boot();
+  b.core.submit(kA, Source::Usb, false);
+  const size_t tries = b.radio.joins.size();
+  b.radio.onNetwork = true;
+  b.advance(59000);
+  CHECK(b.radio.joins.size() == tries);
+  b.advance(1000);
+  CHECK(b.radio.joins.size() == tries + 1);  // a minute, as before
+}
+
+TEST(going_back_to_the_saved_network_tries_again_too) {
+  Board b;
+  b.withSaved("Home", "homepass1");
+  b.core.boot();
+  b.core.submit(kA, Source::Usb, false);
+  for (int refused = 0; refused < 3; ++refused) {
+    b.core.onWifiDisconnected(202);
+    b.clock.now += 15000;
+  }
+  CHECK(b.core.phase() == Phase::Reverting);
+  const size_t tries = b.radio.joins.size();
+  b.advance(20000);
+  CHECK(b.radio.joins.size() == tries + 1);
+  CHECK(b.radio.lastJoin() == "Home/homepass1");
+  CHECK(b.radio.hotspotOpens == 0);
+}
+
 TEST(three_handshake_failures_in_a_row_mean_wrong_password) {
   Board b;
   b.withSaved("Home", "homepass1");
@@ -959,6 +1029,7 @@ TEST(three_handshake_failures_in_a_row_mean_wrong_password) {
   b.core.onWifiDisconnected(204);
   b.core.onWifiDisconnected(202);
   CHECK(b.core.hasPendingClaim());
+  b.clock.now += 30000;
   b.core.onWifiDisconnected(15);
   CHECK(!b.core.hasPendingClaim());
   CHECK(b.events.has(EventKind::WifiFailed, Cause::WrongPassword, true));
@@ -1115,6 +1186,7 @@ TEST(power_cut_after_every_write_boots_into_a_safe_state) {
        [](Board& b) {
          b.core.onWifiDisconnected(202);
          b.core.onWifiDisconnected(202);
+         b.clock.now += 30000;
          b.core.onWifiDisconnected(202);
        }},
   };

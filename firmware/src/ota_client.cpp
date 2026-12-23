@@ -338,7 +338,7 @@ void OtaClient::service(FirmwareState state,
   }
 
   if (sessionPhase_ == kPhaseSucceeded && !sessionTargetReleaseId_.isEmpty()) {
-    if (wifiConnected && reportProgressBestEffort_(sessionTargetReleaseId_, "succeeded")) {
+    if (wifiConnected && reportWaiting_(sessionTargetReleaseId_, "succeeded")) {
       clearSession_();
     }
     return;
@@ -534,6 +534,7 @@ bool OtaClient::downloadAndStageRelease_(const CloudClient::OtaReleaseEnvelope& 
   mbedtls_sha256_finish_ret(&shaContext, digest);
   mbedtls_sha256_free(&shaContext);
   http.end();
+  client.stop();  // its memory is needed for the reports below
 
   if (!success) {
     esp_ota_abort(otaHandle);
@@ -620,7 +621,11 @@ bool OtaClient::handlePendingConfirmation_(FirmwareState state,
     }
   }
 
-  if (!isHealthyRuntimeState_(state, bootReadyForTracking, recoveryRequested, pendingFactoryReset)) {
+  // A reward or a friend's flash only starts from Tracking: a press right after
+  // an update must not send the board back to the old version.
+  const bool playing = state == FirmwareState::Reward || state == FirmwareState::FriendCelebration;
+  if (!isHealthyRuntimeState_(playing ? FirmwareState::Tracking : state, bootReadyForTracking, recoveryRequested,
+                              pendingFactoryReset)) {
     failPendingBoot_("health_gate_failed", "Pending OTA image did not reach Tracking or TimeInvalid safely.", wifiConnected);
     return true;
   }
@@ -646,7 +651,7 @@ bool OtaClient::handlePendingConfirmation_(FirmwareState state,
 
   persistConfirmedReleaseId_(sessionTargetReleaseId_);
   persistSession_(kPhaseSucceeded, sessionTargetReleaseId_);
-  if (wifiConnected && reportProgressBestEffort_(sessionTargetReleaseId_, "succeeded")) {
+  if (wifiConnected && reportWaiting_(sessionTargetReleaseId_, "succeeded")) {
     clearSession_();
   }
   return true;
@@ -661,10 +666,8 @@ bool OtaClient::handleRollbackRecovery_(bool wifiConnected) {
     return true;
   }
 
-  if (reportProgressBestEffort_(sessionTargetReleaseId_,
-                                "rolled_back",
-                                "boot_not_confirmed",
-                                "Device returned to the last confirmed slot before OTA boot confirmation completed.")) {
+  if (reportWaiting_(sessionTargetReleaseId_, "rolled_back", "boot_not_confirmed",
+                     "Device returned to the last confirmed slot before OTA boot confirmation completed.")) {
     clearSession_();
   }
   return true;
@@ -744,6 +747,7 @@ bool OtaClient::maybeCheckForRelease_(FirmwareState state,
   releaseCheckPrimed_ = true;
   releaseCheckRequested_ = false;
   releaseCheckRetry_.restart();
+  Serial.printf("OTA release check: %s (%s)\n", result.decision.c_str(), result.reason.c_str());
   lastReleaseCheckAtMs_ = now;
 
   if (result.decision == "install_ready" && result.installAuthorized && result.hasRelease) {
@@ -783,10 +787,8 @@ bool OtaClient::flushPendingProgressReport_(bool wifiConnected) {
     return false;
   }
 
-  if (!reportProgressBestEffort_(pendingReportReleaseId_,
-                                 pendingReportState_,
-                                 pendingReportFailureCode_,
-                                 pendingReportFailureDetail_)) {
+  if (!reportWaiting_(pendingReportReleaseId_, pendingReportState_, pendingReportFailureCode_,
+                      pendingReportFailureDetail_)) {
     return false;
   }
 
@@ -866,6 +868,23 @@ bool OtaClient::reportDecisionState_(const CloudClient::OtaReleaseCheckResult& r
     lastAnnouncedReason_ = result.reason;
   }
   return reported;
+}
+
+// A report that waits for the server. Each try may close the live connection
+// (CloudClient::makeRoom), so a server that keeps refusing is asked less and less.
+bool OtaClient::reportWaiting_(const String& releaseId,
+                               const String& state,
+                               const String& failureCode,
+                               const String& failureDetail) {
+  if (!reportRetry_.due(millis())) {
+    return false;
+  }
+  if (!reportProgressBestEffort_(releaseId, state, failureCode, failureDetail)) {
+    reportRetry_.failed(millis(), esp_random());
+    return false;
+  }
+  reportRetry_.restart();
+  return true;
 }
 
 bool OtaClient::reportProgressBestEffort_(const String& releaseId,
@@ -959,6 +978,9 @@ bool OtaClient::startAuthorizedInstall_(const CloudClient::OtaReleaseCheckResult
     clearSession_();
     return false;
   }
+
+  // The download holds its connection while it reports its progress over another.
+  cloudClient_->makeRoom();
 
   clearAnnouncedDecision_();
   persistSession_(kPhaseRequested, release.releaseId);

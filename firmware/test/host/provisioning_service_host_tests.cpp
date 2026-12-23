@@ -499,6 +499,7 @@ TEST(with_only_the_radios_config_a_failed_attempt_rejoins_it_not_the_hotspot) {
   b.service.submit(request("t", kSession, "NewNet", "wrongpw1"), Source::PlaintextHotspot, true);
   b.drop(15);
   b.drop(15);
+  b.clock.now += 30000;
   b.drop(15);
   CHECK(b.listener.saw("reverted/wrong_password/final"));
   CHECK(b.wifi.storedJoins == 1);  // the radio's own config again
@@ -806,6 +807,7 @@ TEST(wrong_password_three_handshake_failures_reverts) {
   b.drop(202);
   b.drop(15);
   CHECK(b.service.hasPendingClaim());
+  b.clock.now += 30000;
   b.drop(204);
   CHECK(!b.service.hasPendingClaim());
   CHECK(b.listener.saw("wifi_failed/wrong_password/final"));
@@ -835,6 +837,7 @@ TEST(the_boards_own_leave_does_not_break_a_run_of_refused_passwords) {
   b.drop(8);
   b.drop(15);
   b.drop(8);
+  b.clock.now += 30000;
   b.drop(15);
   CHECK(b.listener.saw("wifi_failed/wrong_password/final"));
   // A drop with reason 8 while on the attempt's network still counts as a
@@ -851,7 +854,7 @@ TEST(the_boards_own_leave_does_not_break_a_run_of_refused_passwords) {
   CHECK(c.service.phase() == Phase::Joining);
   const size_t joins = c.wifi.joins.size();
   c.advance(61000);
-  CHECK(c.wifi.joins.size() == joins + 1);
+  CHECK(c.wifi.joins.size() == joins + 3);  // every 20 s
   CHECK(c.claimer.sessions.size() == 1);
 }
 
@@ -1002,6 +1005,7 @@ TEST(no_saved_network_and_a_failed_attempt_asks_for_the_hotspot) {
   b.service.submit(request("t", kSession, "NewNet", "wrongpw1"), Source::Usb, false);
   b.drop(15);
   b.drop(15);
+  b.clock.now += 30000;
   b.drop(15);
   CHECK(b.listener.saw("hotspot_reopened/no_network/final"));
   CHECK(b.listener.hotspotRequests == 1);
@@ -1221,6 +1225,7 @@ TEST(power_cut_at_every_write_of_a_failed_setup) {
         b.service.submit(request("tok_cut", kSession, "NewNet", "newpass1"), Source::Usb, true);
         b.drop(15);
         b.drop(15);
+        b.clock.now += 30000;
         b.drop(15);
       },
       false);
@@ -2038,6 +2043,7 @@ TEST(wire_wrong_password) {
   b.service.submit(request("t", kSession, "NewNet", "wrongpw1"), Source::Usb, true);
   b.drop(15);
   b.drop(15);
+  b.clock.now += 30000;
   b.drop(15);
   show("wrong password (saved network present)", b.listener);
   CHECK(names(b.listener.wire) == "wifi_connecting wifi_failed reverted");
@@ -2128,6 +2134,7 @@ TEST(wire_cancel_and_no_saved_network) {
     b.service.submit(request("t", kSession, "NewNet", "wrongpw1"), Source::Usb, false);
     b.drop(15);
     b.drop(15);
+    b.clock.now += 30000;
     b.drop(15);
     show("wrong password (no saved network)", b.listener);
     CHECK(names(b.listener.wire) == "wifi_connecting wifi_failed hotspot_reopened");

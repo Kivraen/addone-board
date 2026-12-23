@@ -56,6 +56,7 @@ import {
   RECOVERY_DONE,
   SIGN_IN_EXPIRED,
   START,
+  SCAN,
   WIRED_AFTER,
   newBoardShown,
   SHOWING,
@@ -97,7 +98,7 @@ import {
 import { qrSquares } from "./qr";
 import type { BoardPixel, NetworkRow, SignalLevel, StepLabel } from "./page-rules";
 import { loadRelease } from "./release";
-import { appSignInStore, authErrorKind, createSupabaseLite, memoryStore, type SharedSignInHost, storageStore } from "./supabase-lite";
+import { appSignInStore, authErrorKind, createSupabaseLite, memoryStore, type SessionStore, type SharedSignInHost, storageStore } from "./supabase-lite";
 import type { SupabaseLite } from "./supabase-lite";
 
 // --- Tiny DOM helper -----------------------------------------------------------------
@@ -124,6 +125,20 @@ function h<K extends keyof HTMLElementTagNameMap>(
 
 function button(label: string, onClick: () => void, kind: "primary" | "secondary" | "quiet" = "primary", extra: Record<string, string> = {}) {
   return h("button", { class: `btn btn-${kind}`, onclick: () => onClick(), type: "button", ...extra }, label);
+}
+
+// Failures by the names in copy.ts: a board with other firmware could send any word, and that goes out as "other".
+const COUNTED_FAILURES = new Set([
+  "bind_failed", "board_stopped", "claim_failed", "claim_refused", "claim_token_invalid", "cloud_failed", "disconnected",
+  "flash_failed", "identity_damaged", "invalid_release", "no_answer", "no_identity", "no_info", "no_port", "no_release",
+  "no_result", "owned_by_other_account", "port_busy", "probe_incomplete", "provision_failed", "provision_refused", "serial_blocked",
+  "session_cancelled", "session_expired", "session_failed", "unreliable_link", "version_mismatch", "wifi_failed",
+]);
+
+// Tells the page's visit counter, where the build has one (web/measure), which step this is. Never a name or an ID.
+function measure(name: string, params: Record<string, string>) {
+  const page = window as unknown as { addoneMeasure?: unknown[][] };
+  (page.addoneMeasure ??= []).push(["event", name, params]);
 }
 
 // --- Setup of the page ----------------------------------------------------------------------
@@ -192,6 +207,17 @@ function browserSignInHost(): SharedSignInHost {
     onStorage: (cb) => window.addEventListener("storage", (event) => cb(event.key)),
     storage: window.localStorage,
   };
+}
+
+function signInStore(appSignIn: boolean, supabaseUrl: string): SessionStore {
+  try {
+    return appSignIn
+      ? appSignInStore(browserSignInHost(), supabaseUrl)
+      : storageStore(window.sessionStorage, `addone-setup-auth-v1:${new URL(supabaseUrl).host}`);
+  } catch {
+    // The browser blocks storage and refuses even to name it: signed in for this page view only.
+    return memoryStore();
+  }
 }
 
 async function createContext(): Promise<PageContext> {
@@ -273,9 +299,7 @@ async function createContext(): Promise<PageContext> {
     ? createSupabaseLite({
         anonKey: config.supabaseAnonKey,
         fetch: (url, init) => fetch(url, init),
-        store: config.appSignIn
-          ? appSignInStore(browserSignInHost(), config.supabaseUrl)
-          : storageStore(window.sessionStorage, `addone-setup-auth-v1:${new URL(config.supabaseUrl).host}`),
+        store: signInStore(config.appSignIn === true, config.supabaseUrl),
         url: config.supabaseUrl,
       })
     : null;
@@ -297,19 +321,29 @@ function liveBoard(auth: SupabaseLite | null, changed: () => void) {
   let since = 0;
   let days: BoardPixel[] | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const ask = async (asked: string) => {
-    if (!auth || asked !== uid) return;
+  // Two people can have the same board on this page, so the board alone doesn't tell their answers apart.
+  let watching = 0;
+  const ask = async (asked: string, turn: number) => {
+    if (!auth || turn !== watching) return;
     if (!document.hidden) {
       const answer = await readLiveBoard(auth, asked).catch(() => undefined);
-      if (asked !== uid) return;
+      if (turn !== watching) return;
       // A failed read keeps what was there.
       if (answer !== undefined && JSON.stringify(answer) !== JSON.stringify(days)) {
         days = answer;
         changed();
       }
     }
-    if (Date.now() - since < LIVE_FOR_MS) timer = setTimeout(() => void ask(asked), LIVE_EVERY_MS);
+    if (Date.now() - since < LIVE_FOR_MS) timer = setTimeout(() => void ask(asked, turn), LIVE_EVERY_MS);
   };
+  // The next person's days are asked for afresh, also when their sign-in follows without a sign-out.
+  auth?.onAuthChange(() => {
+    clearTimeout(timer);
+    watching += 1;
+    uid = null;
+    days = null;
+    changed();
+  });
   return {
     days: () => days,
     watch(next: string | null) {
@@ -317,16 +351,12 @@ function liveBoard(auth: SupabaseLite | null, changed: () => void) {
       if (wanted === uid) return;
       clearTimeout(timer);
       uid = wanted;
+      watching += 1;
       days = null;
       since = Date.now();
-      if (wanted) void ask(wanted);
+      if (wanted) void ask(wanted, watching);
     },
   };
-}
-
-// Today's place on a board that starts now: Monday is the first light.
-function todayRow(): number {
-  return (new Date().getDay() + 6) % 7;
 }
 
 // --- Screens --------------------------------------------------------------------------------
@@ -403,6 +433,7 @@ function intro(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
       ),
       para(START.plugIn),
       para(START.supply, "note warn"),
+      para(START.building, "note"),
       portWindow(),
       h("div", { class: "actions" }, button("Connect board", () => runner.start())),
     ].filter(Boolean) as HTMLElement[],
@@ -893,6 +924,7 @@ function wifiScreen(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
   let shownNetworks: unknown = null;
   let listArrivedAt: number | null = null;
   let cooldown: ReturnType<typeof setTimeout> | null = null;
+  let longScan: ReturnType<typeof setTimeout> | null = null;
 
   const setRescanEnabled = (enabled: boolean) => {
     if (enabled) rescan.removeAttribute("aria-disabled");
@@ -950,6 +982,7 @@ function wifiScreen(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
     const newList = networks !== shownNetworks;
     shownScan = scan;
     shownNetworks = networks;
+    if (longScan) clearTimeout(longScan);
     listArea.textContent = "";
     rowButtons = [];
     other.hidden = false;
@@ -977,12 +1010,18 @@ function wifiScreen(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
     }
     picker.hidden = false;
     if (scan === "scanning") {
-      listArea.append(h("p", { class: "scanning" }, h("span", { "aria-hidden": "true", class: "spinner" }), "Looking for Wi-Fi networks…"));
+      listArea.append(h("p", { class: "scanning" }, h("span", { "aria-hidden": "true", class: "spinner" }), h("span", {}, SCAN.looking)));
+      longScan = setTimeout(() => {
+        const words = listArea.querySelector(".scanning span:last-child");
+        if (!words) return;
+        words.textContent = SCAN.long;
+        announce(SCAN.long);
+      }, SCAN.longAfterMs);
       setRescanEnabled(false);
       // Back on this step with a name typed before: keep it in view while the board scans.
       if (firstRender && ssid.value !== "") typing = true;
       showNameField(typing);
-      if (!firstRender) announce("Looking for Wi-Fi networks.");
+      if (!firstRender) announce(SCAN.looking);
       return;
     }
 
@@ -1645,18 +1684,13 @@ function showingPart(ctx: PageContext, hadEarlierBoard: boolean, busy: boolean) 
 }
 
 // On the last screen: does it, then says so. A name that is refused can be changed here.
-let dropShownNote: (() => void) | null = null;
 function shownNote(ctx: PageContext): HTMLElement {
-  const area = h("div", { class: "stack" });
+  const area = h("div", { class: "stack", "data-shown-note": "" });
   area.hidden = true;
   const now = showing.get();
   if (!now || now.kind === "none" || !now.seen) return area;
   // After a sign-out or another sign-in, also in another tab, it must not act for the next person.
   const isTheirs = () => showing.get() === now;
-  dropShownNote = () => {
-    area.replaceChildren();
-    area.hidden = true;
-  };
   const say = (...content: HTMLElement[]) => {
     if (!isTheirs()) return;
     area.replaceChildren(...content);
@@ -1990,39 +2024,33 @@ function screenFor(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
 function mount(ctx: PageContext) {
   const root = document.getElementById("app") as HTMLElement;
   root.textContent = "";
-  // Left (on a phone: on top): the board, whose lights they are, the steps.
+  // Left (on a phone: on top): the board and the steps on one panel. Right: the
+  // current step alone.
   const caption = h("p", { class: "board-caption" });
-  const board = createBoardView((picture) => {
-    if (caption.dataset.caption === picture.caption) return;
-    caption.dataset.caption = picture.caption;
-    caption.replaceChildren(h("span", {}, BOARD_CAPTIONS[picture.caption]));
-  });
-  const segments = h("div", { "aria-hidden": "true", class: "segs" });
+  const board = createBoardView();
   const steps = h("ol", { "aria-label": STEPS_LABEL, class: "steps" });
   const phoneStep = h("span", { "aria-hidden": "true", class: "phone-step" });
+  const account = h("div", { class: "account" });
   const top = document.querySelector<HTMLElement>("header.top") ?? h("header", { class: "top" });
+  top.append(phoneStep, account);
   // The copy the web app serves: the way back to it.
   if (ctx.webAppUrl.startsWith("..")) top.append(h("a", { class: "link top-back", href: ctx.webAppUrl }, BACK_TO_APP));
-  top.append(phoneStep);
   const bench = h(
     "aside",
     { "aria-labelledby": "bench-title", class: "bench" },
-    top,
     h("h2", { class: "sr-only", id: "bench-title" }, BOARD_PANEL_LABEL),
-    h("div", { class: "board-area" }, board.element, caption, segments),
+    board.element,
+    caption,
     steps,
   );
-  // Right: the current step alone.
-  const stepOf = h("p", { class: "step-of" });
   const panel = h("section", { "aria-labelledby": "screen-title", class: "panel" });
   const status = h("div", { "aria-live": "polite", class: "sr-only", role: "status" });
-  const account = h("div", { class: "account" });
   const foot = document.querySelector<HTMLElement>("footer.foot");
-  const side = h("main", { class: "side" }, account, h("div", { class: "step" }, stepOf, panel, foot));
+  const side = h("main", { class: "side" }, panel, foot);
   announce = (text) => {
     status.textContent = text;
   };
-  root.append(bench, side, status);
+  root.append(top, bench, side, status);
 
   // Who is signed in, with a way out. Never shows a token.
   const showAccount = () => {
@@ -2040,8 +2068,8 @@ function mount(ctx: PageContext) {
     showAccount();
     // The next person may be someone else.
     showing.clear();
-    dropShownNote?.();
-    dropShownNote = null;
+    // The one on the page: a redraw of the same screen builds a note that is never put there.
+    document.querySelector<HTMLElement>("[data-shown-note]")?.remove();
     if (change !== "signed_in") clearHabitForm();
     if (change === "signed_in") ctx.runner.send({ type: "SIGNED_IN" });
     else ctx.runner.send({ expired: change === "expired", type: "SIGNED_OUT" });
@@ -2059,7 +2087,7 @@ function mount(ctx: PageContext) {
       url.searchParams.set("scenario", select.value);
       location.assign(url.href);
     });
-    side.prepend(
+    bench.before(
       h(
         "div",
         { class: "practice", role: "note" },
@@ -2085,6 +2113,7 @@ function mount(ctx: PageContext) {
   let lastStep: StepLabel = "Connect";
   let lastLabels: StepLabel[] | null = null;
   let latest: RunnerSnapshot | null = null;
+  let measured = "";
   const live = liveBoard(ctx.auth, () => drawBoard());
   const drawBoard = () => {
     if (!latest) return;
@@ -2110,19 +2139,25 @@ function mount(ctx: PageContext) {
       namingResumed: stateCtx.namingResumed,
       namingThisBoard: stateCtx.namingBoardUid !== null && stateCtx.namingBoardUid === stateCtx.hardwareUid,
       plan: stateCtx.plan,
-      progress: stateCtx.flashProgress,
       refused: refusal === "not_owner" || refusal === "session_gone",
-      todayRow: todayRow(),
       usbUnavailable: stateCtx.usbUnavailable,
       wifiSent: stateCtx.provisionSent,
     });
     board.draw(picture);
+    if (caption.dataset.caption === picture.caption) return;
+    caption.dataset.caption = picture.caption;
+    caption.replaceChildren(h("span", {}, BOARD_CAPTIONS[picture.caption]));
   };
   habitPicked = drawBoard;
 
   ctx.runner.subscribe((snapshot) => {
     const { name } = snapshot.state;
     latest = snapshot;
+    if (!ctx.fakeScenario && name !== measured) {
+      measured = name;
+      if (name === "failed") measure("setup_failed", { reason: COUNTED_FAILURES.has(snapshot.state.failure?.code ?? "") ? snapshot.state.failure!.code : "other", step: name });
+      else measure(name === "done" ? "setup_done" : "setup_step", { step: name });
+    }
     if (HABIT_FORM_CLEARED_IN.has(name)) {
       clearHabitForm();
       // The last screen still needs the answer.
@@ -2154,7 +2189,7 @@ function mount(ctx: PageContext) {
       lastStep = bar.step;
       lastLabels = bar.labels;
     }
-    // The step list: each step with what the board (or the person) confirmed.
+    // The steps: each with what the board (or the person) confirmed.
     // Network and habit names are the user's text: text nodes only.
     const ssid = wifiSent && lastSsid ? lastSsid : null;
     const statusFacts = {
@@ -2167,7 +2202,6 @@ function mount(ctx: PageContext) {
       wifiSkipped: stateCtx.localAck !== null && !stateCtx.home?.network,
     };
     steps.textContent = "";
-    segments.textContent = "";
     for (const entry of bar.items) {
       const said = stepStatus(entry.label, entry.mark, name, statusFacts);
       const item = h(
@@ -2180,14 +2214,10 @@ function mount(ctx: PageContext) {
       if (entry.mark === "current") item.setAttribute("aria-current", "step");
       if (entry.mark === "current" && name === "failed") item.dataset.failed = "true";
       steps.append(item);
-      segments.append(h("i", { class: entry.mark === "todo" ? "" : entry.mark }));
     }
     steps.hidden = bar.items.length === 0;
-    segments.hidden = bar.items.length === 0;
     const position = stepPosition(bar.items);
-    stepOf.textContent = position ? stepOfWords(position.index, position.count) : "";
-    stepOf.hidden = !position;
-    phoneStep.textContent = stepOf.textContent;
+    phoneStep.textContent = position ? stepOfWords(position.index, position.count) : "";
     const screen = screenFor(ctx, snapshot);
     // After the screen, which may have put a saved habit on the form.
     drawBoard();

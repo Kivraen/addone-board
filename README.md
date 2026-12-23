@@ -65,7 +65,7 @@ Kivraen
 | **The 3D model, print files and wiring** | Checked on a computer. The wiring follows the boards I built. Nobody has printed or built this exact version yet: the guide lists [what nobody has tested](hardware/README.md#what-nobody-has-tested-yet), so print the small test pieces first |
 | **Without an account: the board's page on your home Wi-Fi** | Worked on a real board, from a phone and a laptop, in one home and for a short time. Read [what protects it](SECURITY.md#on-your-home-wi-fi) |
 | **Joining an account, and the app** | Worked on a real board on 23 December 2026. It joined an account from the setup page by itself. A press on the button showed in the app, and a change in the app reached the board, each within about a second. That was one board, on one evening |
-| **Updates over the internet** | One of the first boards went from version 1.0.0 to 2.0.0 this way and kept its habit, settings and days. It got a smaller build, made for those boards. A board built from this repository has not been updated this way yet, and nobody has pulled the plug on a real board during an update |
+| **Updates over the internet** | One of the first boards went from version 1.0.0 to 2.0.0 this way and kept its habit, settings and days. It got a smaller build, made for those boards. In 2.0.0 an update can get stuck: tap Install once, unplug the board and plug it in again. This is fixed since 2.1.3, but no board has updated from 2.1.3 to a later version yet. Nobody has pulled the plug on a real board during an update |
 | **The app in a browser** | Tried in Chrome on a Mac. Android phones, Safari and Firefox are not tried |
 | **The iPhone app** | The App Store version shows and controls a board that is in your account. It cannot add a board you built: do that once on the setup page. Nobody has built the app from this copy yet |
 | **Following people** | New, and nobody has used it for long yet. It is in the browser app. The iPhone app gets it with its next version |
@@ -107,7 +107,7 @@ You need a 3D printer with a 256 mm bed, a multimeter, a USB cable, and a comput
 5. **Set it up.** Open [the setup page](https://app.justadd.one/setup/) in Chrome or Edge. It installs the software, so you install nothing on your computer. Sign in with your email, pick your home Wi-Fi and name your habit. The board joins your account by itself, and there it is in the app. You can also choose to set it up without an account. Then unplug USB, follow the guide's [first power-on](hardware/README.md#first-power-on), test the board and close it.
 6. **Use it.** Press the button once a day.
 
-To plug USB into a finished board later, unplug its 5 V supply and take the 5V and GPIO 5 plugs off the expansion board first. The guide explains [how](hardware/README.md#if-you-ever-need-usb-again).
+To plug USB into a finished board later, unplug its 5 V supply first. The other plugs stay on. Don't run a finished board from a computer's USB port at full brightness. The guide explains [how](hardware/README.md#if-you-ever-need-usb-again).
 
 <p align="center">
   <img src="hardware/images/exploded.png" alt="Drawing of the parts from the 3D model: front, light grid, LED panel, tray with wire clips, case and button" width="760"><br>

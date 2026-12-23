@@ -151,6 +151,8 @@ export interface AddOneDevice {
   anchorDate?: string | null;
   /** 1 when the board's firmware can switch modes (snapshot settings.recipe_caps). */
   recipeCaps?: number;
+  /** 1 when the board's firmware has the newer friend animations (snapshot settings.animation_caps). */
+  animationCaps?: number;
   /** Days from the board's dated day log, by local date. The 21x7 `days` grid wins where both have a date. */
   dayLog?: Record<string, boolean> | null;
 }
@@ -159,6 +161,11 @@ export interface PendingDeviceMirrorState {
   boardMode?: BoardMode;
   currentWeekStart?: string | null;
   dailyMinimum?: string;
+  /**
+   * The board's revision the change was made on. A newer one has the change in it, together with
+   * whatever else happened, so from then on the board itself is shown.
+   */
+  madeOnRevision?: number;
   /** Simple history edits older than the 21x7 grid, by local date. */
   dayLog?: Record<string, boolean>;
   days?: boolean[][];
@@ -272,7 +279,19 @@ export type CelebrationTransitionStyle =
   | "laser_scan"
   | "spiral_collapse"
   | "glitch_overwrite"
-  | "comet_overwrite";
+  | "comet_overwrite"
+  | "rearrange"
+  | "plus_one"
+  | "fireworks"
+  | "heartbeat"
+  | "gravity"
+  | "slot_machine"
+  | "black_hole"
+  | "water_drop"
+  | "equalizer"
+  | "snake"
+  | "shooting_stars"
+  | "aurora";
 export type CelebrationTransitionSpeed = "very_fast" | "fast" | "balanced" | "slow" | "even_slower";
 
 export interface SharedBoard {
@@ -300,6 +319,11 @@ export interface SharedBoard {
   habitStartedOnLocal: string | null;
   syncState: SyncState;
   lastSnapshotAt?: string | null;
+  /**
+   * Community boards only: when a day was last changed. Their picture has no
+   * time zone, so lib/community/today.ts needs it to know whether "today" is.
+   */
+  lastActivityAt?: string | null;
   recordedDaysTotal: number;
   successfulWeeksTotal: number;
   weeklyTarget: number;

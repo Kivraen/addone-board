@@ -151,5 +151,6 @@ test("new boards switched off: no day is named; the daily limit still says tomor
 
 test("the start page keeps the 5 V line in view", () => {
   assert.match(m.copy.START.supply, /5 V supply/);
+  assert.doesNotMatch(m.copy.START.supply, /GPIO/, "a finished board keeps its plugs on");
   assert.match(m.copy.BAND_HINT, /2\.4 GHz/);
 });

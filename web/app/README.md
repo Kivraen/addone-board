@@ -34,6 +34,6 @@ Everything else is the same screen. A side menu and a two-column Home appear fro
 
 ## Rules
 
-- No third-party hosts: fonts, the Lottie player's WebAssembly file and icons come from this folder's build. The content security policy (`config.mjs`) allows only the page's own host and the one cloud.
-- No analytics or crash reporting in this build.
+- No third-party hosts: fonts, the Lottie player's WebAssembly file and icons come from this folder's build. The content security policy (`config.mjs`) allows only the page's own host, the one cloud and, when set, the address for error reports and Google Analytics.
+- Google Analytics only when the build gets `ADDONE_GA_ID` (`web/measure/README.md`). Error reports only when the build gets `ADDONE_WEB_SENTRY_DSN`: the message, the screen and the account ID, cleaned by `lib/observability/privacy-core.ts`.
 - Screens with unsaved edits call `useWebUnsavedGuard`, because the navigator does not see the browser's Back and Reload buttons.

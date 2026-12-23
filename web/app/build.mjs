@@ -7,6 +7,8 @@
 // page (web/setup/config.mjs), ADDONE_WEB_BASE_PATH (for example
 // "/app") to serve it from a path. ADDONE_APPLE_TEAM_ID adds the file that lets
 // https://app.justadd.one/invite open the installed iPhone app.
+// ADDONE_WEB_SENTRY_DSN sends error reports to that Sentry project; without it the build sends none.
+// ADDONE_GA_ID counts visits and button presses in that Google Analytics stream (web/measure); without it the build counts nothing.
 // The output is static. Every unknown path under the base path must serve
 // index.html, because the app reads its route from the address.
 
@@ -15,8 +17,9 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { labelsIn, measureScript, readMeasureId, sourcesUnder } from "../measure/build.mjs";
 import { buildPage } from "../setup/build.mjs";
-import { DEFAULT_BASE_PATH, readWebAppConfig, validateBasePath, webAppCsp } from "./config.mjs";
+import { DEFAULT_BASE_PATH, readErrorReports, readWebAppConfig, validateBasePath, webAppCsp } from "./config.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, "../..");
@@ -56,7 +59,7 @@ export function appleAppSiteAssociation(teamId) {
 }
 
 // Adds what Expo's generated page lacks. Throws when Expo's page changes shape.
-export function finishIndexHtml(html, { basePath, csp }) {
+export function finishIndexHtml(html, { basePath, csp, measure = null }) {
   const viewport = /<meta name="viewport"[^>]*>/;
   if (!viewport.test(html) || !html.includes("</head>")) throw new Error("Expo's index.html has changed; check web/app/build.mjs.");
   if (/<script(?![^>]*\bsrc=)[^>]*>/.test(html)) throw new Error("Expo's index.html has an inline script, which the CSP blocks.");
@@ -70,6 +73,8 @@ export function finishIndexHtml(html, { basePath, csp }) {
     '<meta name="apple-mobile-web-app-title" content="AddOne">',
     '<meta name="mobile-web-app-capable" content="yes">',
     '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">',
+    // Before the app's own script, so that it sees the first screen.
+    ...(measure ? [`<script src="${basePath}/${measure}" defer></script>`] : []),
     `<link rel="manifest" href="${basePath}/manifest.webmanifest">`,
     `<link rel="apple-touch-icon" href="${basePath}/icons/app-icon.png">`,
     // The mark in place while the app downloads. The app draws the same one over it (components/app/boot-screen.tsx).
@@ -83,6 +88,8 @@ export function finishIndexHtml(html, { basePath, csp }) {
 
 export function buildWebApp(outDir = path.join(HERE, "dist"), { basePath = process.env.ADDONE_WEB_BASE_PATH ?? DEFAULT_BASE_PATH, config = readWebAppConfig(), firmwareDir = process.env.ADDONE_WEB_FIRMWARE_DIR } = {}) {
   validateBasePath(basePath);
+  const errorReports = readErrorReports();
+  const measureId = readMeasureId();
   rmSync(outDir, { force: true, recursive: true });
   const env = {
     ...process.env,
@@ -91,7 +98,8 @@ export function buildWebApp(outDir = path.join(HERE, "dist"), { basePath = proce
     EXPO_NO_DOTENV: "1",
     EXPO_NO_TELEMETRY: "1",
     EXPO_PUBLIC_POSTHOG_API_KEY: "",
-    EXPO_PUBLIC_SENTRY_DSN: "",
+    EXPO_PUBLIC_WEB_MEASURE: measureId ? "1" : "",
+    EXPO_PUBLIC_SENTRY_DSN: errorReports.dsn,
     EXPO_PUBLIC_SUPABASE_ANON_KEY: config.supabaseAnonKey,
     EXPO_PUBLIC_SUPABASE_URL: config.supabaseUrl,
     EXPO_PUBLIC_WEB_SETUP_URL: `${basePath}/setup/`,
@@ -102,11 +110,14 @@ export function buildWebApp(outDir = path.join(HERE, "dist"), { basePath = proce
   if (result.status !== 0) throw new Error("expo export failed.");
 
   const indexFile = path.join(outDir, "index.html");
-  const csp = webAppCsp(config.origin);
-  writeFileSync(indexFile, finishIndexHtml(readFileSync(indexFile, "utf8"), { basePath, csp }), "utf8");
+  const csp = webAppCsp(config.origin, { measure: Boolean(measureId), reports: errorReports.origin });
+  const words = () => labelsIn(sourcesUnder(["app", "components", "hooks", "lib"].map((folder) => path.join(REPO_ROOT, folder))));
+  const measure = measureId && measureScript({ area: "app", id: measureId, words: words() });
+  if (measure) writeFileSync(path.join(outDir, measure.name), measure.code, "utf8");
+  writeFileSync(indexFile, finishIndexHtml(readFileSync(indexFile, "utf8"), { basePath, csp, measure: measure?.name }), "utf8");
   writeFileSync(path.join(outDir, "manifest.webmanifest"), `${JSON.stringify(webManifest(basePath), null, 2)}\n`, "utf8");
   // publish.sh reads this to send the same policy as a header.
-  writeFileSync(path.join(outDir, "build.json"), `${JSON.stringify({ basePath, origin: config.origin }, null, 2)}\n`, "utf8");
+  writeFileSync(path.join(outDir, "build.json"), `${JSON.stringify({ basePath, measure: Boolean(measureId), origin: config.origin, reports: errorReports.origin }, null, 2)}\n`, "utf8");
   mkdirSync(path.join(outDir, "icons"), { recursive: true });
   for (const [from, to] of ICONS) copyFileSync(path.join(REPO_ROOT, from), path.join(outDir, to));
   mkdirSync(path.join(outDir, "vendor"), { recursive: true });
@@ -115,7 +126,7 @@ export function buildWebApp(outDir = path.join(HERE, "dist"), { basePath = proce
     path.join(outDir, "vendor/dotlottie-player.wasm"),
   );
   // The setup page on the app's own address, so that it can use the app's sign-in.
-  buildPage(path.join(outDir, "setup"), { appSignIn: true, config });
+  buildPage(path.join(outDir, "setup"), { appSignIn: true, config, measureId });
   if (firmwareDir) {
     if (!existsSync(path.join(firmwareDir, "latest.json"))) throw new Error(`${firmwareDir} has no latest.json.`);
     cpSync(firmwareDir, path.join(outDir, "setup/firmware"), { recursive: true });

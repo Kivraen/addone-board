@@ -58,6 +58,7 @@ export async function loadBoardModeModules() {
     projection: await load("runtime-board-projection"),
     simpleHistory: await load("simple-history"),
     stats: await load("board-stats"),
+    transitions: await load("celebration-transitions"),
   };
 }
 

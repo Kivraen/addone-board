@@ -14,6 +14,7 @@ import { useFriends } from "@/hooks/use-friends";
 import { useFriendsBoardOrder } from "@/hooks/use-friends-board-order";
 import { useIsMountedRef } from "@/hooks/use-is-mounted-ref";
 import { showDialog } from "@/lib/dialog";
+import { showProblem } from "@/lib/problem-dialog";
 import { shouldHoldFriendsEmptyState } from "@/lib/friends-state";
 import { triggerPrimaryActionFailureHaptic, triggerPrimaryActionSuccessHaptic } from "@/lib/haptics";
 import { isWideWebLayout, WIDE_PAGE } from "@/lib/web-layout";
@@ -56,7 +57,7 @@ function ManageRow(
     <PersonRow
       avatarUrl={board.ownerAvatarUrl}
       displayName={board.ownerName}
-      handle={null}
+      handle={board.ownerHandle ?? null}
       onPress={props.isArrangeMode ? undefined : () => props.onOpenSettings(board)}
       subtitle={board.celebrationEnabled ? board.habitName : `${board.habitName} · not shown on yours`}
     />
@@ -168,9 +169,10 @@ export function FriendsArrangeScreen() {
                 triggerPrimaryActionSuccessHaptic();
               } catch (error) {
                 triggerPrimaryActionFailureHaptic();
-                showDialog(
+                showProblem(
                   "The board wasn’t removed",
                   error instanceof Error ? error.message : "Try again.",
+                  error,
                 );
               } finally {
                 if (isMountedRef.current) {

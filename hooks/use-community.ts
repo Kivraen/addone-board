@@ -425,7 +425,12 @@ export function useCommunityActions() {
     "person",
     "following-boards",
     "shared-boards",
-  ]);
+  ], (userId) => {
+    // Gone from an open search at once, and the next search asks again.
+    const searches = { queryKey: [...COMMUNITY_ROOT, scope, "board-search"] };
+    queryClient.setQueriesData<CommunityBoard[]>(searches, (current) => current?.filter((board) => board.ownerUserId !== userId));
+    void queryClient.invalidateQueries(searches);
+  });
   const unblock = make((userId: string) => backend.unblock(userId), ["blocked", "person", "everyone"]);
   const report = make((input: { userId: string; reason: ReportReason; note: string | null }) => backend.report(input), []);
 

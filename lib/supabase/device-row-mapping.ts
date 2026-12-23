@@ -29,7 +29,7 @@ import {
   runtimeSnapshotActivityAt,
   runtimeSnapshotIsWithinTruthBoundary,
 } from "@/lib/device-truth-boundary";
-import { modeForRecipeId, readSnapshotBoardMode } from "@/lib/board-recipe";
+import { modeForRecipeId, readCaps, readSnapshotBoardMode } from "@/lib/board-recipe";
 import { buildRuntimeBoardProjection, normalizeWeekStart } from "@/lib/runtime-board-projection";
 import type { Json, Tables } from "@/lib/supabase/database.types";
 import type {
@@ -346,6 +346,7 @@ function projectDeviceRows(input: {
 
   return {
     boardModeFields: {
+      animationCaps: readCaps((snapshot?.settings as Record<string, unknown> | null | undefined)?.animation_caps),
       anchorDate: modeFields.anchorDate,
       boardMode: confirmedMode,
       dayLog: modeFields.dayLog,

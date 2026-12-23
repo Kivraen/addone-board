@@ -15,6 +15,9 @@ public:
   bool isConfigured() const;
   bool isConnected();
   void loop();
+  // Closes the connection to free its memory; loop() opens it again. False
+  // when it was not open.
+  bool close();
   bool publishAck(const String& deviceAuthToken,
                   const String& commandId,
                   CloudClient::CommandAckStatus status,

@@ -565,7 +565,9 @@ Code: `firmware/src/cloud_poll.h`. A board without an account makes no calls at 
 - Live link (MQTT) up: no command poll. Presence every 60 s. HTTP heartbeat at boot, then every 6 hours.
 - Live link down: a command poll every 5 s for 2 minutes after a start, a press, a claim or a command; after that every `Retry-After` seconds of the last answer (default 50, limits 5 to 900) plus up to 5 s at random. Waiting command answers all go out before the next poll, and a changed snapshot goes out before them. For those 2 minutes the board keeps one HTTPS connection open for its calls.
 - 429, 5xx or no connection: each kind of call waits twice as long after each failure, up to 5 minutes, shortened by a random amount of up to half. A change on the board goes out at once whatever failed before. The live link starts at 3 s.
+- `settings.animation_caps` (firmware 2.1.0) is 1 when the board has the twelve newer friend animations: `rearrange`, `plus_one`, `fireworks`, `heartbeat`, `gravity`, `slot_machine`, `black_hole`, `water_drop`, `equalizer`, `snake`, `shooting_stars`, `aurora`. Without it, the database sends the closest older animation instead (`fit_animation_to_board`), and the app doesn't offer them. A board plays `column_wipe` for a name it doesn't know.
 - `settings.tz_table` in a snapshot is the version of the board's time zone table.
+- `settings.animation_caps` (2.1.0) is `1` on a board that knows the twelve newer friend animations. Send those names only to such a board.
 - `settings.local_start_date` (`YYYY-MM-DD`) is the day a board began without an account. The board sends it over HTTPS until one snapshot is accepted, then forgets it. **The server must know the field before any firmware with a server address is released,** or that day is lost.
 
 ## Time zones

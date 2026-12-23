@@ -3,8 +3,8 @@
 -- cancel other boards' flashes, and learns nothing about how many followers
 -- are online; flash-setting changes are rate-limited.
 --
--- Fails if: a one-tap public follow flashes before the follower turns it
--- on; a flash from one source cancels a waiting flash from another source;
+-- Fails if: a public follow flashes after the follower turned it off (a new
+-- one starts on since 20261223110000); a flash from one source cancels a waiting flash from another source;
 -- the flash answer carries a recipient count; set_follow_flash has no
 -- limit.
 -- Also checks the legitimate paths: after the follower turns flashes on the
@@ -115,11 +115,22 @@ reset role;
 select pg_temp.assert(:'f_follows_s' = 'following' and :'f_follows_t' = 'following', 'setup: public follows failed');
 
 -- ---------------------------------------------------------------------------
--- Off until the follower turns it on
+-- On from the start, and off when the follower says so
 -- ---------------------------------------------------------------------------
 
+select pg_temp.assert(
+  (select bool_and(flash_enabled) from public.board_follows where follower_user_id = '39000000-0000-4000-8000-00000000000c'),
+  'a new community follow starts with flashes off');
+select pg_temp.sign_in('39000000-0000-4000-8000-00000000000c');
+set local role authenticated;
+select count(*) as turned_off from (
+  select public.set_follow_flash(board_id, false) from public.list_following() where status = 'following'
+) t \gset
+reset role;
+select pg_temp.assert(:turned_off = 2, 'setup: the follower could not turn flashes off');
+
 select pg_temp.flash('AO_T39_000S', 't39-s', 'k1') as answer1 \gset
-select pg_temp.assert(pg_temp.flashes('AO_T39_000F', 'AO_T39_000S') = 0, 'a one-tap public follow flashed before the follower turned it on');
+select pg_temp.assert(pg_temp.flashes('AO_T39_000F', 'AO_T39_000S') = 0, 'a public follow flashed after the follower turned it off');
 
 -- The board calling with its own credential (the firmware's direct path)
 -- gets no recipient count; the gateway (service role) still gets it.
@@ -137,7 +148,7 @@ select pg_temp.assert(
   (select bool_and(not flash_enabled) from public.board_follows where follower_user_id = '39000000-0000-4000-8000-00000000000c')
   and (select bool_and(not celebration_enabled) from public.device_memberships
        where user_id = '39000000-0000-4000-8000-00000000000c' and role = 'viewer'),
-  'a community follow starts with flashes on');
+  'the follower''s choice did not reach the row the flash reads');
 
 select pg_temp.sign_in('39000000-0000-4000-8000-00000000000c');
 set local role authenticated;
@@ -185,9 +196,9 @@ select pg_temp.assert(:'l_approved' = 'approved' and pg_temp.flashes('AO_T39_000
 -- Flash-setting changes are limited (finding 9)
 -- ---------------------------------------------------------------------------
 
-update public.community_settings set flash_setting_changes_per_hour = 3;
+update public.community_settings set flash_setting_changes_per_hour = 5;
 select board_id as s_board from public.devices where id = :'s_device' \gset
--- f already used 2 of 3.
+-- f already used 4 of 5.
 select pg_temp.try_as('39000000-0000-4000-8000-00000000000c',
   format('select public.set_follow_flash(%L, false)', :'s_board')) as toggle3 \gset
 select pg_temp.try_as('39000000-0000-4000-8000-00000000000c',

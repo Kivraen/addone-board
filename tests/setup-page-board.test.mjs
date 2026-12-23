@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import test, { after, before } from "node:test";
 
 import { loadWebSetupModules } from "./setup-web-loader.mjs";
@@ -44,49 +43,29 @@ const draw = (name, extra) => m.pageRules.boardPicture(name, facts(extra));
 const at = (pixels) => pixels.map(({ col, row }) => `${row},${col}`).sort();
 const MARK = ["3,12", "4,11", "4,9", "5,10"];
 
-test("no board connected: the AddOne mark, four lights, as the page's own", () => {
+test("no board connected: all lights off", () => {
   for (const name of ["choose_path", "connecting", "unsupported_browser"]) {
     const picture = draw(name);
     assert.equal(picture.by, "page", name);
     assert.equal(picture.caption, "not_connected");
-    assert.deepEqual(at(picture.pixels), MARK);
+    assert.deepEqual(picture.pixels, []);
   }
 });
 
-test("the check: one light runs over the board, through the AddOne mark", () => {
-  const picture = draw("probing");
-  assert.equal(picture.motion, "scan");
-  assert.equal(picture.pixels.length, 21);
-  assert.deepEqual(picture.pixels.map((pixel) => pixel.col), Array.from({ length: 21 }, (_, col) => col));
-  assert.ok(MARK.every((spot) => at(picture.pixels).includes(spot)));
-});
-
-test("the install builds up week by week, never lights the whole board and never claims to be the board's lights", () => {
-  const lit = (progress) => draw("flashing", { progress }).pixels;
-  assert.deepEqual(at(lit(0)), ["0,0"]); // the first day starts to fall
-  assert.deepEqual(at(lit(0.9399)).filter((spot) => spot.startsWith("7,")).length, 21);
-  assert.deepEqual(at(lit(1)), MARK);
-  assert.ok(lit(1).every((pixel) => pixel.color === "day"));
-  assert.deepEqual(at(lit(7)), MARK);
-  for (let step = 0; step <= 2000; step += 1) {
-    const pixels = lit(step / 2000);
-    assert.ok(pixels.length >= 1 && pixels.length <= 28, `${pixels.length} lights at ${step / 20} %`);
-    assert.ok(pixels.filter((pixel) => pixel.color === "day").length <= 7);
-    assert.equal(new Set(at(pixels)).size, pixels.length, "one light per place");
-    assert.ok(pixels.every(({ col, level, row }) => col >= 0 && col < 21 && row >= 0 && row < 8 && Number.isInteger(level) && level >= 77 && level <= 255));
+test("the check and the install light nothing: the real board shows nothing of them either", () => {
+  for (const [name, caption] of [["probing", "checking"], ["flashing", "installing"]]) {
+    assert.deepEqual(draw(name, { info: null }), { by: "page", caption, pixels: [] });
   }
-  assert.equal(draw("flashing", { progress: 0.5 }).by, "page");
-  assert.match(m.copy.BOARD_CAPTIONS.installing, /until it restarts/);
+  assert.match(m.copy.BOARD_CAPTIONS.installing, /normal/);
   assert.match(m.copy.INSTALLING_LINE, /two minutes/);
 });
 
-test("the install's frames, for the firmware's copy of the pattern", async () => {
-  const frames = JSON.parse(await readFile(new URL("./fixtures/install-lights.json", import.meta.url), "utf8"));
-  assert.ok(frames.length >= 20);
-  for (const { lights, progress } of frames) {
-    const now = draw("flashing", { progress: progress / 10000 }).pixels.map(({ col, color, level, row }) => [row, col, color === "goal" ? "green" : "white", level]);
-    assert.deepEqual(now, lights, `at ${progress}`);
-  }
+test("only the board's own lights ever move", () => {
+  const moving = ALL_STATES.filter((name) => {
+    const picture = draw(name, { habit: { weeklyTarget: 3 }, info: setupInfo, wifiSent: true });
+    return picture.motion || picture.pixels.some((pixel) => pixel.pulse);
+  });
+  assert.deepEqual(moving.sort(), ["checking_claim", "joining_home", "reading_board", "waiting_for_board"]);
 });
 
 test("starting: the board's own four lights, one after the other in its own colours", () => {
@@ -143,12 +122,17 @@ test("an unknown firmware state draws nothing", () => {
   }
 });
 
-test("joining: the middle light pulses blue, then turns green once the board is on the network", () => {
+test("joining: the middle light pulses blue, then stands still on the network, and is green only while it asks the server again", () => {
   const joining = draw("waiting_for_board", { info: setupInfo, wifiSent: true });
   assert.deepEqual(joining.pixels, [{ ...CENTRE, color: "setup", pulse: true }]);
   assert.equal(joining.caption, "joining");
-  for (const event of ["wifi_connected", "claim_retry"]) {
-    assert.deepEqual(draw("waiting_for_board", { boardEvent: { event }, info: setupInfo, wifiSent: true }).pixels, [{ ...CENTRE, color: "joined" }], event);
+  for (const [event, color] of [["wifi_connected", "setup"], ["claim_retry", "joined"]]) {
+    assert.deepEqual(draw("waiting_for_board", { boardEvent: { event }, info: setupInfo, wifiSent: true }).pixels, [{ ...CENTRE, color }], event);
+  }
+  // From 2.1.0 the board turns green as soon as it is on the network.
+  for (const [firmware_version, color] of [["2.0.0", "setup"], ["2.1.0", "joined"], ["2.1.2", "joined"], [null, "setup"]]) {
+    const info = { ...setupInfo, firmware_version };
+    assert.deepEqual(draw("waiting_for_board", { boardEvent: { event: "wifi_connected" }, info, wifiSent: true }).pixels, [{ ...CENTRE, color }], String(firmware_version));
   }
   // A board still trying after a failed join pulses on.
   assert.equal(draw("waiting_for_board", { boardEvent: { event: "wifi_failed" } }).caption, "joining");
@@ -156,27 +140,19 @@ test("joining: the middle light pulses blue, then turns green once the board is 
   assert.deepEqual(draw("waiting_for_board", { linkLost: true }), { by: "page", caption: "unplugged", pixels: [] });
 });
 
-test("the habit step shows what the goal means, one week, and no made-up history", () => {
-  for (const name of ["naming", "saving_habit", "finalizing", "local_setup", "sending_local"]) {
-    for (const weeklyTarget of [1, 3, 7]) {
-      const picture = draw(name, { habit: { weeklyTarget }, info: setupInfo, wifiSent: true });
-      assert.equal(picture.by, "page", name);
-      assert.equal(picture.caption, "habit_goal");
-      assert.equal(picture.pixels.filter((pixel) => pixel.color === "day").length, weeklyTarget);
-      assert.deepEqual(picture.pixels.at(-1), { col: 0, color: "goal", row: 7 });
-      assert.ok(picture.pixels.every((pixel) => pixel.col === 0));
+test("the habit step shows the board as it is, not what the choice would look like", () => {
+  for (const weeklyTarget of [null, 1, 7]) {
+    for (const name of ["naming", "saving_habit", "finalizing"]) {
+      assert.deepEqual(draw(name, { habit: { weeklyTarget }, info: setupInfo, wifiSent: true }), { by: "board", caption: "no_days", pixels: [] }, name);
     }
-    const simple = draw(name, { habit: { weeklyTarget: null }, info: setupInfo });
-    assert.equal(simple.caption, "habit_simple");
-    assert.deepEqual(simple.pixels, [{ col: 0, color: "day", row: 0 }]);
+    assert.equal(draw("local_setup", { habit: { weeklyTarget }, info: setupInfo }).caption, "setup");
   }
 });
 
 test("a finished new board waits for the button; the first day comes from the account", () => {
-  const done = { info: setupInfo, todayRow: 2, wifiSent: true };
+  const done = { info: setupInfo, wifiSent: true };
   const goal = draw("done", { ...done, habit: { weeklyTarget: 3 } });
-  assert.deepEqual(goal, { by: "page", caption: "press", pixels: [{ col: 0, color: "day", pulse: true, row: 2 }] });
-  assert.equal(draw("done", { ...done, habit: { weeklyTarget: null } }).pixels[0].row, 0);
+  assert.deepEqual(goal, { by: "page", caption: "press", pixels: [] });
   assert.equal(draw("done", { ...done, habit: { weeklyTarget: 3 }, live: [] }).caption, "press");
   const live = [{ col: 0, color: "#ffffff", row: 2 }];
   assert.deepEqual(draw("done", { ...done, habit: { weeklyTarget: 3 }, live }), { by: "board", caption: "today_done", pixels: live });

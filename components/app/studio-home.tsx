@@ -4,6 +4,8 @@ import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View, useWindowD
 import { useMemo, type ReactNode } from "react";
 import { requireOptionalNativeModule } from "expo";
 import { Icon } from "@/components/ui/icon";
+import { BOARD_PHOTO_HEIGHT, BOARD_PHOTO_WIDTH } from "@/lib/board-photo";
+import { SIDE_RAIL_WIDTH } from "@/lib/web-layout";
 import { homeText, type MeasureHomeText } from "@/lib/home-type";
 import type { SimpleBoardStats } from "@/lib/board-stats";
 import type { HomeDesignProps } from "./home-designs";
@@ -282,85 +284,172 @@ function StatusRow({ data: p }: { data: HomeDesignProps }) {
   );
 }
 
+function DateText({ data: p }: { data: HomeDesignProps }) {
+  return <Text style={{ fontSize: 15, color: accent, letterSpacing: -0.1, fontWeight: "500", flexShrink: 1 }}>{p.date}</Text>;
+}
+
+function HistoryButton({ data: p }: { data: HomeDesignProps }) {
+  return (
+    <Pressable
+      onPress={p.onHistory}
+      accessibilityRole="button"
+      accessibilityLabel="History"
+      style={({ pressed }) => [s.center, { minHeight: 44 }, pressed && s.press]}
+    >
+      <View
+        style={[
+          s.row,
+          {
+            borderWidth: 1,
+            borderColor: "#FFFFFF16",
+            backgroundColor: "#FFFFFF0B",
+            height: 34,
+            borderRadius: 18,
+            paddingHorizontal: 12,
+            gap: 6,
+          },
+        ]}
+      >
+        <Icon color="#E5E6E8" name="history" size={15} />
+        <Text maxFontSizeMultiplier={1.2} style={{ color: "#E5E6E8", fontSize: 14, fontWeight: "500" }}>
+          History
+        </Text>
+      </View>
+    </Pressable>
+  );
+}
+
 function DateRow({ data: p }: { data: HomeDesignProps }) {
   return (
     <View style={s.spread}>
-      <Text
-        style={{
-          fontSize: 15,
-          color: accent,
-          letterSpacing: -0.1,
-          fontWeight: "500",
-          flexShrink: 1,
-        }}
-      >
-        {p.date}
-      </Text>
-      <Pressable
-        onPress={p.onHistory}
-        accessibilityRole="button"
-        accessibilityLabel="History"
-        style={({ pressed }) => [s.center, { minHeight: 44 }, pressed && s.press]}
-      >
-        <View
-          style={[
-            s.row,
-            {
-              borderWidth: 1,
-              borderColor: "#FFFFFF16",
-              backgroundColor: "#FFFFFF0B",
-              height: 34,
-              borderRadius: 18,
-              paddingHorizontal: 12,
-              gap: 6,
-            },
-          ]}
-        >
-          <Icon color="#E5E6E8" name="history" size={15} />
-          <Text maxFontSizeMultiplier={1.2} style={{ color: "#E5E6E8", fontSize: 14, fontWeight: "500" }}>
-            History
-          </Text>
-        </View>
-      </Pressable>
+      <DateText data={p} />
+      <HistoryButton data={p} />
     </View>
   );
 }
 
-/** Home on a computer: the board as large as the window allows, with the phone's page beside it. */
+// The same softbox as behind the phone's board, faded out on every side: a window has no edge to hide behind.
+function StageLight() {
+  return (
+    <View pointerEvents="none" style={{ position: "absolute", left: "-18%", right: "-18%", top: "-34%", height: "175%" }}>
+      <Svg height="100%" preserveAspectRatio="none" viewBox="0 0 100 100" width="100%">
+        <Defs>
+          <RadialGradient cx="50" cy="50" gradientUnits="userSpaceOnUse" id="stage" rx="50" ry="50">
+            <Stop offset="0" stopColor="#454A52" stopOpacity="0.62" />
+            <Stop offset="0.55" stopColor="#2B2E33" stopOpacity="0.34" />
+            <Stop offset="1" stopColor="#18191C" stopOpacity="0" />
+          </RadialGradient>
+        </Defs>
+        <Rect fill="url(#stage)" height="100" width="100" />
+      </Svg>
+    </View>
+  );
+}
+
+type Total = { label: string; n: number; total: number | null; bars: { on: boolean; height: number }[]; fromBottom: boolean; gap: number };
+
+// Home's three numbers, each with its small plot, for the tiles beside the board.
+function totalsOf(p: HomeDesignProps): Total[] {
+  if (p.simple) {
+    return simpleTotals(p, p.simple).map(({ align, gap, label, n, plot, total }) => ({ bars: plot, fromBottom: align === "flex-end", gap, label, n, total }));
+  }
+  const share = (bars: number, n: number, total: number, height: number) =>
+    Array.from({ length: bars }, (_, j) => ({ height, on: j < Math.round((bars * n) / Math.max(1, total)) }));
+  return [
+    { label: "This week", n: p.count, total: p.target, bars: share(Math.max(1, Math.min(p.target, 7)), p.count, p.target, 7), fromBottom: false, gap: 4 },
+    { label: "Weeks at goal", n: p.successful, total: p.weeks, bars: share(24, p.successful, p.weeks ?? 1, 16), fromBottom: false, gap: 2 },
+    { label: "Days logged", n: p.days, total: null, bars: p.trend.map((v) => ({ height: 3 + v * 3, on: v > 0 })), fromBottom: true, gap: 2 },
+  ];
+}
+
+const tile = { borderColor: "#FFFFFF0D", borderCurve: "continuous", borderRadius: 28, borderWidth: 1 } as const;
+
+function TotalTile({ compact, data: t }: { compact: boolean; data: Total }) {
+  const size = compact ? 32 : 44;
+  return (
+    <View
+      accessible
+      accessibilityLabel={t.label + ", " + t.n + (t.total ? " of " + t.total : "")}
+      style={{ ...tile, backgroundColor: "#131417", flex: 1, justifyContent: "space-between", gap: 6, padding: compact ? 16 : 24 }}
+    >
+      <Text style={{ color: gray, fontSize: compact ? 14 : 15, fontWeight: "500" }}>{t.label}</Text>
+      <Text numberOfLines={1} style={{ color: white, fontSize: size, fontVariant: ["tabular-nums"], fontWeight: "500", letterSpacing: -size * 0.037 }}>
+        {t.n}
+        {t.total ? <Text style={{ color: "#969BA1", fontSize: Math.round(size * 0.58), fontWeight: "400", letterSpacing: -0.5 }}>{" / " + t.total}</Text> : null}
+      </Text>
+      <View accessible={false} style={{ alignItems: t.fromBottom ? "flex-end" : "center", flexDirection: "row", gap: t.gap, height: 26 }}>
+        {t.bars.map((bar, j) => (
+          <View key={j} style={{ backgroundColor: bar.on ? accent : "#34373B", borderRadius: t.gap === 4 ? 4 : 1.5, flex: 1, height: bar.height }} />
+        ))}
+      </View>
+    </View>
+  );
+}
+
+// The heading, the air under it and the tile's own row, without the board: what the window's height has to hold besides it.
+const WIDE_LINES = 330;
+const WIDE_LINES_COMPACT = 274;
+
+/**
+ * Home on a computer: the habit and its check-in on top, the board in a large tile, and a tile
+ * for each of Home's three numbers beside it. On a usual laptop all of it stands in the window without scrolling.
+ */
 export function StudioHomeWide({ action, data: p, notice, recovery }: { action: ReactNode; data: HomeDesignProps; notice: ReactNode; recovery: ReactNode }) {
   const { width } = useWindowDimensions();
   const detail = detailOf(p);
-  const roomy = width >= 1280;
+  const room = width - SIDE_RAIL_WIDTH;
+  const compact = room < 1080 || p.minHeight < 660;
+  const side = compact ? 32 : 48;
+  const numbers = compact ? 220 : 320;
+  const inset = compact ? 20 : 52;
+  const beside = numbers + 20 + 2 * inset;
+  const boardHeight = p.minHeight - (compact ? WIDE_LINES_COMPACT : WIDE_LINES);
+  const page = Math.round(
+    Math.min(room - 2 * side, 1640, Math.max(640, (boardHeight * BOARD_PHOTO_WIDTH) / BOARD_PHOTO_HEIGHT + beside)),
+  );
+  const small = compact || p.name.length > 24;
   return (
-    <View style={{ minHeight: p.minHeight, flexDirection: "row", alignItems: "center", paddingHorizontal: roomy ? 40 : 24, gap: roomy ? 72 : 36 }}>
-      <Pressable accessibilityLabel="Open board history" accessibilityRole="button" onPress={p.onHistory} style={{ flex: 1, minWidth: 0 }}>
-        {p.board}
-      </Pressable>
-      <View style={{ width: roomy ? 380 : 320, gap: 30 }}>
-        <View style={{ gap: 20 }}>
-          <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
-            <StatusRow data={p} />
-          </View>
-          <View style={{ gap: 4 }}>
-            <DateRow data={p} />
+    <View style={{ minHeight: p.minHeight, justifyContent: "center", paddingVertical: 12 }}>
+      <View style={{ alignSelf: "center", gap: compact ? 20 : 32, width: page }}>
+        <View style={{ alignItems: "flex-end", flexDirection: "row", gap: 40 }}>
+          <View style={{ flex: 1, gap: 6, minWidth: 0 }}>
+            <DateText data={p} />
             <Text
               accessibilityRole="header"
-              numberOfLines={3}
-              style={{ color: white, fontSize: p.name.length > 35 ? 32 : 42, lineHeight: p.name.length > 35 ? 38 : 48, fontWeight: "600", letterSpacing: -1.4 }}
+              numberOfLines={2}
+              style={{ color: white, fontSize: small ? 34 : 48, lineHeight: small ? 40 : 55, fontWeight: "600", letterSpacing: small ? -1.1 : -1.6 }}
             >
               {p.name}
             </Text>
             {detail ? (
-              <Text accessibilityLiveRegion="polite" style={{ color: p.state === "done" ? accent : gray, fontSize: 18, lineHeight: 25, letterSpacing: -0.3 }}>
+              <Text accessibilityLiveRegion="polite" style={{ color: p.state === "done" ? accent : gray, fontSize: 17, lineHeight: 24, letterSpacing: -0.2 }}>
                 {detail}
               </Text>
             ) : null}
           </View>
+          <View style={{ gap: 12, width: compact ? 260 : numbers }}>
+            {notice}
+            {recovery ?? action}
+          </View>
         </View>
-        <Register data={p} />
-        <View style={{ gap: 12 }}>
-          {notice}
-          {recovery ?? action}
+        <View style={{ flexDirection: "row", gap: 20 }}>
+          <LinearGradient colors={["#1A1C1F", "#111214"]} style={{ ...tile, flex: 1, overflow: "hidden", padding: compact ? 16 : 24 }}>
+            <View style={[s.spread, { zIndex: 1 }]}>
+              <StatusRow data={p} />
+              <HistoryButton data={p} />
+            </View>
+            <View style={{ flex: 1, justifyContent: "center", paddingBottom: compact ? 16 : 40, paddingHorizontal: inset - (compact ? 16 : 24), paddingTop: compact ? 8 : 20 }}>
+              <Pressable accessibilityLabel="Open board history" accessibilityRole="button" onPress={p.onHistory}>
+                <StageLight />
+                {p.board}
+              </Pressable>
+            </View>
+          </LinearGradient>
+          <View style={{ gap: compact ? 12 : 20, width: numbers }}>
+            {totalsOf(p).map((total) => (
+              <TotalTile compact={compact} data={total} key={total.label} />
+            ))}
+          </View>
         </View>
       </View>
     </View>

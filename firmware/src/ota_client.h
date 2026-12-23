@@ -70,6 +70,10 @@ private:
                                  const String& state,
                                  const String& failureCode = "",
                                  const String& failureDetail = "");
+  bool reportWaiting_(const String& releaseId,
+                                 const String& state,
+                                 const String& failureCode = "",
+                                 const String& failureDetail = "");
   bool shouldAnnounceDecision_(const String& decision,
                                const String& releaseId,
                                const String& reason) const;
@@ -93,6 +97,7 @@ private:
   String pendingReportState_{};
   unsigned long lastReleaseCheckAtMs_ = 0;
   CloudPoll::Timer releaseCheckRetry_{5000};
+  CloudPoll::Timer reportRetry_{5000};
   unsigned long pendingConfirmStartedAtMs_ = 0;
   bool pendingReportClearSession_ = false;
   bool pendingConfirmReported_ = false;

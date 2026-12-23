@@ -1,5 +1,6 @@
 import { create } from "zustand";
 
+import { demoAvatarUrl } from "@/lib/community/demo-avatars";
 import { createDemoCommunity, DemoCommunityState } from "@/lib/community/demo-community";
 
 /**
@@ -54,7 +55,10 @@ function initialState(simulation: CommunityDemoSimulation): DemoCommunityState {
       blocked: [],
     };
   }
-  return state;
+  return {
+    ...state,
+    people: state.people.map((person) => ({ ...person, avatarUrl: demoAvatarUrl(person.userId) })),
+  };
 }
 
 interface CommunityDemoStore {

@@ -126,9 +126,10 @@ Keep this folder. It is everything you need to set up a board, even if every
 AddOne website is gone.
 
 NEW BOARD, over USB
-1. If the board is already wired to its lights, unplug its 5 V supply and take
-   the 5V and GPIO 5 plugs off the expansion board. Never connect USB while the supply is
-   plugged in.
+1. If the board is already wired, unplug its 5 V supply. Never connect USB while
+   the supply is plugged in. A board you are still building keeps the panel's 5V
+   and GPIO 5 plugs off until its first power-on. A finished board keeps them on.
+   Don't run a finished board from a computer's USB port at full brightness.
 2. Open addone-setup.html in Chrome or Edge on a computer.
 3. Plug the board in with a USB data cable and follow the page.
 

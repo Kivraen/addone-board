@@ -44,6 +44,13 @@ bool ButtonInput::consumeLongHold() {
   return hasPending;
 }
 
+bool ButtonInput::hasShortPress() {
+  taskENTER_CRITICAL(&pressMux_);
+  const bool waiting = pendingPressCount_ > 0;
+  taskEXIT_CRITICAL(&pressMux_);
+  return waiting;
+}
+
 bool ButtonInput::consumeShortPress() {
   taskENTER_CRITICAL(&pressMux_);
   const bool hasPending = pendingPressCount_ > 0;

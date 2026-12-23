@@ -64,7 +64,7 @@ function daysMatch(left: boolean[][] | undefined, right: boolean[][] | undefined
 }
 
 function canApplyPendingMirror(device: AddOneDevice, pending?: PendingDeviceMirrorState | null) {
-  if (!pending) {
+  if (!pending || hasNewerRevision(device, pending)) {
     return false;
   }
 
@@ -342,8 +342,13 @@ export function applyPendingMirrorState(device: AddOneDevice, pending?: PendingD
 
 export const overlayPendingDeviceMirror = applyPendingMirrorState;
 
+function hasNewerRevision(device: Pick<AddOneDevice, "runtimeRevision">, pending: PendingDeviceMirrorState) {
+  return pending.madeOnRevision !== undefined && device.runtimeRevision > pending.madeOnRevision;
+}
+
+/** Whether the pending state is done with: the board shows it, or has moved on from it. */
 export function deviceMatchesPendingMirrorState(device: AddOneDevice, pending?: PendingDeviceMirrorState | null) {
-  if (!pending) {
+  if (!pending || hasNewerRevision(device, pending)) {
     return true;
   }
 

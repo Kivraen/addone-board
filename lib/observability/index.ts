@@ -1,5 +1,8 @@
 import { analytics } from "./analytics";
+import { createFailureLog } from "./failures-core";
 import { crashReporter, initializeCrashReporting } from "./sentry";
+
+export const failures = createFailureLog(crashReporter);
 
 export function initializeObservability() {
   initializeCrashReporting();
@@ -18,6 +21,7 @@ export function syncObservabilityIdentity(userId: string | null) {
   }
 
   analytics.resetUser();
+  failures.clear();
   crashReporter.setUser(null);
 }
 

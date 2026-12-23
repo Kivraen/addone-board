@@ -174,6 +174,11 @@ export interface FakeBoardOptions {
   // With it, setup_provision works (S3 behaviour); without, not_available.
   cloud?: FakeClaimCloud | null;
   scenario?: FakeScenario;
+  // For tests: the board answers nothing before this long after its boot line
+  // (firmware 2.1.0 plays its start pattern first).
+  startMs?: number;
+  // For tests: the version already on an AddOne board.
+  version?: string;
   // For tests: how long the board takes over setup_local.
   saveMs?: number;
   // Multiplies every delay. 0 in tests; 1 on the page.
@@ -341,7 +346,8 @@ export async function createFakeBoard(options: FakeBoardOptions = {}): Promise<F
       flashState.table = ourTable.slice();
       flashState.storage = usedStorage();
       flashState.version =
-        scenario === "same" || ON_RELEASE.has(scenario) ? FAKE_RELEASE_VERSION : scenario === "newer" ? NEWER_VERSION : OLDER_VERSION;
+        options.version ??
+        (scenario === "same" || ON_RELEASE.has(scenario) ? FAKE_RELEASE_VERSION : scenario === "newer" ? NEWER_VERSION : OLDER_VERSION);
   }
   const world = {
     chipId: "02:00:00:ad:d0:01",
@@ -436,10 +442,12 @@ export async function createFakeBoard(options: FakeBoardOptions = {}): Promise<F
       world.identityCreated = true;
       flashState.storage.fill(0x00, 0, 0x60);
     }
+    answersFrom = Date.now() + (options.startMs ?? 0);
     await emit(`AddOne firmware ${flashState.version}\r\n`);
     await emit(noise());
   }
 
+  let answersFrom = 0;
   const addOneRunning = () => !inLoader && flashState.app === "addone" && !(scenario === "no_info" && world.writes > 0);
 
   async function answer(line: string) {
@@ -453,6 +461,8 @@ export async function createFakeBoard(options: FakeBoardOptions = {}): Promise<F
     const id = typeof parsed.id === "string" ? parsed.id : "";
     world.commandsReceived.push(cmd);
     if (!addOneRunning()) return;
+    const early = answersFrom - Date.now();
+    if (early > 0) await new Promise<void>((resolve) => setTimeout(resolve, early));
     if (cmd === "qa_status") {
       await emit(`${JSON.stringify({ cmd, id, ok: true, result: { active: false, available: false }, type: "qa_response" })}\n`);
       return;

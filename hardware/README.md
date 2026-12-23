@@ -461,7 +461,7 @@ The numbers are the ones in [the wiring table](#connect-the-wires).
 6. **Cover the panel's unused wires.** The DOUT plug is gone with the piece you cut off, but some panels have more pairs of 5V and GND. All are joined inside the panel, so **unused pairs are live when the board is on**. Put every unused 5V, GND and DOUT end **alone** in a spare lever connector.
 7. **Connect the button.** With the multimeter, find the two contacts that beep **only while you press**. They are often marked C and NO. Leave any others empty. Strip 15 mm of each button wire, twist it, fold it double, and clamp it under the screw of one contact. No loose strand may touch the other screw. Pull gently.
 8. **Find + and − on the socket.** Hold the bare ends of its two wires apart. Plug the supply into the loose socket, with nothing else connected. Measure which wire is +. It must read 4.75 to 5.25 V. Unplug, and mark +. Do not trust the colours. If your socket has tabs instead of wires, measure the tabs, unplug, and only then solder: red to +, black to −. Cover each tab with heat-shrink, also a third one that stays empty.
-9. **Label three plugs** from the panel: **5V** (wire 6), **GND** (wire 7) and **GPIO 5** (wire 5). They stay off until the software is installed. If you ever connect USB again, 5V and GPIO 5 must come off first.
+9. **Label three plugs** from the panel: **5V** (wire 6), **GND** (wire 7) and **GPIO 5** (wire 5). On this first build they stay off until the software is installed and you have measured the power. On a finished board they stay on, [also with USB](#if-you-ever-need-usb-again).
 
 > **📷 From the maker of the original boards.** The path of the power and the 5V and GND pins on the expansion board are the ones used in the original boards. **📐** The signal pins are the ones in the software. The lever connectors, the power socket and the steps here are ours and new, so each step has a check. Espressif also says to use [only one power source at a time](https://docs.espressif.com/projects/esp-idf/en/v3.3.3/get-started/get-started-devkitc.html) on the ESP32 board.
 
@@ -562,7 +562,7 @@ The same connections as a schematic:
 
 ![Wiring diagram](images/wiring.png)
 
-**Now connect the clock (wires 10 to 13), the button (8 and 9) and the power (1 to 4), in this order. Leave wires 5, 6 and 7 off**, with their plugs apart and touching nothing. They wait until the software is installed, so the lights cannot draw power through the ESP32 and your computer. **The supply stays out of the wall too.**
+**Now connect the clock (wires 10 to 13), the button (8 and 9) and the power (1 to 4), in this order. Leave wires 5, 6 and 7 off**, with their plugs apart and touching nothing. They wait for the [first power-on](#first-power-on), after you have measured the power. **The supply stays out of the wall too.**
 
 Check + and − twice. Leave enough wire to lay the front half beside the case. Put loose wires in the clips. **Do not close the case yet**, because it has no opening for USB.
 
@@ -813,10 +813,13 @@ Only do this if the steps above do not work, or if a board in an account needs a
 
 1. Unplug the main supply from the wall. **Never connect USB to the ESP32 while it is plugged in.**
 2. Take out the four screws at the back and lift the front half out. Mind the wires to the button and the power socket.
-3. Pull two plugs off the expansion board: the panel's **5V** and **GPIO 5**. Otherwise the lights would draw their power through the ESP32 and your computer's USB port, which are not made for that. Do not let the loose plugs touch anything.
-4. Plug the USB cable into the ESP32. Open [the setup page](https://app.justadd.one/setup/) in Chrome or Edge, [choose your board](#choose-your-board-in-the-small-window) and follow the page. Do not choose to erase the board if you want to keep your days. The lights stay dark while you do this.
-5. Unplug USB first. Then put both plugs back on the same pins. Before you close the board, repeat the [check of the red plug](#first-power-on) from step 4.
-6. Plug in the 5 V supply.
+3. **Leave all plugs on the expansion board.** The original boards are connected this way too.
+4. Plug the USB cable into the ESP32. Open [the setup page](https://app.justadd.one/setup/) in Chrome or Edge, [choose your board](#choose-your-board-in-the-small-window) and follow the page. Do not choose to erase the board if you want to keep your days.
+5. Unplug USB first. Check that no plug came loose, [close the board](#close-it), and then plug in the 5 V supply.
+
+The lights now get their power over USB. That is fine for setup and updates. **Don't run a finished board from a computer's USB port at full brightness.** The lights could then need about 0.9 A (calculated, not measured), more than many USB ports promise.
+
+**If the board keeps restarting, or the computer warns about USB power:** unplug USB, and take the panel's **5V** and **GPIO 5** plugs off. Do not let them touch anything. When you are done, unplug USB, put both back on the same pins and repeat the [check of the red plug](#first-power-on) from step 4.
 
 ## If something is wrong
 

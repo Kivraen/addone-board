@@ -5,14 +5,15 @@ import { Keyboard, Pressable, RefreshControl, type ScrollView, Text, useWindowDi
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { StudioTitle } from "@/components/app/studio-controls";
-import { BOARD_GAP } from "@/components/community/board-grid";
+import { BOARD_GAP, BoardGrid, LineGrid } from "@/components/community/board-grid";
 import { BoardsLoading } from "@/components/community/community-board-card";
 import { Avatar, Body, Button, Notice, ProblemCard, Segmented, StateCard } from "@/components/community/community-ui";
-import { BoardGrid } from "@/components/community/board-grid";
 import { EveryonePanel, SearchField } from "@/components/community/everyone-panel";
-import { FollowedBoardCard } from "@/components/community/followed-board-card";
+import { FollowedBoardCard, FollowedBoardLine } from "@/components/community/followed-board-card";
+import { PeopleHeading } from "@/components/community/people-cards";
 import { PeopleSide } from "@/components/community/people-side";
 import { askToShowBoard } from "@/components/community/show-board-card";
+import { TodayStrip } from "@/components/community/today-strip";
 import { ScreenScrollView, ScreenSection } from "@/components/layout/screen-frame";
 import { Appear } from "@/components/ui/appear";
 import { theme } from "@/constants/theme";
@@ -23,6 +24,8 @@ import { useFriendsBoardOrder } from "@/hooks/use-friends-board-order";
 import { useFriendsRequestNotifications } from "@/hooks/use-friends-request-notifications";
 import { useIsMountedRef } from "@/hooks/use-is-mounted-ref";
 import { classifyCommunityError, handleForSharedBoard, memberNotice, onePerPerson, shouldAskToShow } from "@/lib/community/rules";
+import { personRoute } from "@/lib/community/links";
+import { byCheckIn, matchesPerson } from "@/lib/community/today";
 import { showToast } from "@/lib/dialog";
 import { shouldHoldFriendsEmptyState } from "@/lib/friends-state";
 import { triggerNavigationHaptic, triggerPrimaryActionFailureHaptic, triggerPrimaryActionSuccessHaptic } from "@/lib/haptics";
@@ -35,6 +38,10 @@ interface FriendsTabContentProps {
   bottomInset?: number;
 }
 
+/** Up to here every followed board is a card; with more, only the latest check-ins are. */
+const ALL_AS_CARDS = 4;
+/** From here on the list gets a search field. */
+const SEARCH_FROM = 10;
 const SHARED_BOARDS_EMPTY_CONFIRM_DELAY_MS = 3_500;
 /** The question about showing boards opens by itself once per start of the app. */
 let askedToShow = false;
@@ -273,6 +280,17 @@ export function FriendsTabContent({ bottomInset = theme.layout.tabScrollBottom }
     router.push(`/community/people?list=${list}` as Href);
   };
 
+  const [find, setFind] = useState("");
+  const isLong = orderedBoards.length > ALL_AS_CARDS;
+  const latestFirst = isLong ? byCheckIn(orderedBoards) : orderedBoards;
+  const cards = isLong ? latestFirst.slice(0, wide ? 2 : 1) : latestFirst;
+  const canFind = orderedBoards.length >= SEARCH_FROM;
+  const isFinding = canFind && find.trim() !== "";
+  const lines = isFinding
+    ? latestFirst.filter((board) => matchesPerson(find, { habit: board.habitName, handle: handleForBoard(board), name: board.ownerName }))
+    : latestFirst.slice(cards.length);
+  const findField = canFind ? <SearchField hint={`Find in ${orderedBoards.length} boards`} onChange={setFind} value={find} /> : null;
+
   const boardsSection = (
     <View style={{ gap: BOARD_GAP }}>
       {showSharedBoardsLoadingCard ? <BoardsLoading /> : null}
@@ -289,11 +307,27 @@ export function FriendsTabContent({ bottomInset = theme.layout.tabScrollBottom }
       {isFollowingEmpty && followed.length > 0 ? <FollowedWithoutBoards /> : null}
       {readyForBoards && !isSettingUp && orderedBoards.length > 0 ? (
         <Appear>
-          <BoardGrid>
-            {orderedBoards.map((board) => (
-              <FollowedBoardCard key={board.id} board={board} canFollow={hasCommunity} personHandle={handleForBoard(board)} />
-            ))}
-          </BoardGrid>
+          {isFinding ? null : (
+            <BoardGrid>
+              {cards.map((board) => (
+                <FollowedBoardCard key={board.id} board={board} canFollow={hasCommunity} personHandle={handleForBoard(board)} />
+              ))}
+            </BoardGrid>
+          )}
+          {isLong ? (
+            <View style={{ gap: 6, paddingTop: isFinding ? 0 : 30 }}>
+              {isFinding ? null : <PeopleHeading>More people</PeopleHeading>}
+              {lines.length > 0 ? (
+                <LineGrid>
+                  {lines.map((board) => (
+                    <FollowedBoardLine board={board} canFollow={hasCommunity} key={board.id} personHandle={handleForBoard(board)} />
+                  ))}
+                </LineGrid>
+              ) : (
+                <Body>Nobody you follow matches this.</Body>
+              )}
+            </View>
+          ) : null}
         </Appear>
       ) : null}
     </View>
@@ -364,8 +398,20 @@ export function FriendsTabContent({ bottomInset = theme.layout.tabScrollBottom }
             />
           )
         ) : null}
+        {wide ? null : findField}
+        {readyForBoards && !isSettingUp && !isFinding ? (
+          <TodayStrip
+            boards={orderedBoards}
+            handleFor={handleForBoard}
+            onOpen={(handle) => {
+              triggerNavigationHaptic();
+              router.push(personRoute(handle) as Href);
+            }}
+            wide={wide}
+          />
+        ) : null}
         {boardsSection}
-        {sharedBoardsForDisplay.length > 1 && !showSharedBoardsLoadingCard ? (
+        {sharedBoardsForDisplay.length > 1 && !isLong && !showSharedBoardsLoadingCard ? (
           <View style={wide ? { alignSelf: "flex-start" } : undefined}>
             <Button
               compact={wide}
@@ -400,6 +446,8 @@ export function FriendsTabContent({ bottomInset = theme.layout.tabScrollBottom }
                 <View style={{ width: 280 }}>
                   <SearchField onChange={setSearch} value={search} />
                 </View>
+              ) : findField ? (
+                <View style={{ width: 280 }}>{findField}</View>
               ) : null}
               {tabs ? <View style={{ width: 260 }}>{tabs}</View> : null}
             </View>
@@ -411,7 +459,7 @@ export function FriendsTabContent({ bottomInset = theme.layout.tabScrollBottom }
             </View>
             {hasSide ? (
               <View style={{ width: 320 }}>
-                <PeopleSide choice={question} followers={followerPeople} following={followingPeople} />
+                <PeopleSide choice={question} followers={followerPeople} following={tab === "following" ? [] : followingPeople} />
               </View>
             ) : null}
           </View>
@@ -422,6 +470,7 @@ export function FriendsTabContent({ bottomInset = theme.layout.tabScrollBottom }
 
   return (
     <ScreenScrollView
+      keepsFieldVisible={false}
       onScroll={(event) => {
         scrollOffsetRef.current = event.nativeEvent.contentOffset.y;
       }}

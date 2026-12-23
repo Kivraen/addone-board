@@ -14,6 +14,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { allowMeasuring } from "../measure/build.mjs";
+
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_CONFIG_FILE = path.join(HERE, "setup-config.json");
 export const PRODUCTION_PROJECT_REF = "ndaxtojifxnvigelapon";
@@ -70,10 +72,10 @@ export function readSetupConfig(file = process.env.ADDONE_SETUP_CONFIG || DEFAUL
   return validateSetupConfig(JSON.parse(readFileSync(file, "utf8")), { allowProduction: process.env.ADDONE_SETUP_ALLOW_PRODUCTION === "1" });
 }
 
-// The page's CSP. `origin` is the Supabase project, or null for none.
-export function setupCsp(origin, { frameAncestors = false } = {}) {
+// The page's CSP. `origin` is the Supabase project, or null for none. `measure`: this build counts visits (web/measure).
+export function setupCsp(origin, { frameAncestors = false, measure = false } = {}) {
   const connect = origin ? `connect-src 'self' ${origin}` : "connect-src 'self'";
   const parts = BASE_CSP.map((part) => (part === "CONNECT" ? connect : part));
   if (frameAncestors) parts.push("frame-ancestors 'none'");
-  return parts.join("; ");
+  return measure ? allowMeasuring(parts.join("; ")) : parts.join("; ");
 }

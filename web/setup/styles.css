@@ -1,7 +1,8 @@
 /* AddOne setup page, in the look of the app: tokens from constants/theme.ts,
    one white button for the next step, lists as one surface with hairlines.
-   Desktop: the board on the left above the step list, the current step on the
-   right. Phone (below 820px): the board on top with a thin progress bar.
+   Desktop: the board and the step list on one panel, equally wide, and the
+   current step beside it. Phone (below 820px): the board on top, the steps as a
+   thin bar, then the current step.
    No inline styles in the page's HTML (CSP style-src 'self'). */
 
 :root {
@@ -59,26 +60,23 @@ body {
 
 .layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
-  max-width: 1440px;
-  min-height: 100vh;
+  grid-template:
+    "top top" auto
+    "practice practice" auto
+    "bench side" auto
+    / minmax(0, 1.15fr) minmax(0, 1fr);
+  column-gap: 64px;
+  max-width: 1280px;
   margin: 0 auto;
-}
-
-.bench {
-  position: sticky;
-  top: 0;
-  height: 100vh;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  padding: 24px 40px 32px 48px;
+  padding: 0 48px 56px;
 }
 
 .top {
+  grid-area: top;
   display: flex;
-  align-items: baseline;
-  gap: 10px;
+  align-items: center;
+  gap: 0 10px;
+  min-height: 80px;
 }
 
 .wordmark {
@@ -89,6 +87,7 @@ body {
 }
 
 .top-label {
+  padding-top: 3px;
   font-size: 14px;
   color: var(--text-tertiary);
 }
@@ -97,10 +96,18 @@ body {
   display: none;
 }
 
-.top-back {
-  margin-left: auto;
+.top .link {
   font-size: 14px;
-  line-height: 44px;
+}
+
+.top-back {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+}
+
+.account:not([hidden]) + .top-back {
+  margin-left: 14px;
 }
 
 /* What else a set-up board can do here, apart from its main button. */
@@ -111,31 +118,30 @@ h2.sub-next {
 }
 
 .side {
+  grid-area: side;
   display: flex;
   flex-direction: column;
-  padding: 24px 48px 56px 40px;
+  max-width: 540px;
   min-width: 0;
-}
-
-.step {
-  width: 100%;
-  max-width: 520px;
-}
-
-/* --- The board ---------------------------------------------------------------------- */
-
-.board-area {
-  margin: auto 0 0;
   padding-top: 24px;
+}
+
+/* --- The board, on its own panel ------------------------------------------------------ */
+
+.bench {
+  grid-area: bench;
+  position: sticky;
+  top: 24px;
+  align-self: start;
+  padding: 40px 40px 16px;
+  border-radius: 24px;
+  background: linear-gradient(#17181b, #101113);
 }
 
 .board {
   position: relative;
   width: 100%;
-  max-width: 720px;
-  margin: 0 auto;
-  /* The picture and the light on the table under it (src/board-view.ts). */
-  aspect-ratio: 1066 / 560;
+  aspect-ratio: 1066 / 464;
 }
 
 .board img,
@@ -148,15 +154,13 @@ h2.sub-next {
 }
 
 /* A light that is off is simply not drawn: the picture shows its socket. */
-.light,
-.floor {
+.light {
   color: #fff;
   opacity: 0;
   transition: opacity 320ms ease, color 320ms ease;
 }
 
-.light.on,
-.floor.on {
+.light.on {
   opacity: 1;
 }
 
@@ -171,15 +175,9 @@ h2.sub-next {
 .lit { fill-opacity: 0.92; }
 .core { fill: #fff; fill-opacity: 0.26; }
 
-/* The install moves a row at a time, so its lights change at once. */
-.board[data-motion="install"] .light,
-.board[data-motion="install"] .floor {
-  transition-duration: 90ms;
-}
-
 /* A light that fades up and down. */
 .on.pulse {
-  animation: led-pulse 3s ease-in-out infinite;
+  animation: led-pulse 1.5s ease-in-out infinite;
 }
 
 @keyframes led-pulse {
@@ -188,46 +186,27 @@ h2.sub-next {
   }
 }
 
-/* Reading the board: one light runs over it with a short trail. */
-.board[data-motion="scan"] .on {
-  opacity: 0;
-  animation: led-scan 1.26s linear infinite;
-  animation-delay: calc(var(--turn) * 60ms);
-}
-
-@keyframes led-scan {
-  0%,
-  45%,
-  100% {
-    opacity: 0;
-  }
-  7% {
-    opacity: 1;
-  }
-}
-
 /* The board's own start: its four lights come on one after the other, stay, fade. */
 .board[data-motion="start"] .on {
   opacity: 0;
-  animation: led-start 2.6s ease-out infinite;
+  animation: led-start calc(1410ms - var(--turn) * 120ms) linear both;
   animation-delay: calc(var(--turn) * 120ms);
 }
 
 @keyframes led-start {
   0%,
-  72%,
   100% {
     opacity: 0;
   }
-  6%,
-  50% {
+  4%,
+  80% {
     opacity: 1;
   }
 }
 
 .board-caption {
   min-height: 44px;
-  margin: 4px auto 0;
+  margin: 20px auto 0;
   max-width: 480px;
   text-align: center;
   font-size: 15px;
@@ -247,67 +226,35 @@ h2.sub-next {
   }
 }
 
-/* Phone only: the progress. */
-.segs {
-  display: none;
-}
-
-/* --- The step list ------------------------------------------------------------------ */
+/* --- The step list, as wide as the board above it ------------------------------------- */
 
 .steps {
   list-style: none;
-  width: 100%;
-  max-width: 520px;
-  margin: 24px auto auto;
-  padding: 0 16px;
-  border-radius: 16px;
-  background: var(--bg-surface);
+  margin: 8px 0 0;
+  padding: 0;
 }
 
 .steps li {
   display: grid;
-  grid-template-columns: 20px auto minmax(0, 1fr);
+  grid-template-columns: 8px auto minmax(0, 1fr);
   align-items: center;
-  gap: 0 12px;
+  gap: 0 14px;
   min-height: 44px;
-  font-size: 16px;
+  border-top: 1px solid var(--line-soft);
   color: var(--text-tertiary);
 }
 
-.steps li + li {
-  border-top: 1px solid var(--line-soft);
-}
-
+/* A step that is done is a lit light, square as on the board. */
 .steps li::before {
   content: "";
-  justify-self: center;
-  width: 8px;
   height: 8px;
   border-radius: 2px;
   background: rgba(244, 245, 247, 0.14);
   transition: background-color 300ms ease;
 }
 
-/* A step that is done is a lit light, square as on the board. */
-.steps li.done {
-  color: var(--text-secondary);
-}
-
-.steps li.done::before {
-  background: #fff;
-}
-
-.steps li.current {
-  color: var(--text-primary);
-}
-
-.steps li.current::before {
-  background: var(--mint);
-  animation: led-pulse 1.8s ease-in-out infinite;
-}
-
-.steps li.current .step-name {
-  font-weight: 600;
+.step-name {
+  font-size: 16px;
 }
 
 .step-status {
@@ -317,19 +264,30 @@ h2.sub-next {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 15px;
-  color: var(--text-tertiary);
+}
+
+.steps li.done .step-name {
+  color: var(--text-secondary);
+}
+
+.steps li.done::before {
+  background: #fff;
+}
+
+.steps li.current .step-name {
+  font-weight: 600;
+  color: var(--text-primary);
 }
 
 .steps li.current .step-status {
   color: var(--text-primary);
 }
 
-/* The step a failure happened on; the last step has nothing left to wait for. */
-.steps li[data-failed]::before,
-.steps li.current:last-child::before {
-  animation: none;
+.steps li.current::before {
+  background: var(--mint);
 }
 
+/* The step a failure happened on. */
 .steps li[data-failed]::before {
   background: var(--error);
 }
@@ -345,8 +303,8 @@ h2.sub-next {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
-  max-width: 540px;
-  margin-bottom: 8px;
+  grid-area: practice;
+  margin-bottom: 24px;
   padding: 10px 14px;
   border: 1px dashed rgba(224, 180, 110, 0.45);
   border-radius: 12px;
@@ -371,9 +329,9 @@ h2.sub-next {
 }
 
 .account {
-  align-self: flex-end;
+  margin-left: auto;
+  min-width: 0;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 0 10px;
   font-size: 14px;
@@ -397,11 +355,14 @@ h2.sub-next {
   cursor: pointer;
 }
 
-.step-of {
-  margin: 0 0 8px;
-  font-size: 15px;
-  line-height: 20px;
-  color: var(--text-tertiary);
+.account span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account .link {
+  flex: none;
 }
 
 .screen.enter {
@@ -647,6 +608,12 @@ a.btn {
   background: transparent;
   color: var(--text-secondary);
   padding: 0 16px;
+}
+
+/* First on its line, its words start where the text above starts. */
+.actions > .btn-quiet:first-child,
+.actions > .btn-quiet:nth-child(3) {
+  margin-left: -16px;
 }
 
 .btn-quiet:hover {
@@ -1012,6 +979,10 @@ details.note > p {
   gap: 4px 8px;
 }
 
+.picker-actions .btn:first-child {
+  margin-left: -10px;
+}
+
 .picker-actions .btn {
   min-height: 44px;
   padding: 0 10px;
@@ -1124,20 +1095,25 @@ details.note > p {
   margin-top: 3px;
 }
 
-/* --- Desktop: the step starts level with the board ----------------------------------- */
-
-@media (min-width: 820px) {
-  .side > .step {
-    margin-top: clamp(16px, 10vh, 112px);
+/* On a low window the panel scrolls with the page, so its last rows can be reached. */
+@media (max-height: 760px) {
+  .bench {
+    position: static;
   }
 }
 
+/* --- Small laptop ------------------------------------------------------------------- */
+
 @media (max-width: 1100px) {
+  .layout {
+    column-gap: 40px;
+    padding: 0 32px 48px;
+  }
   .bench {
-    padding: 24px 24px 32px 32px;
+    padding: 28px 24px 12px;
   }
   .side {
-    padding: 24px 32px 48px 16px;
+    padding-top: 12px;
   }
   h1 {
     font-size: 34px;
@@ -1149,93 +1125,94 @@ details.note > p {
 
 @media (max-width: 819px) {
   .layout {
-    grid-template-columns: minmax(0, 1fr);
-    align-content: start;
+    grid-template:
+      "top" auto
+      "practice" auto
+      "bench" auto
+      "side" auto
+      / minmax(0, 1fr);
+    padding: 0 20px 40px;
   }
-  .bench {
-    position: static;
-    height: auto;
-    overflow: visible;
-    padding: 14px 20px 0;
+  .top {
+    flex-wrap: wrap;
+    min-height: 60px;
+    padding: 14px 0;
   }
   .top-label {
     display: none;
   }
   .phone-step {
     display: inline;
+    order: 1;
     margin-left: auto;
     font-size: 15px;
     color: var(--text-tertiary);
   }
-  .board-area {
-    margin: 0;
-    padding-top: 12px;
+  .top-back,
+  .account:not([hidden]) + .top-back {
+    margin-left: 6px;
   }
-  .board {
-    margin: 0 -10px;
-    width: auto;
-    /* The table under it is not worth the height here. */
-    aspect-ratio: 1066 / 490;
-    overflow: hidden;
+  .account {
+    order: 2;
+    flex: 1 0 100%;
+    margin: -8px 0;
+    font-size: 13px;
+  }
+  .bench {
+    position: static;
+    margin: 4px -10px 0;
+    padding: 0;
+    background: none;
   }
   .board-caption {
-    margin-top: 4px;
-    font-size: 15px;
+    min-height: 40px;
+    margin-top: 12px;
+    padding: 0 10px;
     line-height: 20px;
   }
-  .segs {
+  /* Only the bars; the title says the step. The words stay for screen readers. */
+  .steps {
     display: flex;
     gap: 4px;
-    margin: 10px 0 0;
+    margin: 14px 10px 24px;
   }
-  .segs i {
-    flex: 1;
+  .steps li {
+    display: block;
+    flex: 1 1 0;
+    min-height: 0;
+    border: 0;
+  }
+  .steps li::before {
+    display: block;
     height: 4px;
-    border-radius: 2px;
-    background: rgba(244, 245, 247, 0.12);
   }
-  .segs i.done {
+  .steps li.done::before {
     background: rgba(255, 255, 255, 0.7);
   }
-  .segs i.current {
-    background: var(--mint);
-  }
-  /* The step list stays for screen readers; on screen the bar and the title say it. */
-  .steps {
+  .step-name,
+  .step-status {
     position: absolute;
     width: 1px;
     height: 1px;
-    margin: 0;
-    overflow: hidden;
     clip: rect(0 0 0 0);
-    white-space: nowrap;
   }
   .side {
-    padding: 20px 20px 40px;
-  }
-  .account {
-    align-self: flex-start;
-    font-size: 13px;
-  }
-  .step {
-    margin-top: 4px;
-  }
-  .step-of {
-    display: none;
+    max-width: none;
+    padding: 0;
   }
   h1 {
     font-size: 30px;
     line-height: 35px;
-  }
-  .body {
-    font-size: 17px;
-    line-height: 25px;
   }
   .narrow-only {
     display: block;
   }
   .actions .btn {
     flex: 1 1 100%;
+  }
+  .actions > .btn-quiet:first-child,
+  .actions > .btn-quiet:nth-child(3) {
+    margin-left: 0;
   }
   .picker-actions .btn {
     flex: none;

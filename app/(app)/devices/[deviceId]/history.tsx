@@ -1,4 +1,5 @@
 import { showDialog, showSheet, showToast } from "@/lib/dialog";
+import { showProblem } from "@/lib/problem-dialog";
 import { demoTransport, useAddOneStore } from "@/store/addone-store";
 import { StatusBar } from "expo-status-bar";
 import { useNavigation, usePreventRemove } from "@react-navigation/native";
@@ -35,8 +36,10 @@ import {
   applyBackdatedHabitStartTarget,
   finalizeHistoryDraftWeekTargetsForSave,
 } from "@/lib/history-week-targets";
-import { buildHistorySave, collectHistoryDraftUpdates, collectPastWeekBackfillUpdates } from "@/lib/history-draft";
+import { collectHistoryDraftUpdates, collectPastWeekBackfillUpdates } from "@/lib/history-draft";
 import { isWideWebLayout } from "@/lib/web-layout";
+import { type HistorySave, prepareHistorySave, requireSameHabit } from "@/lib/history-save";
+import { historySaveProblem } from "@/lib/device-command-messages";
 import { connectionGraceState } from "@/lib/device-connection";
 import { AddOneDevice } from "@/types/addone";
 
@@ -295,6 +298,7 @@ export default function DeviceHistoryRoute() {
     }
 
     setIsPersistingHistorySession(true);
+    let isStartSaved = false;
     try {
       if (mode === "demo") {
         if (demoTransport) {
@@ -302,7 +306,7 @@ export default function DeviceHistoryRoute() {
             revision: baseDevice.runtimeRevision,
             anchor: draftHabitStartLocalDate,
             updates: simple ? explicitUpdates : [...explicitUpdates, ...collectPastWeekBackfillUpdates(draftDevice, explicitUpdates)],
-            targets: simple ? null : finalizeHistoryDraftWeekTargetsForSave(baseDevice, draftDevice.weekTargets ?? null),
+            targets: simple ? null : finalizeHistoryDraftWeekTargetsForSave(baseDevice, draftDevice),
           });
         } else {
           useAddOneStore.getState().saveDemoHistory(draftDevice);
@@ -310,21 +314,22 @@ export default function DeviceHistoryRoute() {
         setIsDirty(false);
         return;
       }
+      requireSameHabit(baseDevice, device);
       if (simple) {
         const simpleUpdates = collectSimpleHistoryUpdates(baseDevice, draftDevice);
-        const savedSimpleDevice = applySimpleHistoryUpdates(baseDevice, simpleUpdates);
-        if (simpleUpdates.length > 0) {
-          const currentWeekStart = baseDevice.dateGrid?.[0]?.[0] ?? null;
-          await commitHistoryDraft(simpleUpdates, baseDevice.runtimeRevision, device.id, {
+        let savedSimpleDevice = baseDevice;
+        const prepare = (board: AddOneDevice): HistorySave => {
+          requireSameHabit(baseDevice, board);
+          savedSimpleDevice = applySimpleHistoryUpdates(board, simpleUpdates);
+          const currentWeekStart = board.dateGrid?.[0]?.[0] ?? null;
+          return {
             currentWeekStart,
-            pendingMirror: {
-              currentWeekStart,
-              dayLog: simpleDayLogPatch(baseDevice, simpleUpdates),
-              days: savedSimpleDevice.days,
-            },
+            pendingMirror: { currentWeekStart, dayLog: simpleDayLogPatch(board, simpleUpdates), days: savedSimpleDevice.days },
+            updates: simpleUpdates,
             weekTargets: null,
-          });
-        }
+          };
+        };
+        await commitHistoryDraft(prepare(baseDevice), baseDevice.runtimeRevision, device.id, prepare);
 
         setBaseDevice(savedSimpleDevice);
         setDraftDevice(savedSimpleDevice);
@@ -335,33 +340,19 @@ export default function DeviceHistoryRoute() {
       let nextBaseDevice = baseDevice;
 
       if (hasHabitStartChange && draftHabitStartLocalDate) {
-        const refreshedDevice = await setActiveHabitStartDate(draftHabitStartLocalDate, device.id);
+        const refreshedDevice = await setActiveHabitStartDate(draftHabitStartLocalDate, baseDevice);
+        isStartSaved = true;
         nextBaseDevice = refreshedDevice ?? {
           ...baseDevice,
           habitStartedOnLocal: draftHabitStartLocalDate,
         };
       }
 
-      const { saved, updates } = buildHistorySave(baseDevice, draftDevice, nextBaseDevice);
-      const nextWeekTargets = finalizeHistoryDraftWeekTargetsForSave(
-        baseDevice,
-        Array.isArray(draftDevice.weekTargets) && draftDevice.weekTargets.length === draftDevice.days.length
-          ? [...draftDevice.weekTargets]
-          : null,
-      );
-      const currentWeekStart = nextBaseDevice.dateGrid?.[0]?.[0] ?? null;
-      const savedDevice = { ...saved, weekTargets: nextWeekTargets };
-
-      if (updates.length > 0 || nextWeekTargets) {
-        await commitHistoryDraft(updates, nextBaseDevice.runtimeRevision, device.id, {
-          currentWeekStart,
-          pendingMirror: {
-            currentWeekStart,
-            days: savedDevice.days,
-            habitStartedOnLocal: savedDevice.habitStartedOnLocal,
-            weekTargets: nextWeekTargets ?? undefined,
-          },
-          weekTargets: nextWeekTargets,
+      let { save, savedDevice } = prepareHistorySave(baseDevice, draftDevice, nextBaseDevice);
+      if (save.updates.length > 0 || save.weekTargets) {
+        await commitHistoryDraft(save, nextBaseDevice.runtimeRevision, device.id, (board) => {
+          ({ save, savedDevice } = prepareHistorySave(baseDevice, draftDevice, board));
+          return save;
         });
       }
 
@@ -369,7 +360,7 @@ export default function DeviceHistoryRoute() {
       setDraftDevice(savedDevice);
       setIsDirty(false);
     } catch (error) {
-      showDialog("History not saved", error instanceof Error ? error.message : "The board did not take the changes. Try again.");
+      showProblem("History not saved", historySaveProblem(error, { isStartSaved }), error);
     } finally {
       setIsPersistingHistorySession(false);
     }

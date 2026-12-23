@@ -79,6 +79,15 @@ bool RealtimeClient::isConnected() {
   return mqttClient_.connected();
 }
 
+bool RealtimeClient::close() {
+  if (!mqttClient_.connected()) {
+    return false;
+  }
+  mqttClient_.disconnect();
+  secureClient_.stop();
+  return true;
+}
+
 void RealtimeClient::loop() {
   if (!isConfigured() || WiFi.status() != WL_CONNECTED) {
     return;
@@ -382,6 +391,8 @@ bool RealtimeClient::connect_() {
       return false;
     }
 
+    // The kept cloud connection would leave no memory for this one.
+    cloudClient_->dropConnection();
     if (!connectSecureSocket_()) {
       return false;
     }

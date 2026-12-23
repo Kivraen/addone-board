@@ -43,7 +43,7 @@ function serve(port) {
     console.error("Build it first: node web/app/build.mjs");
     process.exit(1);
   }
-  const { basePath, origin } = JSON.parse(readFileSync(path.join(APP, "build.json"), "utf8"));
+  const { basePath, measure, origin, reports } = JSON.parse(readFileSync(path.join(APP, "build.json"), "utf8"));
   if (basePath) {
     console.error("Build the app without ADDONE_WEB_BASE_PATH for this server.");
     process.exit(1);
@@ -51,7 +51,7 @@ function serve(port) {
   const shared = { "Cache-Control": "no-cache", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff" };
   const headers = {
     ...shared,
-    "Content-Security-Policy": webAppCsp(origin, { frameAncestors: true }),
+    "Content-Security-Policy": webAppCsp(origin, { frameAncestors: true, measure, reports }),
     "Permissions-Policy": "serial=(self)",
   };
 

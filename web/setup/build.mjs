@@ -26,6 +26,7 @@ import { fileURLToPath } from "node:url";
 
 import ts from "typescript";
 
+import { labelsIn, measureScript } from "../measure/build.mjs";
 import { readSetupConfig, setupCsp } from "./config.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -96,7 +97,8 @@ const CSP_META = /(<meta\s+http-equiv="Content-Security-Policy"\s+content=")([^"
 
 // appSignIn: the copy the web app serves at /setup/ on its own address (web/app/build.mjs).
 // It uses the app's sign-in, so a signed-in person is not asked again.
-export function buildPage(outDir = path.join(HERE, "dist"), { appSignIn = false, config = readSetupConfig() } = {}) {
+// measureId: the Google Analytics ID of the site this copy belongs to (web/measure), or null for no analytics.
+export function buildPage(outDir = path.join(HERE, "dist"), { appSignIn = false, config = readSetupConfig(), measureId = null } = {}) {
   checkVendoredEsptool();
   rmSync(outDir, { force: true, recursive: true });
   mkdirSync(outDir, { recursive: true });
@@ -113,9 +115,13 @@ export function buildPage(outDir = path.join(HERE, "dist"), { appSignIn = false,
   const html = readFileSync(path.join(HERE, "index.html"), "utf8");
   if (!html.includes(`src="${MAIN_SCRIPT}"`)) throw new Error(`index.html must load ${MAIN_SCRIPT}.`);
   if (!CSP_META.test(html)) throw new Error("index.html must carry a Content-Security-Policy meta tag.");
+  const source = (name) => readFileSync(path.join(HERE, "src", name), "utf8");
+  const measure = measureId && measureScript({ area: "setup", id: measureId, words: labelsIn([source("main.ts")], { wordLists: [source("copy.ts")] }) });
+  if (measure) writeFileSync(path.join(outDir, measure.name), measure.code, "utf8");
   const page = html
     .replace(`src="${MAIN_SCRIPT}"`, `src="./${appDir}/web/setup/src/main.js"`)
-    .replace(CSP_META, (_, lead, _old, tail) => `${lead}${setupCsp(config?.origin ?? null)}${tail}`);
+    .replace("</head>", measure ? `  <script src="./${measure.name}" defer></script>\n  </head>` : "</head>")
+    .replace(CSP_META, (_, lead, _old, tail) => `${lead}${setupCsp(config?.origin ?? null, { measure: Boolean(measure) })}${tail}`);
   writeFileSync(path.join(outDir, "index.html"), page, "utf8");
   writeFileSync(
     path.join(outDir, "config.json"),

@@ -1278,6 +1278,23 @@ bool CloudClient::parseOtaStatusSnapshot_(JsonObjectConst source, OtaStatusSnaps
 
 void CloudClient::keepConnectionFor(TaskHandle_t task) { keptTask_ = task; }
 
+void CloudClient::makeRoomWith(std::function<bool()> closeOther) { closeOther_ = std::move(closeOther); }
+
+bool CloudClient::makeRoom() {
+  if (!closeOther_ || keptTask_ == nullptr || xTaskGetCurrentTaskHandle() != keptTask_) {
+    return false;
+  }
+  const uint32_t freeBefore = ESP.getFreeHeap();
+  const uint32_t blockBefore = ESP.getMaxAllocHeap();
+  if (!closeOther_()) {
+    return false;
+  }
+  Serial.printf("Live connection closed for a cloud call: free %u -> %u bytes, largest block %u -> %u\n",
+                static_cast<unsigned>(freeBefore), static_cast<unsigned>(ESP.getFreeHeap()),
+                static_cast<unsigned>(blockBefore), static_cast<unsigned>(ESP.getMaxAllocHeap()));
+  return true;
+}
+
 void CloudClient::dropConnection() {
   if (kept_) {
     kept_->client.stop();
@@ -1323,6 +1340,9 @@ bool CloudClient::postRpc_(const char* rpcName, const String& payload, String& r
   int code = 0;
   for (bool again = true; again;) {
     const bool reused = keep && connection->client.connected();
+    if (!reused && !CloudTiming::roomForTls(ESP.getFreeHeap(), ESP.getMaxAllocHeap())) {
+      makeRoom();
+    }
     if (!reused && !configureSecureHttpClient_(connection->client)) {
       return false;
     }
@@ -1356,6 +1376,10 @@ bool CloudClient::postRpc_(const char* rpcName, const String& payload, String& r
     // The server had closed the kept connection: once more on a new one. No
     // answer in time is different, the server may have done the call.
     again = reused && code <= 0 && code != HTTPC_ERROR_READ_TIMEOUT;
+    // No connection at all: perhaps the memory ran out during the handshake.
+    if (!reused && code == HTTPC_ERROR_CONNECTION_REFUSED && makeRoom()) {
+      again = true;
+    }
   }
   if (outHttpCode) {
     *outHttpCode = code;

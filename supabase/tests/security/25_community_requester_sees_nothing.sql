@@ -8,7 +8,7 @@
 -- gives a requester anything about the board; a refused follow says why.
 -- Also checks the legitimate path: after approval the follower sees the
 -- board through list_following_boards (and nothing on the direct path,
--- second review N2) and, once the follower turns flashes on, its flash
+-- second review N2) and its flash, until the follower turns that off
 -- reaches the follower's own board.
 --
 -- Every zero below has a positive control: the owner reads the same rows
@@ -311,30 +311,30 @@ select pg_temp.assert(:f_memberships = 0 and :f_snapshots = 0 and :f_states = 0 
 select pg_temp.assert(:'f_habit' = 'Secret habit' and :f_weeks = 21,
   format('legitimate path broken after approval: list_following_boards habit=%s weeks=%s', :'f_habit', :f_weeks));
 
--- A community follow does not flash until the follower turns it on.
+-- A new follow flashes from the start (20261223110000), and not once the follower turns it off.
 select pg_temp.as_service();
 set local role service_role;
 select public.queue_friend_celebration_from_device('AO_T25_0001', 't25-owner-token', current_date,
-  date_trunc('week', current_date)::date, 0, 5, pg_temp.board_days(), 'classic', '{}'::jsonb, 'before-opt-in') is not null as q1 \gset
+  date_trunc('week', current_date)::date, 0, 5, pg_temp.board_days(), 'classic', '{}'::jsonb, 'after-approval') is not null as q1 \gset
 reset role;
 select pg_temp.assert(
-  (select count(*) from public.device_commands where device_id = :'requester_device' and kind = 'play_friend_celebration') = 0,
-  'a community follow flashed before the follower turned flashes on'
+  (select count(*) from public.device_commands where device_id = :'requester_device' and kind = 'play_friend_celebration') = 1,
+  'legitimate path broken: an approved follower got no flash'
 );
 
 select pg_temp.sign_in('25000000-0000-4000-8000-00000000000b');
 set local role authenticated;
-select public.set_follow_flash(board_id, true) ->> 'flash_enabled' as opted_in
+select public.set_follow_flash(board_id, false) ->> 'flash_enabled' as still_on
 from public.list_following() where status = 'following' \gset
 reset role;
 
 select pg_temp.as_service();
 set local role service_role;
 select public.queue_friend_celebration_from_device('AO_T25_0001', 't25-owner-token', current_date,
-  date_trunc('week', current_date)::date, 0, 5, pg_temp.board_days(), 'classic', '{}'::jsonb, 'after-approval') is not null as q2 \gset
+  date_trunc('week', current_date)::date, 0, 5, pg_temp.board_days(), 'classic', '{}'::jsonb, 'after-opt-out') is not null as q2 \gset
 reset role;
-select pg_temp.assert(:'opted_in' = 'true'
+select pg_temp.assert(:'still_on' = 'false'
   and (select count(*) from public.device_commands where device_id = :'requester_device' and kind = 'play_friend_celebration') = 1,
-  'legitimate path broken: an approved follower who turned flashes on got no flash');
+  'a follower who turned flashes off still got one');
 
 rollback;

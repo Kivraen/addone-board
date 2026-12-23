@@ -56,13 +56,15 @@ std::string functionBody(const std::string& source, const std::string& signature
 // minute, and a press's upload starts within that plus one retry tick.
 void testBudgets() {
   static_assert(CloudTiming::kTlsHandshakeTimeoutS * 1000UL < 120000UL, "below the framework default");
-  CHECK(CloudTiming::kTlsHandshakeTimeoutS >= 5);  // a real handshake takes 1 to 3 s
+  CHECK(CloudTiming::kTlsHandshakeTimeoutS >= 10);  // a real one takes 4 to more than 5 s
   CHECK(CloudTiming::kTlsHandshakeTimeoutS <= 15);
   CHECK(CloudTiming::kTcpConnectTimeoutMs >= 1000 && CloudTiming::kTcpConnectTimeoutMs <= 10000);
   CHECK(CloudTiming::kTcpConnectTimeoutMs % 1000 == 0);  // WiFiClientSecure::setTimeout takes whole seconds
   CHECK(CloudTiming::kHttpReadTimeoutMs <= 10000);
   CHECK(CloudTiming::kRuntimeSnapshotRetryMs <= 250);
   CHECK(CloudTiming::worstCaseHttpsCallMs() <= 30000);
+  // The watchdog must outlast a handshake that computes without a pause.
+  CHECK(CloudTiming::kTaskWatchdogS >= 2 * CloudTiming::kTlsHandshakeTimeoutS);
   CHECK(CloudTiming::worstCasePressToUploadStartMs() <= 30500);
 }
 
@@ -73,6 +75,10 @@ void testSourcesApplyTheRule(const std::string& firmwareDir) {
   const std::string realtime = readFile(firmwareDir + "/src/realtime_client.cpp");
   const std::string ota = readFile(firmwareDir + "/src/ota_client.cpp");
   CHECK(!cloud.empty() && !realtime.empty() && !ota.empty());
+
+  const std::string start = functionBody(readFile(firmwareDir + "/src/main.cpp"), "void setup()");
+  const size_t watchdog = start.find("esp_task_wdt_init(CloudTiming::kTaskWatchdogS, true)");
+  CHECK(watchdog != std::string::npos && watchdog < start.find("gApp.begin()"));
 
   const std::string httpsSetup = functionBody(cloud, "bool CloudClient::configureSecureHttpClient_(");
   CHECK(httpsSetup.find("setHandshakeTimeout(CloudTiming::kTlsHandshakeTimeoutS)") != std::string::npos);
@@ -173,6 +179,15 @@ void testWaitsForTime() {
   CHECK(!waitsForTime("enter_wifi_recovery", false, 0));
 }
 
+// Found on the test board, 2026-12-23: beside the broker's connection a cloud
+// call had no memory left, so 2.0.0 took the update request and never fetched it.
+void testRoomForTls() {
+  using CloudTiming::roomForTls;
+  CHECK(roomForTls(120000, 60000));
+  CHECK(!roomForTls(120000, 16000));  // free, but in small pieces
+  CHECK(!roomForTls(40000, 30000));
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -185,6 +200,7 @@ int main(int argc, char** argv) {
   testSourcesApplyTheRule(firmwareDir);
   testSnapshotGoesFirst(firmwareDir);
   testPolling();
+  testRoomForTls();
   testWaitsForTime();
   std::printf("cloud timing host tests: %d checks, %d failures\n", gChecks, gFailures);
   return gFailures == 0 ? 0 : 1;

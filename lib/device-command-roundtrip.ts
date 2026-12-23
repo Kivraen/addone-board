@@ -201,12 +201,18 @@ export type TodayToggleOutcome =
     }
   | DeviceCommandProblem;
 
-export type DeviceCommandSent<TReceipt> = { commandId?: string | null; receipt: TReceipt };
+export type DeviceCommandSent<TReceipt> = {
+  commandId?: string | null;
+  /** Replaces the plan's mirror when this try sent something else than planned. */
+  mirrorState?: PendingDeviceMirrorState | null;
+  receipt: TReceipt;
+};
 
 export type DeviceCommandPlan<TReceipt> = {
   /** Defaults to the target device's current runtime revision. */
   baseRevision?: number;
-  send(context: { baseRevision: number; deviceId: string }): Promise<DeviceCommandSent<TReceipt>>;
+  /** `refreshed`: the board as it is now, on the retry after a revision conflict. */
+  send(context: { baseRevision: number; deviceId: string; refreshed?: AddOneDevice }): Promise<DeviceCommandSent<TReceipt>>;
   confirm: {
     connectivityIssuePhase?: ConnectivityIssuePhase;
     /** What "the board took it" looks like in a cloud snapshot. */
@@ -554,18 +560,22 @@ export function createDeviceCommandRunner(ports: DeviceCommandPorts, lanes: Devi
     }
 
     const mirror = plan.mirror;
+    let mirrorState = mirror?.state ?? null;
+    let sentOnRevision = 0;
     const timeoutMs = plan.confirm.timeoutMs ?? DEVICE_COMMAND_WAIT_TIMEOUT_MS;
     let attempts = 0;
 
-    const attempt = async (baseRevision: number): Promise<DeviceCommandOutcome<TReceipt>> => {
+    const attempt = async (baseRevision: number, refreshed?: AddOneDevice): Promise<DeviceCommandOutcome<TReceipt>> => {
       attempts += 1;
       const context = { attempts, deviceId };
       let sent: DeviceCommandSent<TReceipt>;
       try {
-        sent = await plan.send({ baseRevision, deviceId });
+        sent = await plan.send({ baseRevision, deviceId, ...(refreshed ? { refreshed } : {}) });
       } catch (cause) {
         return problemFromFailure({ cause, code: "request_failed" }, context);
       }
+      sentOnRevision = baseRevision;
+      if (sent.mirrorState !== undefined) mirrorState = sent.mirrorState;
 
       const confirmed = (
         confirmedBy: "snapshot" | "command" | "not_required",
@@ -649,7 +659,7 @@ export function createDeviceCommandRunner(ports: DeviceCommandPorts, lanes: Devi
         if (!refreshed.ok) {
           outcome = problemFromFailure(refreshed.failure, { attempts, deviceId });
         } else if (refreshed.device.runtimeRevision !== firstRevision) {
-          outcome = await attempt(refreshed.device.runtimeRevision);
+          outcome = await attempt(refreshed.device.runtimeRevision, refreshed.device);
         }
       }
 
@@ -665,8 +675,8 @@ export function createDeviceCommandRunner(ports: DeviceCommandPorts, lanes: Devi
         const release = mirror.release ?? "on_confirm";
         if (outcome.confirmedBy === "command" && outcome.fallbackFrom === null) {
           // Board applied, snapshot pending: keep (or now show) the mirror until the read model catches up.
-          if (mirror.state && mirror.showFrom === "command_confirmed") {
-            overlay.setPendingMirror(deviceId, mirror.state);
+          if (mirrorState && mirror.showFrom === "command_confirmed") {
+            overlay.setPendingMirror(deviceId, { ...mirrorState, madeOnRevision: sentOnRevision });
           }
         } else if (outcome.confirmedBy !== "snapshot" || outcome.fallbackFrom !== null || release === "on_confirm") {
           overlay.clearPendingMirror(deviceId);

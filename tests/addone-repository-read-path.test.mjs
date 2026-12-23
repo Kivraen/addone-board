@@ -93,6 +93,7 @@ function createBackend() {
   const state = {
     calls: [],
     functions: {},
+    session: { data: { session: { access_token: "test-access" } }, error: null },
     tables: {},
   };
 
@@ -124,6 +125,7 @@ function createBackend() {
 
   state.client = {
     from: (table) => tableQuery(table),
+    auth: { getSession: async () => state.session },
     rpc: (name, args) => answer(state.functions, name, { args }),
   };
 
@@ -296,6 +298,14 @@ test("fetchOwnedDevices with no owned device returns an empty list without loadi
   assert.deepEqual(await repository.fetchOwnedDevices({ userId: USER_ID }), []);
   assert.equal(callCount("device_runtime_snapshots"), 0);
   assert.equal(callCount("list_device_history_metrics_for_user"), 0);
+});
+
+test("fetchOwnedDevices asks nothing while the sign-in can't be renewed: as nobody it would find no boards", async () => {
+  scriptOwnedBackend({});
+  backend.session = { data: { session: null }, error: { message: "Network request failed" } };
+
+  await assert.rejects(repository.fetchOwnedDevices({ userId: USER_ID }), /Network request failed/);
+  assert.deepEqual(backend.calls, []);
 });
 
 // This replaces the source-text check that used to live in

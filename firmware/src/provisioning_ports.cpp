@@ -309,6 +309,11 @@ void ArduinoWifi::joinStored() {
   }
 }
 
+bool ArduinoWifi::linked() {
+  wifi_ap_record_t record;
+  return esp_wifi_sta_get_ap_info(&record) == ESP_OK;
+}
+
 bool ArduinoWifi::connected() {
   return WiFi.status() == WL_CONNECTED;
 }

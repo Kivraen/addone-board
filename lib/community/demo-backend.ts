@@ -3,6 +3,7 @@
 // both ways, a requester sees no board, going public approves requests,
 // leaving makes every board private).
 
+import { CELEBRATION_TRANSITION_OPTIONS } from "@/lib/celebration-transitions";
 import { runtimeConfig } from "@/lib/env";
 import { useCommunityDemoStore } from "@/store/community-demo-store";
 
@@ -253,11 +254,13 @@ export const demoCommunityBackend: CommunityBackend = {
     const added = boards.filter((board) => !state.follows.some((follow) => follow.boardId === board.boardId));
     if (added.length > 0 && simulation === "cap") return "following_limit";
     const since = new Date().toISOString();
+    // As the server: on, with an animation picked at random for this person.
+    const flashTransition = CELEBRATION_TRANSITION_OPTIONS[Math.floor(Math.random() * CELEBRATION_TRANSITION_OPTIONS.length)].id;
     write((current) => ({
       ...current,
       follows: [
         ...current.follows,
-        ...added.map((board) => ({ boardId: board.boardId, ownerUserId: userId, source: "community" as const, flashEnabled: false, since })),
+        ...added.map((board) => ({ boardId: board.boardId, ownerUserId: userId, source: "community" as const, flashEnabled: true, flashTransition, since })),
       ],
     }));
     return boards.length > 0 ? "following" : "unavailable";
@@ -441,13 +444,14 @@ export const demoCommunityBackend: CommunityBackend = {
   async searchBoards(query) {
     await gate("list");
     const state = read();
-    const wanted = query.toLowerCase();
+    const wanted = query.replace(/^@+/, "").toLowerCase();
+    const texts = (board: CommunityBoard) => (query.startsWith("@") ? [] : [board.displayName, board.habitName]);
     return state.people
       .filter((entry) => listable(state, entry, false))
       .flatMap((entry) =>
         entry.boards.flatMap((board, index) => (board.visibility === "public" ? [toBoard(state, entry, index)] : [])),
       )
-      .filter((board) => [board.displayName, board.habitName].some((text) => text?.toLowerCase().includes(wanted)));
+      .filter((board) => board.handle?.startsWith(wanted) || texts(board).some((text) => text?.toLowerCase().includes(wanted)));
   },
 
   async getPerson(handle) {

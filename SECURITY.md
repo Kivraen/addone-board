@@ -18,12 +18,12 @@ Please do not access other people's boards or accounts, change data that is not 
 
 A board you add to an account sends its state to the AddOne server over an encrypted connection, so the app can show it.
 
-- **What is stored:** your email address, the name and photo you choose, the habit and its settings, your time zone, the days and the time of changes, who follows whom, and the board's ID and firmware version. The [privacy policy](https://justadd.one/privacy) says more.
+- **What is stored:** your email address, the name and photo you choose, the habit and its settings, your time zone, the days and the time of changes, who follows whom, and the board's ID and firmware version. If you send "Report a problem" in the app, your text and a few technical details are kept for up to 180 days. The [privacy policy](https://justadd.one/privacy) says more.
 - **Other people can see your board** unless you hide it. [Who sees what](#who-sees-your-board) is below.
 - **The board proves who it is** with a key it made itself. When it joins, it gives our server a copy over the encrypted connection, so the server can recognise it. Someone who has the board and reads its chip can copy the key too.
 - **You can delete the account** in the app or at https://justadd.one/account-deletion. **That also clears its boards:** habit, days and settings are gone, and each board starts like new. A board that is offline is cleared when it connects again.
 - **Don't want any of this?** Set the board up without an account. Then it sends nothing about you or your days.
-- **Updates.** A board in an account can get an AddOne update over the internet, from our server. Nothing is planned right now. A firmware you changed yourself refuses our updates when its version ends in something like `-mine.1` ([how](firmware/DEVELOPING.md)).
+- **Updates.** A board in an account can get an AddOne update over the internet, from our server. A firmware you changed yourself refuses our updates when its version ends in something like `-mine.1` ([how](firmware/DEVELOPING.md)).
 
 ## Who sees your board
 

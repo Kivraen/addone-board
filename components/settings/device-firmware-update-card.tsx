@@ -8,6 +8,7 @@ import {
 } from "@/components/settings/device-settings-scaffold";
 import { Button } from "@/components/ui/button";
 import { showDialog } from "@/lib/dialog";
+import { showProblem } from "@/lib/problem-dialog";
 import { theme } from "@/constants/theme";
 import { useDeviceFirmwareUpdate, isFirmwareUpdateRunning } from "@/hooks/use-device-firmware-update";
 import { withAlpha } from "@/lib/color";
@@ -492,9 +493,10 @@ export function DeviceFirmwareUpdateCard({
             void startUpdate().then(
               () => {},
               (requestError: unknown) => {
-                showDialog(
+                showProblem(
                   "The update didn’t start",
                   requestError instanceof Error ? requestError.message : "The firmware update could not be requested.",
+                  requestError,
                 );
               },
             );

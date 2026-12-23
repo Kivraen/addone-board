@@ -9,16 +9,17 @@ import { Text, useWindowDimensions, View } from "react-native";
 import { BarButton } from "@/components/app/studio-controls";
 import { theme } from "@/constants/theme";
 import { useCommunityActions, useCommunityMe, useCommunityPerson, useFollowerBoards, useFollowing } from "@/hooks/use-community";
+import { useFriends } from "@/hooks/use-friends";
 import { personShareLink } from "@/lib/community/links";
 import { openReportFor } from "@/lib/community/report-target";
-import { BLOCK_COPY, classifyCommunityError, followFlashCopy } from "@/lib/community/rules";
+import { BLOCK_COPY, classifyCommunityError, followFlashCopy, nameWithHandle } from "@/lib/community/rules";
 import type { CommunityPerson } from "@/lib/community/types";
 import { askFirst, showMenu, showToast } from "@/lib/dialog";
 import { triggerNavigationHaptic, triggerPrimaryActionFailureHaptic, triggerPrimaryActionSuccessHaptic } from "@/lib/haptics";
 import { webAppAddress } from "@/lib/web-app";
 import { isWideWebLayout } from "@/lib/web-layout";
 
-import { BoardGrid } from "./board-grid";
+import { BoardRevealSettings } from "./board-reveal-settings";
 import { CommunityBoardCard } from "./community-board-card";
 import { Avatar, Body, Button, CommunityClosedCard, CommunityScreen, LoadingCard, ProblemCard, StateCard, SwitchRow } from "./community-ui";
 import { FollowButton } from "./follow-button";
@@ -37,6 +38,7 @@ export function CommunityPersonScreen() {
   const { person: publicPerson, isLoading, notFound, problem, refetch } = useCommunityPerson(isClosed || loadingMe ? null : handle);
   const following = useFollowing(Boolean(me?.available));
   const followerBoards = useFollowerBoards(Boolean(me?.available));
+  const { sharedBoards } = useFriends({ live: false });
   const actions = useCommunityActions();
   const [blocked, setBlocked] = useState<{ userId: string; name: string; handle: string | null } | null>(null);
   const [flashBusy, setFlashBusy] = useState<string | null>(null);
@@ -122,9 +124,16 @@ export function CommunityPersonScreen() {
   const followedBoards = following.entries.filter((entry) => entry.status === "following" && entry.ownerUserId === userId);
   const boards = [...person.publicBoards, ...shownToMe.filter((board) => !person.publicBoards.some((other) => other.boardId === board.boardId))];
   const flash = followFlashCopy(displayName);
+  // Boards from a share code are in this list too, also when the person isn't followed here.
+  const revealed = isMe ? [] : sharedBoards.filter((board) => board.ownerUserId === userId);
+  // Followed boards without a picture yet have only the switch.
+  const switchOnly = relation === "following" ? followedBoards.filter((entry) => !revealed.some((board) => board.boardId === entry.boardId)) : [];
+  const flashCount = revealed.length + switchOnly.length;
+  const flashTitle = (name?: string) => (flashCount > 1 && name ? `${flash.title}: ${name}` : flash.title);
+  const flashLabel = (name?: string) => `Flash my board when ${displayName} completes${name ? `, ${name}` : ""}`;
 
   async function block() {
-    if (!person || !(await askFirst({ title: `Block ${displayName}?`, body: BLOCK_COPY, confirm: "Block", destructive: true }))) return;
+    if (!person || !(await askFirst({ title: `Block ${nameWithHandle(displayName, person.handle)}?`, body: BLOCK_COPY, confirm: "Block", destructive: true }))) return;
     try {
       await actions.block.mutateAsync(userId);
       triggerPrimaryActionSuccessHaptic();
@@ -167,15 +176,20 @@ export function CommunityPersonScreen() {
   const who = (
     <View style={{ gap: 20 }}>
       <View style={wide ? { gap: 20 } : { flexDirection: "row", alignItems: "center", gap: 16 }}>
-        <Avatar name={displayName} size={wide ? 112 : 72} url={person.avatarUrl} />
-        <Text
-          accessibilityRole="header"
-          numberOfLines={2}
-          selectable
-          style={{ flex: wide ? undefined : 1, color: theme.colors.textPrimary, fontSize: 30, lineHeight: 35, fontWeight: "600", letterSpacing: -0.95 }}
-        >
-          {displayName}
-        </Text>
+        <Avatar name={displayName} size={wide ? 112 : 64} url={person.avatarUrl} />
+        <View style={{ flex: wide ? undefined : 1, minWidth: 0, gap: 3 }}>
+          <Text
+            accessibilityRole="header"
+            numberOfLines={2}
+            selectable
+            style={{ color: theme.colors.textPrimary, fontSize: 30, lineHeight: 35, fontWeight: "600", letterSpacing: -0.95 }}
+          >
+            {displayName}
+          </Text>
+          <Text numberOfLines={1} selectable style={{ color: theme.colors.textSecondary, fontSize: 17, lineHeight: 22, letterSpacing: -0.3 }}>
+            {`@${person.handle}`}
+          </Text>
+        </View>
       </View>
       {isMe ? (
         <Button label="Change your name" onPress={() => router.push("/profile/edit" as Href)} tone="secondary" />
@@ -190,28 +204,32 @@ export function CommunityPersonScreen() {
     </View>
   );
   const theirBoards = boards.length > 0 ? (
-    <BoardGrid>
+    <View style={{ gap: 56 }}>
       {boards.map((board) => (
-        <CommunityBoardCard board={{ ...board, isFollowing: board.isFollowing || relation === "following" }} key={board.boardId} onlyHabit />
+        <CommunityBoardCard board={board} key={board.boardId} onPersonPage />
       ))}
-    </BoardGrid>
+    </View>
   ) : relation !== "following" && !isMe ? (
     <StateCard body="They have no board that everyone can see." icon="grid" title="Nothing to see yet" />
   ) : null;
-  const flashes = relation === "following" && followedBoards.length > 0 ? (
-      <View style={{ gap: 20 }}>
-        {followedBoards.map((entry, index) => {
-          const name = boards.find((board) => board.boardId === entry.boardId)?.habitName;
+  const flashes =
+    flashCount > 0 ? (
+      <View style={{ gap: 24 }}>
+        {revealed.map((board, index) => (
+          <BoardRevealSettings board={board} body={index === 0 ? flash.body : undefined} key={board.id} label={flashLabel(board.habitName)} title={flashTitle(board.habitName)} />
+        ))}
+        {switchOnly.map((entry, index) => {
+          const name = boards.find((board) => board.boardId === entry.boardId)?.habitName ?? undefined;
           return (
             <SwitchRow
-              accessibilityLabel={`Flash my board when ${displayName} completes${name ? `, ${name}` : ""}`}
-              body={index === 0 ? flash.body : undefined}
+              accessibilityLabel={flashLabel(name)}
+              body={index === 0 && revealed.length === 0 ? flash.body : undefined}
               disabled={flashBusy === entry.boardId}
               key={entry.boardId ?? index}
               onChange={(value) => {
                 if (entry.boardId) void toggleFlash(entry.boardId, value);
               }}
-              title={followedBoards.length > 1 && name ? `${flash.title}: ${name}` : flash.title}
+              title={flashTitle(name)}
               value={entry.flashEnabled}
             />
           );
@@ -229,7 +247,9 @@ export function CommunityPersonScreen() {
             {who}
             {flashes}
           </View>
-          <View style={{ flex: 1, minWidth: 0 }}>{theirBoards}</View>
+          <View style={{ flex: 1, minWidth: 0, alignItems: "center" }}>
+            <View style={{ width: "100%", maxWidth: 680 }}>{theirBoards}</View>
+          </View>
         </View>
       </CommunityScreen>
     );

@@ -3,7 +3,7 @@ import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useBoardChoice, useBoardVisibility, useCommunityActions, useFollowing } from "@/hooks/use-community";
 import { useDevices } from "@/hooks/use-devices";
-import { classifyCommunityError, followShowsBoardCopy, followStatusMessage, isShown, UNFOLLOW_COPY } from "@/lib/community/rules";
+import { classifyCommunityError, FOLLOWED_FLASH_NOTICE, followShowsBoardCopy, followStatusMessage, isShown, UNFOLLOW_COPY } from "@/lib/community/rules";
 import { askFirst, showToast } from "@/lib/dialog";
 import { triggerPrimaryActionFailureHaptic, triggerPrimaryActionSuccessHaptic } from "@/lib/haptics";
 
@@ -45,7 +45,8 @@ export function useFollow(props: {
       if (props.isFollowing) {
         await unfollow.mutateAsync(props.userId);
       } else {
-        const message = followStatusMessage(await follow.mutateAsync(props.userId), props.name, {
+        const status = await follow.mutateAsync(props.userId);
+        const message = followStatusMessage(status, props.name, {
           following: entries.filter((entry) => entry.status === "following").length,
           adding: props.boardCount ?? 0,
         });
@@ -53,6 +54,7 @@ export function useFollow(props: {
           tell(message.text);
           return;
         }
+        if (devices.length > 0 && status !== "requested") showToast(FOLLOWED_FLASH_NOTICE);
       }
       triggerPrimaryActionSuccessHaptic();
     } catch (error) {

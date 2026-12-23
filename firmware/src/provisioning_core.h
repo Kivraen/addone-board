@@ -72,6 +72,9 @@ public:
   // The network the radio's own flash config holds. Used only when the saved
   // network could not be read from it (setStoredFallback).
   virtual void joinStored() = 0;
+  // On the network but still without an address: a new join would only start
+  // that wait again.
+  virtual bool linked() { return false; }
   virtual void openHotspot() = 0;
 };
 
@@ -154,9 +157,18 @@ enum class ClaimAnswerResult : uint8_t {
 };
 
 constexpr uint32_t kJoinTimeoutMs = 60000;
+// A join that hears nothing starts again after this long (scan, password and
+// address normally take 2 to 8 s).
+constexpr uint32_t kJoinRetryMs = 20000;
+// The Wi-Fi library tries again by itself after most failures, but not after
+// a refused password (202), so the board does that soon.
+constexpr uint32_t kRefusedRetryMs = 3000;
 constexpr uint32_t kMinuteMs = 60000;
 constexpr uint32_t kDeadlineMinutes = 20;
 constexpr uint8_t kHandshakeFailuresForWrongPassword = 3;
+// ... and over at least this long: a router in a short bad spell refuses the
+// right password too, and the tries come fast.
+constexpr uint32_t kWrongPasswordMinMs = 30000;
 
 // True for the reasons that mean "the router refused the password"
 // (WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT 15, AUTH_FAIL 202, HANDSHAKE_TIMEOUT 204).
@@ -199,6 +211,8 @@ private:
   bool writeAttempt_(const ProvisioningCodec::ProvisionRequest& request);
   void clearAttempt_();
   void startJoin_();
+  void joinAgain_();
+  void retryIn_(uint32_t ms);
   void finalFailure_(EventKind kind, Cause cause);
   void revert_(Cause cause);
   void reopenHotspot_(Cause cause);
@@ -219,7 +233,10 @@ private:
   uint32_t minutes_ = 0;
   uint32_t minuteMarkMs_ = 0;
   uint32_t joinStartedMs_ = 0;
+  uint32_t retryFromMs_ = 0;  // the next try is retryAfterMs_ after this
+  uint32_t retryAfterMs_ = 0;
   uint8_t handshakeFailures_ = 0;
+  uint32_t firstRefusalMs_ = 0;
   uint8_t lastReason_ = 0;
 };
 

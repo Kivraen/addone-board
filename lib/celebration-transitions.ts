@@ -21,7 +21,72 @@ export const DEFAULT_CELEBRATION_TRANSITION: CelebrationTransitionStyle = "colum
 export const DEFAULT_CELEBRATION_TRANSITION_SPEED: CelebrationTransitionSpeed = "balanced";
 export const DEFAULT_CELEBRATION_DWELL_SECONDS = 15;
 
+/** Drawn by firmware 2.1.0 and later; such a board reports animation_caps. */
+const NEW_TRANSITION_OPTIONS: CelebrationTransitionOption[] = [
+  {
+    id: "rearrange",
+    label: "Rearrange",
+    description: "Every light flies to its new place.",
+  },
+  {
+    id: "plus_one",
+    label: "Plus one",
+    description: "The lights form +1, then the next board.",
+  },
+  {
+    id: "fireworks",
+    label: "Fireworks",
+    description: "Three rockets go up. The sparks leave the board behind.",
+  },
+  {
+    id: "heartbeat",
+    label: "Heartbeat",
+    description: "A heart beats twice and opens.",
+  },
+  {
+    id: "gravity",
+    label: "Gravity",
+    description: "Your days drop out, theirs fall into place.",
+  },
+  {
+    id: "slot_machine",
+    label: "Slot machine",
+    description: "Every week spins and stops, one after another.",
+  },
+  {
+    id: "black_hole",
+    label: "Black hole",
+    description: "It all spirals into the middle and comes back different.",
+  },
+  {
+    id: "water_drop",
+    label: "Water drop",
+    description: "One drop, and the rings bring the new board.",
+  },
+  {
+    id: "equalizer",
+    label: "Equalizer",
+    description: "The board dances like music for a moment.",
+  },
+  {
+    id: "snake",
+    label: "Snake",
+    description: "It eats your board and leaves theirs.",
+  },
+  {
+    id: "shooting_stars",
+    label: "Shooting stars",
+    description: "Streaks fall across and leave the board behind.",
+  },
+  {
+    id: "aurora",
+    label: "Aurora",
+    description: "Northern lights drift over both boards.",
+  },
+];
+
 export const CELEBRATION_TRANSITION_OPTIONS: CelebrationTransitionOption[] = [
+  ...NEW_TRANSITION_OPTIONS,
   {
     id: "column_wipe",
     label: "Blade sweep",
@@ -173,4 +238,18 @@ export function getCelebrationTransitionDurationMs(speed: CelebrationTransitionS
 export function getCelebrationPreviewPlaybackMs(speed: CelebrationTransitionSpeed, dwellSeconds: number) {
   const transitionMs = getCelebrationTransitionDurationMs(speed);
   return transitionMs + dwellSeconds * 1000 + transitionMs;
+}
+
+/** Whether a board can play the newer animations (firmware 2.1.0). */
+export function playsNewAnimations(board: { animationCaps?: number | null } | null | undefined) {
+  return (board?.animationCaps ?? 0) >= 1;
+}
+
+/**
+ * What to offer for a board: the newer animations only when it can play them.
+ * One already chosen is always listed, so the choice is never invisible.
+ */
+export function transitionOptionsFor(board: { animationCaps?: number | null } | null | undefined, chosen?: CelebrationTransitionStyle) {
+  if (playsNewAnimations(board)) return CELEBRATION_TRANSITION_OPTIONS;
+  return CELEBRATION_TRANSITION_OPTIONS.filter((option) => option.id === chosen || !NEW_TRANSITION_OPTIONS.includes(option));
 }

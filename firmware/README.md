@@ -15,7 +15,7 @@ npm ci
 
 `addone-esp32dev-public` is the build people install. It holds the public address of the AddOne server and no secrets. A board uses that server only after someone adds it to an account. Without an account it asks the internet only for the time, and only when it has a home Wi-Fi. To use your own server, see [Run your own](../Docs/SELF_HOSTING.md). The other environments in [platformio.ini](platformio.ini) are for the maintainers' own test and production servers and need settings that are not published.
 
-**Before you plug USB into a finished board**, pull its 5 V supply out of the wall and take the 5V and GPIO 5 plugs off the expansion board.
+**Before you plug USB into a finished board**, pull its 5 V supply out of the wall. The other plugs stay on. Don't run a finished board from a computer's USB port at full brightness.
 
 To put your build on a board, make a release folder and the single-file setup page, then open `addone-setup.html` in Chrome or Edge:
 
@@ -23,12 +23,12 @@ To put your build on a board, make a release folder and the single-file setup pa
 node tools/firmware-release/make-web-release.mjs \
   --build-dir firmware/.pio/build/addone-esp32dev-public \
   --boot-app0 ~/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin \
-  --version 2.0.0 --out web-release/2.0.0
+  --version 2.1.3 --out web-release/2.1.3
 node tools/firmware-release/make-offline-setup.mjs \
-  --firmware-dir web-release --version 2.0.0 --out my-build
+  --firmware-dir web-release --version 2.1.3 --out my-build
 ```
 
-Give your own version a higher number that carries `-mine`, such as `2.0.1-mine.1`, in `platformio.ini`, and pass the same here. Then our updates never replace it, and a board without an account takes it over its own Wi-Fi. A board in an account needs USB for it. Never flash one merged image over a board in use: it would wipe the board's identity and days.
+Give your own version a higher number that carries `-mine`, such as `2.1.4-mine.1`, in `platformio.ini`, and pass the same here. Then our updates never replace it, and a board without an account takes it over its own Wi-Fi. A board in an account needs USB for it. Never flash one merged image over a board in use: it would wipe the board's identity and days.
 
 ## Change it
 

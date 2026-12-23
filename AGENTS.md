@@ -69,7 +69,7 @@ A pass looks like this: the Node tests end with `# fail 0`, the type check print
 
 You cannot see the wiring. Go one step at a time, ask what the multimeter shows, and stop when the answer is not the expected one. `hardware/README.md` has the full steps; these rules matter most:
 
-- **Never USB and the 5 V supply at the same time.** Before USB goes in, unplug the supply and take the 5V and GPIO 5 plugs off the expansion board.
+- **Never USB and the 5 V supply at the same time.** Before USB goes in, the supply comes out of the wall. A board you are still building keeps the panel's 5V and GPIO 5 plugs off until its first power-on. A finished board keeps all its plugs on. Don't run a finished board from a computer's USB port at full brightness. If a finished board keeps restarting on USB, or the computer warns about USB power, unplug USB and take those two plugs off.
 - **The supply feeds the LED panel, and the panel's second 5V/GND pair feeds the ESP32.** Current for the lights never goes through the ESP32 or its expansion board.
 - **5 V on a 3.3V pin destroys the ESP32.** Both sit in the same row on the expansion board. Check with the power off that the pin beeps with VIN and not with 3V3.
 - **The clock runs on 3V3**, never 5V: many clock boards would charge a battery that must not be charged.
@@ -81,7 +81,7 @@ You cannot see the wiring. Go one step at a time, ask what the multimeter shows,
 
 - **Ask the person before you install on, or erase, a board that is plugged in.** Do not erase a board in use, and do not flash one merged image over it. That deletes its days. Offer to save the flash first: `esptool.py read_flash 0 0x400000 backup.bin`.
 - Warn people not to hold the button while they plug the board in: from 10 seconds on, that clears the habit and all days.
-- Give your own firmware a higher version number that carries `-mine`, such as `2.0.1-mine.1`. Boards refuse older files over their own Wi-Fi, and `-mine` keeps our updates from replacing it. A board in an account takes firmware only over USB or from our server.
+- Give your own firmware a higher version number that carries `-mine`, such as `2.1.4-mine.1`. Boards refuse older files over their own Wi-Fi, and `-mine` keeps our updates from replacing it. A board in an account takes firmware only over USB or from our server.
 - Pure logic lives in files that also compile on a computer (`*_core`, `board_recipe`, `time_zone`). Put new logic there and add a test in `firmware/test/host/`.
 - Some examples are shared between firmware, app and database, for example in `tests/fixtures/`. Change all sides together.
 - The firmware talks to the project's live server, which real people use. Do not send it test traffic or made-up boards. Test with the pretend board, the simulator or your own server.

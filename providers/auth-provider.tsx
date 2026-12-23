@@ -9,7 +9,8 @@ import { AppRuntimeMode, appRuntimeMode } from "@/lib/env";
 import { hasRememberedLegalAcceptance, rememberLegalAcceptance } from "@/lib/legal-acceptance-memory";
 import { loadReviewerPreviewEnabled, persistReviewerPreviewEnabled } from "@/lib/reviewer-access";
 import { analytics, syncObservabilityIdentity } from "@/lib/observability";
-import { getSupabaseClient } from "@/lib/supabase";
+import { getSupabaseClient, readStoredSession } from "@/lib/supabase";
+import { recoverStoredSession } from "@/lib/stored-session";
 import { webAppAddress } from "@/lib/web-app";
 import {
   fetchProfileLegalAcceptance,
@@ -25,6 +26,11 @@ type LegalAcceptanceStatus = "checking" | "required" | "accepted";
 
 const AUTH_REQUEST_TIMEOUT_MS = 15_000;
 const LEGAL_CHECK_RETRY_MS = 5_000;
+const LEGAL_CHECK_PATIENCE_MS = 3_000;
+const STORED_SESSION_RETRY_MS = 2_000;
+const START_PATIENCE_MS = 4_000;
+// This provider appears only after the check for a too old version, and that wait counts too.
+const APP_STARTED_AT = Date.now();
 
 class AuthRequestTimeoutError extends Error {
   constructor() {
@@ -215,25 +221,70 @@ export function AuthProvider({ children }: PropsWithChildren) {
     }
 
     let mounted = true;
-    const startupTimeout = setTimeout(() => {
-      if (mounted) {
-        setStatus("signedOut");
+    // Set by the first answer, so a slow one can't undo what came after it.
+    let settled = false;
+
+    // The server hasn't answered or can't be reached. Someone with a sign-in on this phone goes
+    // on with it: the client renews it on its own, and signs out only if the server refuses it.
+    async function continueWithStoredSession() {
+      const found = await recoverStoredSession({
+        // The sign-in page meanwhile, so that nobody is stuck. A sign-in there ends the wait.
+        onUnreadable: () => {
+          setLegalAcceptanceStatus("accepted");
+          setStatus("signedOut");
+        },
+        // A timer that ran out in the background fires as soon as the app is back in front.
+        pause: () => new Promise((resolve) => setTimeout(resolve, STORED_SESSION_RETRY_MS)),
+        read: readStoredSession,
+        stillWaiting: () => mounted && !settled,
+      });
+      if (!found) {
+        return;
       }
-    }, 4_000);
+
+      const stored = found.session;
+      settled = true;
+      sessionRef.current = stored;
+      setSession(stored);
+      setPendingEmail(stored?.user.email ?? null);
+      setLegalAcceptanceStatus(stored ? "checking" : "accepted");
+      setStatus(stored ? "signedIn" : "signedOut");
+    }
+
+    const startupTimeout = setTimeout(
+      () => void continueWithStoredSession(),
+      Math.max(500, START_PATIENCE_MS - (Date.now() - APP_STARTED_AT)),
+    );
 
     supabase.auth
       .getSession()
-      .then(({ data }) => {
+      .then(({ data, error }) => {
         if (!mounted) {
           return;
         }
 
         clearTimeout(startupTimeout);
 
+        // A refused sign-in has already been removed from the phone, so this then finds none.
+        if (!data.session && error) {
+          void continueWithStoredSession();
+          return;
+        }
+
+        // Already going on with the stored sign-in: the listener below brings the renewed one.
+        if (settled && !data.session) {
+          return;
+        }
+        settled = true;
+
+        // Already in the app after a slow start: checking the terms again would close the open screen.
+        const isSameUser = Boolean(data.session) && sessionRef.current?.user.id === data.session?.user.id;
         sessionRef.current = data.session ?? null;
         setSession(data.session ?? null);
         setPendingEmail(data.session?.user.email ?? null);
-        setLegalAcceptanceStatus(data.session ? "checking" : "accepted");
+        if (!isSameUser) {
+          setLegalAcceptanceStatus(data.session ? "checking" : "accepted");
+        }
         setStatus(data.session ? "signedIn" : "signedOut");
 
         // Verify the session's user still exists server-side as a background
@@ -267,7 +318,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
                 message.includes("banned");
 
               if (sessionGone) {
-                await supabase.auth.signOut().catch(() => {});
+                await supabase.auth.signOut({ scope: "local" }).catch(() => {});
                 if (!mounted) {
                   return;
                 }
@@ -291,17 +342,23 @@ export function AuthProvider({ children }: PropsWithChildren) {
       .catch(() => {
         if (mounted) {
           clearTimeout(startupTimeout);
-          setLegalAcceptanceStatus("accepted");
-          setStatus("signedOut");
+          void continueWithStoredSession();
         }
       });
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (!mounted) {
         return;
       }
+
+      // The first event also says "no session" when the server just couldn't be reached.
+      // getSession() above decides about the start.
+      if (event === "INITIAL_SESSION" && !nextSession) {
+        return;
+      }
+      settled = true;
 
       const previousSession = sessionRef.current;
       const sameSignedInUser =
@@ -365,7 +422,12 @@ export function AuthProvider({ children }: PropsWithChildren) {
         if (hasAcceptedCurrentLegalVersions(acceptance?.termsVersion, acceptance?.privacyVersion)) {
           void rememberLegalAcceptance(userId);
           setLegalAcceptanceStatus("accepted");
-        } else if (!isRetry && acceptedUserIdRef.current !== userId) {
+        } else if (!acceptance && (await hasRememberedLegalAcceptance(userId))) {
+          // While the sign-in can't be renewed the server is asked as nobody, and finds nothing.
+          if (!cancelled) {
+            setLegalAcceptanceStatus("accepted");
+          }
+        } else if (!cancelled && !isRetry && acceptedUserIdRef.current !== userId) {
           setLegalAcceptanceStatus("required");
         }
       } catch (error) {
@@ -390,8 +452,16 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
     void checkLegalAcceptance(false);
 
+    // Without a connection the check above can take half a minute to give up.
+    const patienceTimer = setTimeout(async () => {
+      if ((await hasRememberedLegalAcceptance(userId)) && !cancelled) {
+        setLegalAcceptanceStatus((current) => (current === "checking" ? "accepted" : current));
+      }
+    }, LEGAL_CHECK_PATIENCE_MS);
+
     return () => {
       cancelled = true;
+      clearTimeout(patienceTimer);
       if (retryTimer) {
         clearTimeout(retryTimer);
       }
@@ -441,7 +511,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
         // legal terms screen with the raw Postgres error.
         const message = error instanceof Error ? error.message : String(error);
         if (message.includes("profile_legal_acceptances_user_id_fkey") || message.toLowerCase().includes("violates foreign key")) {
-          await supabase.auth.signOut().catch(() => {});
+          await supabase.auth.signOut({ scope: "local" }).catch(() => {});
           await teardownSignedInState();
           return "Your account was removed. Sign in again to continue.";
         }
@@ -468,7 +538,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       await persistReviewerPreviewEnabled(false);
 
       if (supabase) {
-        await supabase.auth.signOut();
+        await supabase.auth.signOut({ scope: "local" });
       }
 
       setStatus(supabase ? "signedOut" : "demo");

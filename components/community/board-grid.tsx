@@ -4,8 +4,8 @@ import { useWindowDimensions, View } from "react-native";
 import { isWideWebLayout } from "@/lib/web-layout";
 
 /** Space between two boards in a list. */
-export const BOARD_GAP = 44;
-const COLUMN_GAP = 40;
+export const BOARD_GAP = 18;
+const COLUMN_GAP = 24;
 /** The least width of a board when two or three stand beside each other. */
 const TWO_FROM = 280;
 const THREE_FROM = 360;
@@ -22,12 +22,27 @@ export function BoardGrid({ children }: { children: ReactNode }) {
   return (
     <View
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
-      style={{ flexDirection: "row", flexWrap: "wrap", columnGap: COLUMN_GAP, rowGap: 52, opacity: width > 0 ? 1 : 0 }}
+      style={{ flexDirection: "row", flexWrap: "wrap", columnGap: COLUMN_GAP, rowGap: COLUMN_GAP, opacity: width > 0 ? 1 : 0 }}
     >
       {items.map((item, index) => (
         <View key={index} style={{ width: width > 0 ? column : "100%" }}>
           {item}
         </View>
+      ))}
+    </View>
+  );
+}
+
+/** The lines of a long list: one column on a phone, two on a computer. */
+export function LineGrid({ children }: { children: ReactNode }) {
+  const wide = isWideWebLayout(useWindowDimensions().width);
+  const [width, setWidth] = useState(0);
+  if (!wide) return <View>{children}</View>;
+  const column = width >= 680 ? Math.floor((width - 40) / 2) : width;
+  return (
+    <View onLayout={(event) => setWidth(event.nativeEvent.layout.width)} style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 40, opacity: width > 0 ? 1 : 0 }}>
+      {Children.map(children, (item) => (
+        <View style={{ width: width > 0 ? column : "100%" }}>{item}</View>
       ))}
     </View>
   );

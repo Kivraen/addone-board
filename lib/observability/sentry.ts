@@ -2,6 +2,7 @@ import Constants from "expo-constants";
 
 import { appRuntimeMode, runtimeConfig } from "@/lib/env";
 
+import { scrubBreadcrumb, scrubEvent } from "./privacy-core";
 import { createCrashReporter, type CrashCaptureContext, type CrashReporterClient } from "./crash-reporter-core";
 
 type SentryScope = {
@@ -12,6 +13,8 @@ type SentryScope = {
 type SentryApi = {
   captureException(error: unknown): string | null;
   init(options: {
+    beforeBreadcrumb: typeof scrubBreadcrumb;
+    beforeSend: typeof scrubEvent;
     debug: boolean;
     dsn?: string;
     enabled: boolean;
@@ -59,16 +62,20 @@ export function initializeCrashReporting() {
   didInitializeSentry = true;
 
   Sentry.init({
+    beforeBreadcrumb: (breadcrumb) => scrubBreadcrumb(breadcrumb),
+    beforeSend: (event) => scrubEvent(event),
     debug: runtimeConfig.observabilityDebugEnabled,
     dsn: runtimeConfig.sentryDsn || undefined,
     enabled: runtimeConfig.isSentryConfigured,
-    environment: `${resolveAppVariant()}-${appRuntimeMode}`,
+    // A browser build has no variant: only a published one is told where to send errors.
+    environment: process.env.EXPO_OS === "web" ? "browser" : `${resolveAppVariant()}-${appRuntimeMode}`,
     sendDefaultPii: false,
   });
 
   Sentry.setTags({
     app_variant: resolveAppVariant(),
     runtime_mode: appRuntimeMode,
+    surface: process.env.EXPO_OS === "web" ? "browser" : (process.env.EXPO_OS ?? "app"),
   });
 }
 

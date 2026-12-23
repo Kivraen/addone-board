@@ -5012,6 +5012,10 @@ export type Database = {
           user_id: string
         }[]
       }
+      send_problem_report: {
+        Args: { p_details?: Json; p_message: string }
+        Returns: Json
+      }
       set_active_habit_start_date_from_app: {
         Args: { p_device_id: string; p_habit_started_on_local: string }
         Returns: Json

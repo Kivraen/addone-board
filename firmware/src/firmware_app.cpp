@@ -8,6 +8,7 @@
 #include <esp_wifi.h>
 #include <freertos/task.h>
 
+#include "board_animation.h"
 #include "cloud_config.h"
 #include "cloud_timing.h"
 #include "config.h"
@@ -163,6 +164,11 @@ BoardTransitionStyle parseFriendCelebrationTransitionStyle(const String& value) 
 
   if (value == "comet_overwrite") {
     return BoardTransitionStyle::CometOverwrite;
+  }
+
+  const uint8_t animation = BoardAnimation::find(value.c_str());
+  if (animation < BoardAnimation::kCount) {
+    return static_cast<BoardTransitionStyle>(static_cast<uint8_t>(BoardTransitionStyle::FirstAnimation) + animation);
   }
 
   return BoardTransitionStyle::ColumnWipe;
@@ -365,6 +371,7 @@ String buildSettingsJson(const DeviceSettingsState& settings, BoardRecipe::Id re
     doc["local_start_date"] = startDate;
   }
   doc["recipe_caps"] = BoardRecipe::kCaps;
+  doc["animation_caps"] = BoardAnimation::kCaps;
   if (recipeFallback) {
     doc["recipe_fallback"] = true;
   }
@@ -622,6 +629,7 @@ void FirmwareApp::begin() {
   // interrupted save or clear are removed.
   const ProvisioningCore::Boot provisioningBoot = provisioning_.boot();
   realtimeClient_.begin(identity_, cloudClient_);
+  cloudClient_.makeRoomWith([this]() { return realtimeClient_.close(); });
   rewardEngine_.clear();
 
   const bool trackerShiftedAtBoot =
@@ -936,7 +944,9 @@ bool FirmwareApp::handleFactoryQa_() {
     if (serialSetup_.push(next) == SerialSetup::Dispatcher::Route::Qa) {
       const String commandLine(serialSetup_.qaLine());
       if (!Bench::handle(commandLine)) {
+#if !defined(ADDONE_SMALL_SLOT)  // the factory test needs USB, and USB brings the full build
         processFactoryQaCommand_(commandLine);
+#endif
       }
     }
   }
@@ -1399,13 +1409,13 @@ void FirmwareApp::applyProvisioningOutcome_() {
     pendingSetupGrant_ = SetupGrant::None;
     recoveryRequestedAtBoot_ = false;
     markRuntimeSnapshotDirty_();
-    startRecoveryVisualCompletion_();
     ignoreRecoveryCommandsUntilMs_ = millis() + kRecoveryCommandCooldownMs;
     if (hasAuthoritativeTime_()) {
       if (prepareTrackerForCurrentTime_()) {
         markRuntimeSnapshotDirty_();
       }
       enterState_(FirmwareState::Tracking);
+      startRecoveryVisualCompletion_();  // after enterState_, which clears it
     } else {
       enterState_(FirmwareState::TimeInvalid);
     }
@@ -1575,6 +1585,10 @@ void FirmwareApp::ProvisioningGlue::onEvent(const ProvisioningCore::Event& event
           app_.apServer_.stop();
         }
         app_.setRecoveryVisualStage_(RecoveryVisualStage::WifiConnected);
+        // Drawn now: the claim that follows keeps this task busy for seconds.
+        app_.boardRenderer_.renderRecoveryState(
+            RecoveryVisualStage::WifiConnected,
+            app_.deviceSettings_.resolveBrightness(app_.ambientLight_.normalized01()));
       }
       break;
     case EventKind::WifiFailed:
@@ -3521,6 +3535,9 @@ void FirmwareApp::tickTracking_() {
       }
 
       const bool shortPress = buttonInput_.consumeShortPress();
+      if (shortPress) {
+        clearRecoveryVisual_();  // today's light shows at once
+      }
       if (onboardingVisualActive_) {
         if (shortPress) {
           dismissOnboardingVisual_(false);
@@ -3651,15 +3668,19 @@ void FirmwareApp::tickFriendCelebration_() {
     return;
   }
 
-  while (buttonInput_.consumeShortPress()) {
-  }
-
   if (!friendCelebrationPlayback_.active) {
     enterState_(FirmwareState::Tracking);
     return;
   }
 
   const uint8_t brightness = deviceSettings_.resolveBrightness(ambientLight_.normalized01());
+  if (buttonInput_.hasShortPress()) {
+    // A press ends the flash. It stays queued, so Tracking counts it for today.
+    boardRenderer_.renderFrame(friendCelebrationPlayback_.ownerFrame, brightness);
+    enterState_(FirmwareState::Tracking);
+    return;
+  }
+
   const unsigned long elapsedMs = millis() - friendCelebrationPlayback_.startedAtMs;
   const unsigned long dissolveDurationMs = friendCelebrationPlayback_.dissolveDurationMs;
   const unsigned long dwellDurationMs = friendCelebrationPlayback_.dwellDurationMs;

@@ -1,13 +1,15 @@
 import { Image } from "expo-image";
 import { memo, useId, useMemo } from "react";
 import { View } from "react-native";
-import Svg, { Defs, Ellipse, G, LinearGradient, Path, RadialGradient, Rect, Stop } from "react-native-svg";
+import Svg, { Defs, Ellipse, G, Path, RadialGradient, Stop } from "react-native-svg";
 
 import { BOARD_PHOTO_HEIGHT, BOARD_PHOTO_WIDTH, columnFrame, lightGroups } from "@/lib/board-photo";
 import type { BoardPalette, PixelCellState } from "@/types/addone";
 
 const EMPTY_BOARD = require("../../assets/board/board-front.webp");
-const FLOOR = 110;
+const FLOOR = 120;
+// In a browser the lights leave no color on the table: under a few single lights it looks like stripes.
+const LIGHT_ON_TABLE = process.env.EXPO_OS !== "web";
 
 /**
  * The real board as a still picture with this board's lights on it. Home draws
@@ -26,7 +28,7 @@ export const BoardPhoto = memo(function BoardPhoto({
   /** While loading, or for a board that is hidden. */
   dimmed?: boolean;
   palette: BoardPalette;
-  /** Light of the bottom row on the table in front of it. */
+  /** The table under the board; on a phone also the soft light of the bottom row on it. */
   reflection?: boolean;
 }) {
   const id = useId().replace(/[^a-zA-Z0-9]/g, "");
@@ -43,19 +45,20 @@ export const BoardPhoto = memo(function BoardPhoto({
         <Svg height="100%" style={{ position: "absolute" }} viewBox={`0 0 ${BOARD_PHOTO_WIDTH} ${height}`} width="100%">
           <Defs>
             <RadialGradient cx="50%" cy="50%" id={`floor${id}`} rx="50%" ry="50%">
-              <Stop offset="0" stopColor="#3A3D42" stopOpacity="0.55" />
+              <Stop offset="0" stopColor="#3A3D42" stopOpacity="0.4" />
               <Stop offset="1" stopColor="#3A3D42" stopOpacity="0" />
             </RadialGradient>
-            {groups.map((group, index) => (
-              <LinearGradient id={`glow${id}${index}`} key={group.color} x1="0" x2="0" y1="0" y2="1">
-                <Stop offset="0" stopColor={group.color} stopOpacity="0.34" />
+            {LIGHT_ON_TABLE && groups.map((group, index) => (
+              <RadialGradient cx="50%" cy="50%" id={`glow${id}${index}`} key={group.color} rx="50%" ry="50%">
+                <Stop offset="0" stopColor={group.color} stopOpacity="0.24" />
+                <Stop offset="0.5" stopColor={group.color} stopOpacity="0.1" />
                 <Stop offset="1" stopColor={group.color} stopOpacity="0" />
-              </LinearGradient>
+              </RadialGradient>
             ))}
           </Defs>
           <Ellipse cx={BOARD_PHOTO_WIDTH / 2} cy={458} fill={`url(#floor${id})`} rx={600} ry={92} />
-          {groups.map((group, index) =>
-            group.floor.map((x) => <Rect fill={`url(#glow${id}${index})`} height={88} key={x} width={32} x={x - 16} y={468} />),
+          {LIGHT_ON_TABLE && groups.map((group, index) =>
+            group.floor.map((x) => <Ellipse cx={x} cy={500} fill={`url(#glow${id}${index})`} key={x} rx={31} ry={64} />),
           )}
         </Svg>
       ) : null}

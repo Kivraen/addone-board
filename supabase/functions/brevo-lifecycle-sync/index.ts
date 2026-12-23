@@ -7,6 +7,7 @@ import {
   parseIntegerEnv,
   sha256Hex,
 } from "../_shared/email-utils.ts";
+import { sendProblemReports, type ProblemReport } from "../_shared/problem-email.ts";
 import { sendPendingReports, type PendingReport } from "../_shared/report-email.ts";
 
 type EmailOutboxRow = {
@@ -842,6 +843,60 @@ async function emailPendingReports() {
   );
 }
 
+// A mail that is still refused after this long is given up. The report itself stays saved.
+const PROBLEM_REPORT_MAIL_DAYS = 7;
+
+async function emailProblemReports() {
+  if (!canTouchBrevo(reportsEmail)) {
+    return { blocked: true, reason: "test_only_guard" };
+  }
+
+  return sendProblemReports(
+    {
+      countTry: async (id, tries) => {
+        const { error } = await supabase.from("problem_reports").update({ tries }).eq("id", id);
+        if (error) {
+          throw new Error(error.message);
+        }
+      },
+      emailOf: async (userId) => {
+        const { data } = await supabase.auth.admin.getUserById(userId);
+        return data.user?.email ?? null;
+      },
+      listPending: async () => {
+        const { data, error } = await supabase
+          .from("problem_reports")
+          .select("id, user_id, message, details, tries, created_at")
+          .eq("notify_state", "pending")
+          .gte("created_at", new Date(Date.now() - PROBLEM_REPORT_MAIL_DAYS * 86_400_000).toISOString())
+          .order("tries", { ascending: true })
+          .order("created_at", { ascending: true })
+          .limit(20);
+        if (error) {
+          throw new Error(error.message);
+        }
+        return (data ?? []) as ProblemReport[];
+      },
+      markSent: async (id) => {
+        const { error } = await supabase.from("problem_reports").update({ notify_state: "sent" }).eq("id", id);
+        if (error) {
+          throw new Error(error.message);
+        }
+      },
+    },
+    (email) =>
+      brevoFetch("/smtp/email", {
+        body: JSON.stringify({
+          ...email,
+          sender: { email: fromEmail, name: "AddOne" },
+          tags: ["addone_problem"],
+          to: [{ email: reportsEmail }],
+        }),
+        method: "POST",
+      }),
+  );
+}
+
 async function enqueueDueLifecycleEmails(limit: number) {
   const { data, error } = await supabase.rpc("enqueue_due_lifecycle_emails", {
     p_limit: limit,
@@ -889,14 +944,18 @@ Deno.serve(async (request) => {
   // No email to any user: reports go to support, and people who deleted their
   // account are removed from Brevo. One failing does not stop the other.
   if (action === "email_reports") {
-    const [reports, deletions] = await Promise.allSettled([emailPendingReports(), purgeDeletedContacts()]);
+    const [reports, problems, deletions] = await Promise.allSettled([
+      emailPendingReports(),
+      emailProblemReports(),
+      purgeDeletedContacts(),
+    ]);
     const outcome = (result: PromiseSettledResult<unknown>) =>
       result.status === "fulfilled"
         ? result.value
         : { error: result.reason instanceof Error ? result.reason.message : String(result.reason) };
-    const failed = reports.status === "rejected" || deletions.status === "rejected";
+    const failed = [reports, problems, deletions].some((result) => result.status === "rejected");
     return jsonResponse(
-      { deletion_purge: outcome(deletions), mode: sendMode, reports: outcome(reports) },
+      { deletion_purge: outcome(deletions), mode: sendMode, problems: outcome(problems), reports: outcome(reports) },
       failed ? 500 : 200,
     );
   }

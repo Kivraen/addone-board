@@ -218,7 +218,23 @@ void Core::startJoin_() {
   phase_ = Phase::Joining;
   joinStartedMs_ = clock_.nowMs();
   emit_(EventKind::WifiConnecting, Cause::None, false);
-  radio_.join(request_.wifiSsid, request_.wifiPassword);
+  joinAgain_();
+}
+
+void Core::retryIn_(uint32_t ms) {
+  retryFromMs_ = clock_.nowMs();
+  retryAfterMs_ = ms;
+}
+
+void Core::joinAgain_() {
+  retryIn_(kJoinRetryMs);
+  if (phase_ == Phase::Joining) {
+    radio_.join(request_.wifiSsid, request_.wifiPassword);
+  } else if (hasSaved_) {
+    radio_.join(saved_.ssid, saved_.pass);
+  } else {
+    radio_.joinStored();
+  }
 }
 
 void Core::finalFailure_(EventKind kind, Cause cause) {
@@ -242,11 +258,7 @@ void Core::revert_(Cause cause) {
   phase_ = Phase::Reverting;
   joinStartedMs_ = clock_.nowMs();
   emit_(EventKind::Reverted, cause, true);
-  if (hasSaved_) {
-    radio_.join(saved_.ssid, saved_.pass);
-  } else {
-    radio_.joinStored();
-  }
+  joinAgain_();
 }
 
 void Core::reopenHotspot_(Cause cause) {
@@ -275,11 +287,19 @@ void Core::onWifiDisconnected(uint8_t reason) {
   if (phase_ != Phase::Joining && phase_ != Phase::Reverting) {
     return;
   }
+  retryIn_(reason == 202 ? kRefusedRetryMs : kJoinRetryMs);
   if (!isHandshakeFailure(reason)) {
     handshakeFailures_ = 0;  // "in a row": any other failure breaks the run
     return;
   }
-  if (++handshakeFailures_ < kHandshakeFailuresForWrongPassword) {
+  if (handshakeFailures_ == 0) {
+    firstRefusalMs_ = clock_.nowMs();
+  }
+  if (handshakeFailures_ < kHandshakeFailuresForWrongPassword) {
+    ++handshakeFailures_;
+  }
+  if (handshakeFailures_ < kHandshakeFailuresForWrongPassword ||
+      static_cast<uint32_t>(clock_.nowMs() - firstRefusalMs_) < kWrongPasswordMinMs) {
     return;
   }
   if (phase_ == Phase::Joining) {
@@ -348,9 +368,12 @@ void Core::tick() {
     // Not final: a router back from a power cut can take minutes.
     emit_(EventKind::WifiFailed, Cause::None, false);
     joinStartedMs_ = now;
-    radio_.join(request_.wifiSsid, request_.wifiPassword);
+    joinAgain_();
   } else if (phase_ == Phase::Reverting && static_cast<uint32_t>(now - joinStartedMs_) >= kJoinTimeoutMs) {
     reopenHotspot_(Cause::NoNetwork);
+  } else if ((phase_ == Phase::Joining || (phase_ == Phase::Reverting && hasSaved_)) &&
+             static_cast<uint32_t>(now - retryFromMs_) >= retryAfterMs_ && !radio_.linked()) {
+    joinAgain_();
   }
 }
 

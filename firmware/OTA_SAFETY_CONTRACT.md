@@ -32,11 +32,13 @@ Two layouts can take field OTA. They hold the same things; only the slot size di
 | `addone-dual-ota-v1` | `0x140000` (1,310,720 bytes) | every board flashed before 2.0.0 | [partitions/addone_ota.csv](partitions/addone_ota.csv) |
 | `addone-dual-ota-v2` | `0x1F0000` (2,031,616 bytes) | every board flashed over USB with 2.0.0 or later | [partitions/addone_ota_v2.csv](partitions/addone_ota_v2.csv) |
 
-v2 uses the file partition that the firmware never used. Rules (the maintainer agreed to the larger slots, 2026-12-21):
+v2 uses the file partition that the firmware never used. Rules:
 - An OTA update never changes the layout. A USB install from the setup page moves a v1 board to v2 and keeps its ID, Wi-Fi and days, because board storage (`0x9000`-`0xE000`) is in the same place in both.
 - The same image runs on both. The board reads its layout from its own partition table (`runningOtaLayout()`), never from a constant in the image.
 - A release for v1 suits both layouts. A release for v2 suits v2 boards only (`src/ota_layout.h`).
 - An image over 1,310,720 bytes must be released as v2. Boards still on v1 then get nothing over the air until they are updated over USB.
+
+- `addone-esp32dev-public-small` is the release for boards still on v1 (`ADDONE_SMALL_SLOT`). Release it as v1, on an allowlist: a v2 board that took it would lose its web app on the home network. The slot leaves about 7 KB for later versions; after that these boards need USB once. Build it on Linux and check the size of `firmware.bin` itself (at most 1,310,720 bytes): built on a Mac it is about 11.5 KB bigger, and PlatformIO still says SUCCESS.
 
 Both layouts reserve:
 - `otadata` for ESP32 OTA boot state
@@ -127,7 +129,7 @@ The new image must remain provisional until all of the following succeed:
 - device identity and persisted auth state load successfully from NVS
 - persisted runtime state and device settings load successfully
 - a previously provisioned device does not fall back into `SetupRecovery`
-- the main firmware state resolves to either `Tracking` or `TimeInvalid`
+- the main firmware state resolves to either `Tracking` or `TimeInvalid` (a reward or a friend's flash started from `Tracking` counts as `Tracking`)
 - the main loop remains alive without panic, watchdog reset, or reboot for the confirmation window
 
 Frozen launch values:

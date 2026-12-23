@@ -30,21 +30,27 @@ export const HANDLE_CHANGE_DAYS = 30;
  * that plays flashes: at most perBoardPerDay in total
  * (community_settings.flash_max_per_recipient_per_day) and perPersonPerDay
  * from any one person. Changing a flash switch is limited per hour
- * (flash_setting_changes_per_hour).
+ * (flash_setting_changes_per_hour). Nothing plays in the quiet hours, in the
+ * time zone of the board that would play it (flash_quiet_start, flash_quiet_end).
  */
 export const FLASH_LIMITS = {
   perPersonPerDay: 5,
   perBoardPerDay: 20,
   settingChangesPerHour: 60,
+  quietFrom: "10 PM",
+  quietTo: "7 AM",
 } as const;
 
 /** What the per-follow switch on a person page does, in plain words. */
 export function followFlashCopy(name: string) {
   return {
     title: "Flash my board when they complete",
-    body: `Your board plays a short light show when ${name} completes a day, at any hour. At most ${FLASH_LIMITS.perPersonPerDay} times a day.`,
+    body: `${name}'s board shows on yours for a moment when they complete a day. At most ${FLASH_LIMITS.perPersonPerDay} times a day, and not between ${FLASH_LIMITS.quietFrom} and ${FLASH_LIMITS.quietTo}.`,
   };
 }
+
+/** Said once after a follow, to someone with a board: a new follow starts with its flash on. */
+export const FOLLOWED_FLASH_NOTICE = "Their check-ins show on your board. Change it on their page.";
 
 /**
  * The per-board switch on a board's visibility screen. It is the receiving
@@ -53,7 +59,7 @@ export function followFlashCopy(name: string) {
  */
 export const BOARD_FLASH_COPY = {
   title: "Play flashes on this board from people I follow",
-  body: "When someone you follow completes a day and you turned their flash on, this board plays a short light show. Off keeps this board still.",
+  body: "When someone you follow completes a day, their board shows on this one for a moment. Off keeps this board still.",
 };
 
 // ---------------------------------------------------------------------------
@@ -291,6 +297,11 @@ export function searchText(typed: string): string | null {
 // ---------------------------------------------------------------------------
 // People: who I follow, who follows me
 // ---------------------------------------------------------------------------
+
+/** A person in a sentence: names repeat, so the @username goes with it. */
+export function nameWithHandle(name: string, handle: string | null | undefined): string {
+  return handle ? `${name} (@${handle})` : name;
+}
 
 /** One row a person, however many boards the follow covers, newest first. */
 export function onePerPerson<T extends { userId: string }>(entries: T[]): T[] {

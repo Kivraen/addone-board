@@ -53,6 +53,7 @@ public:
   void keepStoredConfig(bool keep) { keepStored_ = keep; }
   void join(const char* ssid, const char* pass) override;
   void joinStored() override;
+  bool linked() override;
   bool connected() override;
   bool writesToFlash() override;
   // From the main loop: one disconnect reason the Wi-Fi task reported.

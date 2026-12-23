@@ -34,7 +34,8 @@ import {
 import {
   DEVICE_OFFLINE_MESSAGE,
   NO_ACTIVE_DEVICE_MESSAGE,
-  requireConfirmed,
+  requireConfirmed as requireConfirmedOutcome,
+  requireRestored as requireRestoredOutcome,
   SNAPSHOT_REFRESH_TIMEOUT_MESSAGE,
 } from "@/lib/device-command-messages";
 import {
@@ -43,7 +44,8 @@ import {
   getDayStateByLocalDate,
 } from "@/lib/device-history-view";
 import { areCustomPalettesEqual, sanitizeCustomPalette } from "@/lib/device-settings";
-import { analytics } from "@/lib/observability";
+import { type HistorySave, requireSameHabit } from "@/lib/history-save";
+import { analytics, failures } from "@/lib/observability";
 import { findUnfinishedSetup } from "@/lib/owned-boards";
 import {
   displayOwnedDevice,
@@ -68,6 +70,26 @@ import {
 } from "@/types/addone";
 
 type DeviceRemovalProgressState = "idle" | "removing_offline" | "sending_reset" | "waiting_for_board";
+
+// The board can refuse a command, or not answer, after its request went through. No
+// query or mutation fails then, so it is noted here for Sentry and "Report a problem".
+const requireConfirmed: typeof requireConfirmedOutcome = (outcome, messages) => {
+  try {
+    return requireConfirmedOutcome(outcome, messages);
+  } catch (error) {
+    failures.note(error, "board");
+    throw error;
+  }
+};
+
+const requireRestored: typeof requireRestoredOutcome = (outcome, messages) => {
+  try {
+    return requireRestoredOutcome(outcome, messages);
+  } catch (error) {
+    failures.note(error, "board");
+    throw error;
+  }
+};
 
 function randomHexSegment(length: number) {
   let output = "";
@@ -331,6 +353,8 @@ function useOwnedDeviceReadModel() {
       activeDeviceId: model.activeDevice?.id ?? null,
       allDevices: model.allDevices,
       devices: model.devices,
+      // False until a first list arrived, also while a phone without a connection isn't even asking.
+      hasLoaded: mode !== "cloud" || devicesQuery.data !== undefined,
       isAuthenticated,
       isError: mode === "cloud" ? devicesQuery.isError : false,
       error: mode === "cloud" ? devicesQuery.error : null,
@@ -757,7 +781,7 @@ export function useDeviceActions() {
     },
   ) => {
     const timeoutMessage = options?.errorMessage ?? SNAPSHOT_REFRESH_TIMEOUT_MESSAGE;
-    requireConfirmed(
+    requireConfirmedOutcome(
       await commands.refreshSnapshot({
         connectivityIssuePhase: options?.connectivityIssuePhase,
         deviceId,
@@ -964,20 +988,25 @@ export function useDeviceActions() {
     const timeoutMs = options?.timeoutMs ?? 12_000;
     const startedAt = Date.now();
 
-    while (Date.now() - startedAt < timeoutMs) {
-      const command = await fetchDeviceCommandStatus(commandId);
-      if (command.status === "applied") {
-        return command;
+    try {
+      while (Date.now() - startedAt < timeoutMs) {
+        const command = await fetchDeviceCommandStatus(commandId);
+        if (command.status === "applied") {
+          return command;
+        }
+
+        if (command.status === "failed" || command.status === "cancelled") {
+          throw new Error(command.last_error ?? options?.errorMessage ?? "The device rejected the test celebration.");
+        }
+
+        await sleep(LIVE_WAIT_CACHE_POLL_MS);
       }
 
-      if (command.status === "failed" || command.status === "cancelled") {
-        throw new Error(command.last_error ?? options?.errorMessage ?? "The device rejected the test celebration.");
-      }
-
-      await sleep(LIVE_WAIT_CACHE_POLL_MS);
+      throw new Error(options?.errorMessage ?? "The device did not start the test celebration in time.");
+    } catch (error) {
+      failures.note(error, "board");
+      throw error;
     }
-
-    throw new Error(options?.errorMessage ?? "The device did not start the test celebration in time.");
   };
 
   const applySettingsPatch = async (
@@ -1103,7 +1132,7 @@ export function useDeviceActions() {
   };
 
   const restoreRecoveringBoard = async (deviceId?: string) => {
-    requireConfirmed(
+    requireRestored(
       await commands.run({
         plan: () => ({
           confirm: {
@@ -1129,7 +1158,7 @@ export function useDeviceActions() {
     sourceBoardId?: string | null;
     targetDeviceId?: string;
   }) => {
-    const outcome = requireConfirmed(
+    const outcome = requireRestored(
       await commands.run<Awaited<ReturnType<typeof restoreOwnedBoardToDeviceFromApp>>>({
         plan: (targetDevice) => {
           const mirrorSourceDevice =
@@ -1235,7 +1264,7 @@ export function useDeviceActions() {
           timeoutMs?: number;
         },
       ) => undefined,
-      setActiveHabitStartDate: async (_habitStartedOnLocal: string, _deviceId?: string) => null as AddOneDevice | null,
+      setActiveHabitStartDate: async (_habitStartedOnLocal: string, _draftedOn: Pick<AddOneDevice, "historyEraStartedAt" | "id">) => null as AddOneDevice | null,
       isUpdatingHabitStartDate: false,
       restoreBoardFromSnapshot: async (_source: OnboardingRestoreSource, _deviceId?: string) => undefined,
       restoreOwnedBoard: async (_params?: { sourceBoardId?: string | null; sourceDeviceId?: string | null; targetDeviceId?: string }) => undefined,
@@ -1250,43 +1279,41 @@ export function useDeviceActions() {
 
   return {
     applySettingsDraft,
+    /** `rebuild` makes the save again for a board that changed meanwhile, so nothing done there is undone. */
     commitHistoryDraft: async (
-      updates: HistoryDraftUpdate[],
+      draft: HistorySave,
       baseRevision: number,
       deviceId?: string,
-      options?: {
-        currentWeekStart?: string | null;
-        pendingMirror?: PendingDeviceMirrorState;
-        weekTargets?: number[] | null;
-      },
+      rebuild?: (board: AddOneDevice) => HistorySave,
     ) => {
       const targetDevice = requireLiveDevice(resolveDevice(deviceId));
-      if (updates.length === 0 && !options?.weekTargets) {
+      if (draft.updates.length === 0 && !draft.weekTargets) {
         return;
       }
 
       requireConfirmed(
-        await commands.run({
+        await commands.run<HistorySave>({
           plan: () => ({
             // The editor's revision, not the device's: the draft was built against it.
             baseRevision,
             confirm: {
-              matches: (device) => deviceMatchesHistory(device, updates) && deviceMatchesWeekTargets(device, options?.weekTargets),
+              matches: (device, { receipt }) => deviceMatchesHistory(device, receipt.updates) && deviceMatchesWeekTargets(device, receipt.weekTargets),
               signals: "snapshot_or_command",
             },
             // Shown only once the board has applied the draft and the snapshot is still catching up.
-            mirror: { showFrom: "command_confirmed", state: options?.pendingMirror ?? null },
+            mirror: { showFrom: "command_confirmed", state: draft.pendingMirror },
             retryOnConflict: true,
-            send: async ({ baseRevision: revision, deviceId: targetDeviceId }) => {
+            send: async ({ baseRevision: revision, deviceId: targetDeviceId, refreshed }) => {
+              const save = (refreshed && rebuild?.(refreshed)) ?? draft;
               const result = await historyDraftMutation.mutateAsync({
                 baseRevision: revision,
-                currentWeekStart: options?.currentWeekStart ?? null,
+                currentWeekStart: save.currentWeekStart,
                 deviceId: targetDeviceId,
                 draftId: makeClientEventId(),
-                updates,
-                weekTargets: options?.weekTargets ?? null,
+                updates: save.updates,
+                weekTargets: save.weekTargets,
               });
-              return { commandId: result.command_id ?? null, receipt: result };
+              return { commandId: result.command_id ?? null, mirrorState: save.pendingMirror, receipt: save };
             },
           }),
           target: { deviceId: targetDevice.id, fresh: false, requireLive: true },
@@ -1535,8 +1562,10 @@ export function useDeviceActions() {
         timeoutMs?: number;
       },
     ) => saveHabitMetadataWithOptionalSettings(params, options),
-    setActiveHabitStartDate: async (habitStartedOnLocal: string, deviceId?: string) => {
-      const targetDevice = await resolveFreshLiveDevice(deviceId);
+    setActiveHabitStartDate: async (habitStartedOnLocal: string, draftedOn: Pick<AddOneDevice, "historyEraStartedAt" | "id">) => {
+      const targetDevice = await resolveFreshLiveDevice(draftedOn.id);
+      // A start can only be moved back, so a new habit must not get the old one's.
+      requireSameHabit(draftedOn, targetDevice);
       clearPendingMirror(targetDevice.id);
       const result = await setHabitStartDateMutation.mutateAsync({
         deviceId: targetDevice.id,

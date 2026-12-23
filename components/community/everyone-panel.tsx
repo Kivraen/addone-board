@@ -1,11 +1,12 @@
-// Everyone: every shown board, the people I follow first, then the latest
-// active, a page at a time. The order and what is left out come from the
-// server. The search above it finds a shown board by name or habit.
+// Everyone: people to meet, the latest active first, a page at a time, each
+// with the same card. Who I already follow is under Following and is left out
+// here. The order comes from the server. The search above it finds any shown
+// board, also of people I follow, by name, @username or habit.
 
 import { useIsFocused } from "@react-navigation/native";
 import { useRouter, type Href } from "expo-router";
-import { useEffect, useState } from "react";
-import { Platform, Pressable, TextInput, type TextStyle, View } from "react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Keyboard, Platform, Pressable, TextInput, type TextStyle, View } from "react-native";
 
 import { Appear } from "@/components/ui/appear";
 import { Icon } from "@/components/ui/icon";
@@ -14,6 +15,7 @@ import { useBoardSearch, useEveryone } from "@/hooks/use-community";
 import { withAlpha } from "@/lib/color";
 import { personRoute } from "@/lib/community/links";
 import { BOARD_SEARCH_MAX, searchText } from "@/lib/community/rules";
+import { toMeet } from "@/lib/community/today";
 import type { CommunityBoard } from "@/lib/community/types";
 import { triggerNavigationHaptic } from "@/lib/haptics";
 
@@ -23,6 +25,8 @@ import { Button, Notice, ProblemCard, StateCard } from "./community-ui";
 import { FollowButton } from "./follow-button";
 
 const SEARCH_AFTER_MS = 400;
+/** Fewer new people than this, and the next page is read without being asked. */
+const ENOUGH = 4;
 // The whole field shows the focus; the browser would frame the text alone.
 const NO_OUTLINE = Platform.OS === "web" ? ({ outlineStyle: "none" } as unknown as TextStyle) : null;
 
@@ -47,6 +51,8 @@ function BoardList({ boards }: { boards: CommunityBoard[] }) {
             board.handle
               ? () => {
                   triggerNavigationHaptic();
+                  // Otherwise the search takes the keyboard back on the way back here.
+                  Keyboard.dismiss();
                   router.push(personRoute(board.handle!) as Href);
                 }
               : undefined
@@ -57,7 +63,7 @@ function BoardList({ boards }: { boards: CommunityBoard[] }) {
   );
 }
 
-export function SearchField({ onChange, value }: { onChange: (value: string) => void; value: string }) {
+export function SearchField({ hint = "Name, @username or habit", onChange, value }: { hint?: string; onChange: (value: string) => void; value: string }) {
   const [isFocused, setIsFocused] = useState(false);
   return (
     <View
@@ -73,14 +79,14 @@ export function SearchField({ onChange, value }: { onChange: (value: string) => 
     >
       <Icon color={theme.colors.textTertiary} name="search" size={17} />
       <TextInput
-        accessibilityLabel="Search by name or habit"
+        accessibilityLabel={hint}
         autoCapitalize="none"
         autoCorrect={false}
         maxLength={BOARD_SEARCH_MAX}
         onBlur={() => setIsFocused(false)}
         onChangeText={onChange}
         onFocus={() => setIsFocused(true)}
-        placeholder="Search by name or habit"
+        placeholder={hint}
         placeholderTextColor={theme.colors.textTertiary}
         returnKeyType="search"
         style={{ flex: 1, minWidth: 0, minHeight: 44, color: theme.colors.textPrimary, fontFamily: theme.typography.body.fontFamily, fontSize: 17, letterSpacing: -0.3, ...NO_OUTLINE }}
@@ -118,20 +124,39 @@ function AllBoards() {
   const isFocused = useIsFocused();
   const everyone = useEveryone({ poll: isFocused });
 
-  if (everyone.isLoading) {
+  // Followed from here, a person stays in place until this list opens again.
+  const before = useRef<string[]>([]);
+  const people = useMemo(() => {
+    const list = toMeet(everyone.boards, before.current);
+    before.current = list.map((board) => board.boardId);
+    return list;
+  }, [everyone.boards]);
+
+  // The server lists who I follow first: read on until there is someone new.
+  const { hasMore, isFetchingMore, loadMore, loadMoreProblem } = everyone;
+  const isLooking = people.length < ENOUGH && hasMore && !loadMoreProblem;
+  useEffect(() => {
+    if (isLooking && !isFetchingMore) loadMore();
+  }, [isFetchingMore, isLooking, loadMore]);
+
+  if (everyone.isLoading || (people.length === 0 && isLooking)) {
     return <BoardsLoading />;
   }
   if (everyone.problem && everyone.boards.length === 0) {
     return <ProblemCard onRetry={() => void everyone.refetch()} problem={everyone.problem} />;
   }
-  if (everyone.boards.length === 0) {
-    return <StateCard body="Other people’s boards show up here once they have logged a day." icon="grid" title="Nobody else here yet" />;
+  if (people.length === 0 && !loadMoreProblem) {
+    return everyone.boards.length > 0 ? (
+      <StateCard body="New people show up here once they have logged a day." icon="people" title="You follow everyone" />
+    ) : (
+      <StateCard body="Other people’s boards show up here once they have logged a day." icon="grid" title="Nobody else here yet" />
+    );
   }
 
   return (
     <>
       <Appear>
-        <BoardList boards={everyone.boards} />
+        <BoardList boards={people} />
       </Appear>
       {everyone.loadMoreProblem ? <Notice text={everyone.loadMoreProblem.title} tone="error" /> : null}
       {everyone.hasMore ? (

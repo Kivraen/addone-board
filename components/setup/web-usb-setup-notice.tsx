@@ -81,6 +81,6 @@ export function WebUsbSetupNotice({ kind }: { kind: "add" | "reconnect" }) {
   );
 }
 
-// The same warning as the setup page's first screen (START.wired in web/setup/src/copy.ts).
+// The same words as on the setup page's first screen (START in web/setup/src/copy.ts).
 const WIRED_BOARD_FIRST =
-  "Is the board already wired to its lights? Unplug its 5 V supply first, then take the 5V and GPIO 5 plugs off the expansion board. Only then plug in USB.";
+  "Unplug the board's 5 V supply before you plug in USB.";

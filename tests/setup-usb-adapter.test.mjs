@@ -81,6 +81,26 @@ test("boot noise and log lines before the first answer do not hide the board's v
   assert.equal(result.eraseRequired, false);
 });
 
+test("the probe waits for a 2.x board that answers only after its start pattern", async () => {
+  const probeOf = async (version) => {
+    const board = await fake.createFakeBoard({ random: seeded(), scenario: "update", speed: 0, startMs: 200, version });
+    const device = usb.createUsbSetup({
+      fetchPart: board.fetchPart,
+      openLoader: board.openLoader,
+      release: board.release,
+      requestPort: board.requestPort,
+      timing: { ...FAST, slowListenMs: 600 },
+    });
+    await device.connect();
+    return device.flasher.probe();
+  };
+  const slow = await probeOf("2.1.0");
+  assert.match(slow.bootLines.join("\n"), /AddOne firmware 2\./);
+  assert.equal(slow.info?.firmware_version, "2.1.0");
+  // 1.x has no start pattern: no longer wait.
+  assert.equal((await probeOf("1.0.2")).info, null);
+});
+
 test("a damaged line is sent again with the same id and answered once", async () => {
   const { board, device } = await setupFor("noisy");
   await device.connect();

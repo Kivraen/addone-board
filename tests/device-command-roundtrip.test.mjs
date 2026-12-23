@@ -921,12 +921,12 @@ test("run: two-signal command confirmed by the command row; mirror shows from th
   assert.equal(outcome.status, "confirmed");
   assert.equal(outcome.confirmedBy, "command");
   assert.ok(elapsedMs < 500);
-  assert.deepEqual(world.overlayState.mirror[DEVICE_ID], { name: "Chess" });
+  assert.deepEqual(world.overlayState.mirror[DEVICE_ID], { madeOnRevision: 10, name: "Chess" });
   assert.deepEqual(world.snapshotRequests, []);
 
   await world.clock.advance(12_500);
   assert.deepEqual(world.snapshotRequests, [DEVICE_ID], "asked the board to publish once the snapshot wait gave up");
-  assert.deepEqual(world.overlayState.mirror[DEVICE_ID], { name: "Chess" }, "mirror stays for the read model to drop");
+  assert.deepEqual(world.overlayState.mirror[DEVICE_ID], { madeOnRevision: 10, name: "Chess" }, "mirror stays for the read model to drop");
 });
 
 test("run: two-signal command where the snapshot wins clears the mirror immediately", async () => {
@@ -1117,6 +1117,55 @@ test("run: retryOnConflict retries once with the refreshed revision", async () =
     { baseRevision: 11, name: "Chess" },
   ]);
   assert.deepEqual(world.overlayState.conflict, {});
+});
+
+test("run: the retry hands over the board as it is now, the first try doesn't", async () => {
+  const world = createWorld({ board: { revision: 11 }, cloud: { runtimeRevision: 10 } });
+  world.clock.at(200, () => world.publishSnapshot());
+  const seen = [];
+  const command = renameCommand(world, "Chess", { confirm: { signals: "snapshot_or_command" }, retryOnConflict: true });
+  const plan = command.plan();
+  await world.clock.settle(
+    world.runner.run({
+      ...command,
+      plan: () => ({
+        ...plan,
+        send: (context) => {
+          seen.push(context.refreshed?.runtimeRevision ?? null);
+          return plan.send(context);
+        },
+      }),
+    }),
+  );
+  assert.deepEqual(seen, [null, 11]);
+});
+
+test("run: after a retry the mirror is the one of what was sent, and a newer board replaces it", async () => {
+  const world = createWorld({ behaviour: { publishSnapshots: false }, board: { revision: 11 }, cloud: { runtimeRevision: 10 } });
+  world.clock.at(200, () => world.publishSnapshot());
+  const command = renameCommand(world, "Chess", {
+    confirm: { signals: "snapshot_or_command" },
+    mirror: { showFrom: "command_confirmed", state: { name: "First try" } },
+    retryOnConflict: true,
+  });
+  const plan = command.plan();
+  const { value: outcome } = await world.clock.settle(
+    world.runner.run({
+      ...command,
+      plan: () => ({
+        ...plan,
+        send: async (context) => ({ ...(await plan.send(context)), ...(context.refreshed ? { mirrorState: { name: "Second try" } } : {}) }),
+      }),
+    }),
+  );
+  assert.equal(outcome.confirmedBy, "command");
+  const mirror = world.overlayState.mirror[DEVICE_ID];
+  assert.deepEqual(mirror, { madeOnRevision: 11, name: "Second try" });
+
+  const board = { name: "Whatever the board says", runtimeRevision: 12 };
+  assert.equal(historyView.applyPendingMirrorState(board, mirror), board);
+  assert.equal(historyView.deviceMatchesPendingMirrorState(board, mirror), true, "dropped, though it never matches");
+  assert.equal(historyView.applyPendingMirrorState({ ...board, runtimeRevision: 11 }, mirror).name, "Second try");
 });
 
 test("run: conflict with no newer revision to retry on, or a second conflict, is a typed conflict", async () => {
@@ -1342,4 +1391,35 @@ test("messages: requireConfirmed returns confirmed outcomes and throws the trans
     () => messages.requireConfirmed({ attempts: 1, deviceId: DEVICE_ID, phase: "command", status: "unconfirmed" }, { timeout: "late" }),
     /^Error: late$/,
   );
+});
+
+test("messages: a failed History save never shows the server's or the board's own error text", () => {
+  const say = (text, isStartSaved = false) => messages.historySaveProblem(new Error(text), { isStartSaved });
+  const raw = "week_targets must be a 21-entry array of weekly targets between 1 and 7.";
+  assert.equal(say(raw), "Something went wrong, and your days are not saved. Your changes are still on this page, so you can try again.");
+  assert.match(say(raw, true), /your days are not saved\. The earlier start is saved\./);
+  assert.match(say("Failed to apply one or more history updates."), /^Something went wrong/);
+  assert.match(say(messages.DEVICE_OFFLINE_MESSAGE), /^Your board is offline/);
+  // Trying again can't help here, so it doesn't say so.
+  assert.equal(say(messages.NEW_HABIT_STARTED_MESSAGE), "A new habit was started on this board. The days on this page belong to the old habit, so they are not saved. Go back and open History again.");
+  // The days may still arrive.
+  assert.match(say("The device did not confirm the saved history draft in time."), /may not be saved/);
+  assert.match(say("Your board didn't confirm the new start day. Try saving again."), /may not be saved/);
+  for (const text of ["Failed to fetch", "The network connection was lost.", "The Internet connection appears to be offline."]) assert.match(say(text), /connection was lost.*may not be saved/);
+});
+
+test("messages: a restore the board hasn't answered says the days are safe; one that was never sent, or refused, doesn't", () => {
+  const timeout = "The device did not finish recovering in time.";
+  const textOf = (outcome) => {
+    try {
+      messages.requireRestored(outcome, { timeout });
+    } catch (error) {
+      return error.message;
+    }
+    return null;
+  };
+  assert.equal(textOf({ phase: "confirm", status: "unconfirmed" }), messages.RESTORE_WAITING_MESSAGE);
+  assert.equal(textOf({ phase: "snapshot_refresh", status: "unconfirmed" }), messages.SNAPSHOT_REFRESH_TIMEOUT_MESSAGE);
+  assert.equal(textOf({ failure: { code: "command_rejected", detail: null, seenBy: "command" }, status: "failed" }), timeout);
+  assert.equal(textOf({ status: "confirmed" }), null);
 });

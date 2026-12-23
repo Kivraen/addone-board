@@ -25,6 +25,7 @@ import { isDevicePendingRemoval } from "@/lib/device-removal";
 import { deviceHistoryPath, deviceRecoveryPath, deviceResetHistoryPath, deviceRestorePath, deviceSettingsSectionPath } from "@/lib/device-routes";
 import { getPaletteLabel } from "@/lib/device-settings";
 import { showDialog } from "@/lib/dialog";
+import { showProblem } from "@/lib/problem-dialog";
 import { useBoardStyle } from "@/store/board-style";
 import { EMPTY_DEVICE_PALETTE_LABELS, usePaletteLabelStore } from "@/store/palette-label-store";
 import { DeviceFirmwareProofScenario } from "@/types/addone";
@@ -63,6 +64,10 @@ export default function DeviceSettingsOverviewRoute() {
   const removeActionDisabled = devicePendingRemoval || isRemovingDeviceFromApp;
 
   function handleFactoryResetAndRemove() {
+    if (mode === "demo") {
+      showDialog("This is a sample board", "It stays here so you can look around. A board of your own can be removed on this page.");
+      return;
+    }
     const title = `Remove ${device.name}?`;
     const message = device.isLive
       ? "The board is reset and leaves your account."
@@ -90,9 +95,10 @@ export default function DeviceSettingsOverviewRoute() {
               });
             },
             (error: unknown) => {
-              showDialog(
+              showProblem(
                 "The board wasn’t removed",
                 error instanceof Error ? error.message : "Check your connection and try again.",
+                error,
               );
             },
           );

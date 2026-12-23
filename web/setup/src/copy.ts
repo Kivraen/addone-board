@@ -63,10 +63,10 @@ export const START = {
   // Shown on a narrow screen that is not Android (Android has its own note).
   narrowNote: "On a phone? Open this page on a computer instead: the board connects to it with a USB cable.",
   plugIn: "Plug the board in with a USB data cable, then connect.",
-  // Two supplies must not meet, and USB must not feed the whole LED panel
-  // through the ESP32 (build guide, "Change settings or update").
-  // In plain sight, because most boards arrive here already wired.
-  supply: "Before USB goes in: the board's 5 V supply is unplugged, and the panel's 5V and GPIO 5 plugs are off the expansion board.",
+  // Two supplies must not meet. In plain sight, because most boards arrive here already wired.
+  supply: "Unplug the board's 5 V supply before you plug in USB.",
+  // Only while building: a finished board keeps its plugs on.
+  building: "Building a new board? Leave the panel's 5V and GPIO 5 plugs off for now. The guide says when they go on.",
 } as const;
 
 // Said on the last screen of a setup over USB.
@@ -88,10 +88,18 @@ export const SHOWING = {
 export const WIRED_AFTER = {
   steps: [
     "Unplug USB.",
-    "First build? Go on with \"First power-on\" in the guide. It measures the supply before the panel's plugs go on.",
-    "A board you used before? Put the 5V and GPIO 5 plugs back on the same pins, then plug in the 5 V supply.",
+    // Before the supply: people follow the list from the top.
+    "First build? Leave the 5 V supply out and go on with \"First power-on\" in the guide. It measures the supply before the panel's plugs go on.",
+    "Finished board? Plug in its 5 V supply.",
   ],
   title: "What comes next",
+} as const;
+
+// The board needs 9 to 10 seconds. A lost answer on the cable is asked for again after 15.
+export const SCAN = {
+  long: "Still looking. You can wait, or choose Other network and type its name.",
+  longAfterMs: 15_000,
+  looking: "Looking for Wi-Fi networks. This takes about 10 seconds.",
 } as const;
 
 // The start page after Cancel while the board was joining the Wi-Fi.
@@ -599,18 +607,16 @@ export function habitSaveMessage(code: HabitSaveFailure): string {
 // Under the drawing of the board: whose lights they are, and what they mean.
 // (page-rules.ts boardPicture)
 export const BOARD_CAPTIONS: Record<BoardCaption, string> = {
-  checking: "Reading your board.",
+  checking: "Reading your board. Its lights can go off for a moment.",
   days: "Your board and its days.",
   empty: "This board is empty, so its lights are off.",
-  habit_goal: "Reach your goal, and the week gets its green light.",
-  habit_simple: "One light for every day you do it.",
-  installing: "This picture shows the install. The lights on your board can stay off until it restarts.",
-  joined: "Green: your board is on the Wi-Fi.",
+  installing: "Your board doesn't light up during this step. That's normal.",
+  joined: "Your board is on the Wi-Fi.",
   joining: "Your board is joining the Wi-Fi.",
   keeps_days: "Your board keeps its days.",
-  no_days: "Your board is ready. It has no days yet.",
+  no_days: "Your board is dark because it has no days yet. That's normal.",
   not_connected: "Not connected yet.",
-  press: "Press the button on your board, and today's light comes on.",
+  press: "Your board is dark now. Press its button, and today's light comes on.",
   setup: "Blue: your board is ready for setup.",
   starting: "Your board is starting. These four lights come on first.",
   stopped: "Setup has stopped.",

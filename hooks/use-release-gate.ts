@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Platform } from "react-native";
 import * as Application from "expo-application";
 
+import { followReleaseGate } from "@/lib/release-gate";
 import { getSupabaseClient } from "@/lib/supabase";
 
 export type ReleaseGateStatus = "checking" | "ok" | "force-update" | "unavailable";
@@ -15,6 +16,7 @@ export type ReleaseGate = {
 };
 
 const FALLBACK_INSTALLED_VERSION = "0.0.0";
+const GATE_PATIENCE_MS = 3_000;
 
 function parseSemver(value: string | null | undefined): [number, number, number] | null {
   if (!value) {
@@ -77,23 +79,19 @@ export function useReleaseGate(): ReleaseGate {
       return;
     }
 
-    let cancelled = false;
+    const failOpen = () => setGate((current) => ({ ...current, status: "unavailable" }));
 
-    void (async () => {
-      try {
-        const { data, error } = await supabase
+    return followReleaseGate({
+      ask: () =>
+        supabase
           .from("app_release_gates")
           .select("min_version, app_store_url, force_update_message")
           .eq("platform", platform)
-          .maybeSingle();
-
-        if (cancelled) {
-          return;
-        }
-
+          .maybeSingle(),
+      onAnswer: ({ data, error }) => {
         if (error) {
           // Fail-open: don't lock users out on a transient backend error.
-          setGate((current) => ({ ...current, status: "unavailable" }));
+          failOpen();
           return;
         }
 
@@ -109,16 +107,10 @@ export function useReleaseGate(): ReleaseGate {
           appStoreUrl,
           message,
         });
-      } catch {
-        if (!cancelled) {
-          setGate((current) => ({ ...current, status: "unavailable" }));
-        }
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
+      },
+      onUnavailable: failOpen,
+      patienceMs: GATE_PATIENCE_MS,
+    });
   }, [installedVersion, nativeVersion]);
 
   return gate;

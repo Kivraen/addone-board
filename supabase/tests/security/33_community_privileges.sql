@@ -60,7 +60,8 @@ insert into c1_internal_functions values
   ('community_name_skeleton'), ('community_name_mixed_script'), ('community_viewer_is_legacy'),
   ('community_board_activity_changed'), ('lift_expired_community_hides'),
   ('community_bridge_done'), ('community_board_card_rows'), ('community_name_fold'),
-  ('community_guard_membership_via_community');
+  ('community_guard_membership_via_community'), ('random_flash_transition'),
+  ('board_plays_new_animations'), ('fit_animation_to_board');
 
 -- Run as the caller (current_user), or pure: no definer needed.
 create temp table c1_invoker_functions (name text primary key);

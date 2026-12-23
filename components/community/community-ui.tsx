@@ -290,7 +290,7 @@ export function PersonRow(props: {
   return (
     <Pressable
       accessibilityHint="Opens their page"
-      accessibilityLabel={props.displayName}
+      accessibilityLabel={[props.displayName, props.handle ? `@${props.handle}` : null].filter(Boolean).join(", ")}
       accessibilityRole="button"
       onPress={() => {
         triggerNavigationHaptic();

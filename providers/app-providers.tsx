@@ -1,12 +1,12 @@
 import NetInfo from "@react-native-community/netinfo";
-import { focusManager, onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { focusManager, MutationCache, onlineManager, QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { PropsWithChildren, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 
 import { BootScreen } from "@/components/app/boot-screen";
 import { ReleaseGateScreen } from "@/components/app/release-gate-screen";
 import { useReleaseGate } from "@/hooks/use-release-gate";
-import { analytics } from "@/lib/observability";
+import { analytics, failures } from "@/lib/observability";
 import { CloudRealtimeProvider } from "@/providers/cloud-realtime-provider";
 import { AuthProvider } from "@/providers/auth-provider";
 
@@ -29,6 +29,9 @@ export function AppProviders({ children }: PropsWithChildren) {
   const [queryClient] = useState(
     () =>
       new QueryClient({
+        // Every failed save and read passes here, whatever the screen then shows.
+        mutationCache: new MutationCache({ onError: (error) => failures.note(error, "save") }),
+        queryCache: new QueryCache({ onError: (error) => failures.note(error, "read") }),
         defaultOptions: {
           queries: {
             refetchOnReconnect: true,

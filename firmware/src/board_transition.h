@@ -32,6 +32,8 @@ enum class BoardTransitionStyle : uint8_t {
   SpiralCollapse = 13,
   GlitchOverwrite = 14,
   CometOverwrite = 15,
+  // From here on: BoardAnimation::Id, in the same order.
+  FirstAnimation = 16,
 };
 
 enum class BoardTransitionDirection : uint8_t {

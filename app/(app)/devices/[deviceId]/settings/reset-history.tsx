@@ -11,7 +11,8 @@ import { useDeviceActions } from "@/hooks/use-devices";
 import { resolveBoardMode } from "@/lib/board";
 import { boardSupportsModes } from "@/lib/board-recipe";
 import { deviceSettingsPath } from "@/lib/device-routes";
-import { askFirst, showDialog, showToast } from "@/lib/dialog";
+import { askFirst, showToast } from "@/lib/dialog";
+import { showProblem } from "@/lib/problem-dialog";
 import { normalizeHabitNameForSave, normalizeMinimumGoalForSave } from "@/lib/habit-details";
 import type { BoardMode } from "@/types/addone";
 
@@ -64,9 +65,10 @@ export default function ResetHistoryRoute() {
       showToast("New habit started");
       router.replace("/");
     } catch (error) {
-      showDialog(
+      showProblem(
         "The new habit didn’t start",
         error instanceof Error ? error.message : "Check that the board is online and try again.",
+        error,
       );
     }
   }

@@ -62,9 +62,9 @@ Then build it and pack it for the setup page:
 node tools/firmware-release/make-web-release.mjs \
   --build-dir firmware/.pio/build/addone-esp32dev-public \
   --boot-app0 ~/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin \
-  --version 2.0.0 --out web-release/2.0.0
+  --version 2.1.3 --out web-release/2.1.3
 node tools/firmware-release/make-web-release.mjs point-latest \
-  --firmware-dir web-release --version 2.0.0
+  --firmware-dir web-release --version 2.1.3
 ```
 
 Use the version set for `addone-esp32dev-public` in `firmware/platformio.ini`.
@@ -79,7 +79,7 @@ cp -R web-release web/setup/dist/firmware
 node web/setup/serve.mjs
 ```
 
-**A finished board must be off its power supply before USB goes in.** Pull the 5 V supply out of the wall and take the 5V and GPIO 5 plugs off the expansion board. The [build guide](../hardware/README.md) explains why. This goes for every time you plug a board in below, also for updates and for reading its log.
+**A finished board must be off its power supply before USB goes in.** Pull the 5 V supply out of the wall. The other plugs stay on. Don't run a finished board from a computer's USB port at full brightness. The [build guide](../hardware/README.md) explains why. This goes for every time you plug a board in below, also for updates and for reading its log.
 
 Open `http://localhost:5174` in Chrome or Edge, plug in a board and follow the steps. That is enough for a home server. To let others use it, put `web/setup/dist/` on any static web host with HTTPS, and send the same headers as `web/setup/serve.mjs`.
 

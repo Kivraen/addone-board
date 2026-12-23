@@ -1,5 +1,6 @@
 import { REALTIME_SUBSCRIBE_STATES, RealtimeChannel } from "@supabase/supabase-js";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo } from "react";
 
 import { useAuth } from "@/hooks/use-auth";
@@ -18,6 +19,7 @@ import {
   removeViewerFromOwnerSharing,
 } from "@/lib/friends-state";
 import { COMMUNITY_MEMBERSHIP_PREFIX, followingBoardEntity } from "@/lib/community/board-entity";
+import { demoAvatarUrl } from "@/lib/community/demo-avatars";
 import { COMMUNITY_BOARD_REMOVE_MESSAGE, flashPathFor, mergeFollowingBoards } from "@/lib/community/rules";
 import type { FollowingBoard } from "@/lib/community/types";
 import { getSupabaseClient } from "@/lib/supabase";
@@ -196,8 +198,8 @@ function demoSharedBoards(): SharedBoard[] {
   // weeks, one "off" week each) so screenshots look like real social
   // data instead of a fresh board.
   //
-  // No photos: initials only, as in lib/community/demo-community.ts, so the
-  // sample data loads nothing from other hosts and shows no real people.
+  // The pictures are generated and part of the app (lib/community/demo-avatars.ts),
+  // so the sample data loads nothing from other hosts and shows no real people.
   const today = new Date().toISOString().slice(0, 10);
   const nowIso = new Date().toISOString();
 
@@ -272,7 +274,7 @@ function demoSharedBoards(): SharedBoard[] {
       boardId: "board-morgan-1",
       ownerUserId: "demo-morgan",
       ownerName: "Morgan Lee",
-      ownerAvatarUrl: null,
+      ownerAvatarUrl: demoAvatarUrl("demo-morgan"),
       habitName: "Morning Stretch",
       habitStartedOnLocal: morganHabitStart,
       syncState: "online",
@@ -302,7 +304,7 @@ function demoSharedBoards(): SharedBoard[] {
       boardId: "board-jordan-1",
       ownerUserId: "demo-jordan",
       ownerName: "Jordan Park",
-      ownerAvatarUrl: null,
+      ownerAvatarUrl: demoAvatarUrl("demo-jordan"),
       habitName: "Evening Run",
       habitStartedOnLocal: jordanHabitStart,
       syncState: "online",
@@ -332,7 +334,7 @@ function demoSharedBoards(): SharedBoard[] {
       boardId: "board-emily-1",
       ownerUserId: "demo-emily",
       ownerName: "Emily Chen",
-      ownerAvatarUrl: null,
+      ownerAvatarUrl: demoAvatarUrl("demo-emily"),
       habitName: "Read 10 pages",
       habitStartedOnLocal: emilyHabitStart,
       syncState: "online",
@@ -369,7 +371,11 @@ export function formatFriendsError(error: unknown, fallback: string) {
   return error.message || fallback;
 }
 
-export function useFriends() {
+/**
+ * `live: false` for pages above People: that tab stays mounted and already listens for changes. The
+ * channels are shared by name, so a second listener that closes would take the first one's away.
+ */
+export function useFriends({ live = true }: { live?: boolean } = {}) {
   const { activeDeviceId, isLoading: isLoadingDevices } = useDevices();
   const { mode, status, user } = useAuth();
   const queryClient = useQueryClient();
@@ -391,7 +397,8 @@ export function useFriends() {
     enabled: mode === "demo" || isCloudSignedIn,
     queryFn: async () => {
       if (mode === "demo") {
-        return demoSharedBoards();
+        // What was changed in the sample stays until it is left.
+        return queryClient.getQueryData<SharedBoard[]>(viewerBoardsKey) ?? demoSharedBoards();
       }
 
       const nextBoards = await fetchSharedBoards(user!.id);
@@ -477,7 +484,7 @@ export function useFriends() {
   }, [queryClient, viewerBoardsKey]);
 
   useEffect(() => {
-    if (!isCloudSignedIn || !user?.id) {
+    if (!live || !isCloudSignedIn || !user?.id) {
       return;
     }
 
@@ -612,7 +619,7 @@ export function useFriends() {
         void supabase.removeChannel(channel);
       }
     };
-  }, [activeDeviceId, isCloudSignedIn, refetchOwnerSharing, refetchViewerBoards, sharedBoardIds, user?.id]);
+  }, [activeDeviceId, isCloudSignedIn, live, refetchOwnerSharing, refetchViewerBoards, sharedBoardIds, user?.id]);
 
   const approveRequestMutation = useMutation({
     mutationFn: async (requestId: string) => {
@@ -826,10 +833,13 @@ export function useFriends() {
     onError: (_error, _params, context) => {
       if (context?.previousCommunity) {
         queryClient.setQueryData<FollowingBoard[]>(communityBoardsKey, context.previousCommunity);
+        void queryClient.invalidateQueries({ queryKey: communityBoardsKey });
         return;
       }
       if (context?.previousBoards) {
         queryClient.setQueryData<SharedBoard[]>(viewerBoardsKey, context.previousBoards);
+        // Another board's change may have been saved meanwhile.
+        void queryClient.invalidateQueries({ queryKey: viewerBoardsKey });
       }
     },
     onSuccess: async (_membership, params) => {
@@ -889,5 +899,20 @@ export function useFriends() {
     sharingState: ownerSharing,
     viewerSharedBoards: sharedBoards,
     viewerSharedBoardsError: viewerBoardsQuery.error,
+  };
+}
+
+/** The followed board a page is about, by the membership id in its address. */
+export function useFollowedBoard() {
+  const { membershipId } = useLocalSearchParams<{ membershipId?: string }>();
+  const community = useCommunityMe();
+  const { hasCommunity, hasLoadedCommunityBoards, communityBoardsProblem, isLoadingViewerBoards, refreshCommunityBoards, refreshViewerBoards, sharedBoards } = useFriends({ live: false });
+  const board = sharedBoards.find((item) => item.viewerMembershipId === membershipId) ?? null;
+  // The boards of people I follow come in their own read, after the community answered.
+  const isWaitingForCommunity = community.isLoading || (hasCommunity && !hasLoadedCommunityBoards && !communityBoardsProblem);
+  return {
+    board,
+    isLoading: isLoadingViewerBoards || isWaitingForCommunity,
+    refresh: () => void Promise.all([refreshViewerBoards(), refreshCommunityBoards()]),
   };
 }

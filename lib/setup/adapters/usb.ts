@@ -14,7 +14,7 @@
 // Never logs a command line: setup_provision carries the Wi-Fi password and
 // the claim token.
 
-import { PARTITION_TABLE_OFFSET, PARTITION_TABLE_READ_BYTES, STORAGE_BYTES, STORAGE_START, partitionTableMatches } from "../firmware-plan";
+import { detectAddOne, PARTITION_TABLE_OFFSET, PARTITION_TABLE_READ_BYTES, STORAGE_BYTES, STORAGE_START, partitionTableMatches } from "../firmware-plan";
 import { localCommand, localSettingsFromInfo } from "../local";
 import type { LocalSettings } from "../local";
 import { encodeCommand, LineDecoder, MAX_SEND_ATTEMPTS, nextExchangeStep } from "../serial-protocol";
@@ -125,6 +125,8 @@ export interface UsbTiming {
   infoWindowMs: number;
   // Probe: listen this long after the reset for an AddOne sign (design 1.1 step 3).
   listenMs: number;
+  // Probe: the longest wait for a board whose boot line says 2.0.0 or later.
+  slowListenMs: number;
   // Probe: ask setup_info this long after the reset (after the boot lines).
   probeAskAfterMs: number;
   // EN held low for the reset pulse.
@@ -143,6 +145,7 @@ export const DEFAULT_USB_TIMING: UsbTiming = {
   probeAskAfterMs: 1_200,
   resetPulseMs: 100,
   saveTimeoutMs: 10_000,
+  slowListenMs: 8_000,
   scanTimeoutMs: 15_000,
 };
 
@@ -572,6 +575,15 @@ export function createUsbSetup(options: UsbAdapterOptions): UsbSetup {
       } catch (error) {
         const fault = usbFaultOf(error);
         if (fault === "disconnected" || fault === "cancelled") throw error;
+      }
+      if (!info && Number(detectAddOne(lines).version?.split(".")[0] ?? 0) >= 2) {
+        // 2.1.0 and 2.1.1 answer only after their start pattern (about 4.5 s).
+        try {
+          info = boardInfoFromResult(await request("setup_info", {}, Math.max(1, timing.slowListenMs - (now() - started)), 1));
+        } catch (error) {
+          const fault = usbFaultOf(error);
+          if (fault === "disconnected" || fault === "cancelled") throw error;
+        }
       }
       const left = timing.listenMs - (now() - started);
       if (left > 0 && !info) await pause(left);

@@ -50,11 +50,11 @@ select public.claim_device_for_user('70000000-0000-4000-8000-00000000000a', 'AO_
 select board_id as b1 from public.devices where id = :'d1' \gset
 select pg_temp.try_as('70000000-0000-4000-8000-00000000000a', $$select (public.join_community('t70o', 'Owner', true) ->> 'status') || '/' || (public.set_board_visibility('$$ || :'d1' || $$', 'public') ->> 'visibility')$$) as s1 \gset
 select pg_temp.try_as('70000000-0000-4000-8000-00000000000a', $$select code from public.rotate_device_share_code('$$ || :'d1' || $$')$$) as code \gset
-select pg_temp.try_as('70000000-0000-4000-8000-00000000000c', $$select (public.join_community('t70c', 'C', true) ->> 'status') || '/' || (public.follow_person('70000000-0000-4000-8000-00000000000a') ->> 'status')$$) as s2 \gset
+select pg_temp.try_as('70000000-0000-4000-8000-00000000000c', $$select (public.join_community('t70c', 'C', true) ->> 'status') || '/' || (public.follow_person('70000000-0000-4000-8000-00000000000a') ->> 'status') || '/' || (public.set_follow_flash('$$ || :'b1' || $$', false) is not null)$$) as s2 \gset
 select pg_temp.try_as('70000000-0000-4000-8000-00000000000d', $$select (public.join_community('t70d', 'D', true) ->> 'status') || '/' || (public.follow_person('70000000-0000-4000-8000-00000000000a') ->> 'status') || '/' || (public.set_follow_flash('$$ || :'b1' || $$', true) is not null)$$) as s3 \gset
 select pg_temp.try_as('70000000-0000-4000-8000-00000000000c', $$select status::text from public.request_device_view_access('$$ || :'code' || $$')$$) as c_asked \gset
 select pg_temp.try_as('70000000-0000-4000-8000-00000000000d', $$select status::text from public.request_device_view_access('$$ || :'code' || $$')$$) as d_asked \gset
-select pg_temp.assert(:'s1' = 'ok/public' and :'s2' = 'ok/following' and :'s3' = 'ok/following/true' and :'c_asked' = 'pending' and :'d_asked' = 'pending',
+select pg_temp.assert(:'s1' = 'ok/public' and :'s2' = 'ok/following/true' and :'s3' = 'ok/following/true' and :'c_asked' = 'pending' and :'d_asked' = 'pending',
   format('setup failed: %s %s %s %s %s', :'s1', :'s2', :'s3', :'c_asked', :'d_asked'));
 select pg_temp.assert(
   (select count(*) from public.follow_requests where owner_user_id = '70000000-0000-4000-8000-00000000000a' and legacy_board_id = :'b1') = 2,

@@ -10,7 +10,7 @@ import { theme } from "@/constants/theme";
 import { useCommunityActions, useCommunityMe, useFollowerBoards, useFollowers, useFollowing } from "@/hooks/use-community";
 import { personRoute } from "@/lib/community/links";
 import { openReportFor } from "@/lib/community/report-target";
-import { BLOCK_COPY, classifyCommunityError, onePerPerson, removeFollowerCopy } from "@/lib/community/rules";
+import { BLOCK_COPY, classifyCommunityError, nameWithHandle, onePerPerson, removeFollowerCopy } from "@/lib/community/rules";
 import type { CommunityBoard } from "@/lib/community/types";
 import { askFirst, showMenu, showSheet, showToast } from "@/lib/dialog";
 import { triggerNavigationHaptic, triggerPrimaryActionFailureHaptic, triggerPrimaryActionSuccessHaptic } from "@/lib/haptics";
@@ -63,13 +63,13 @@ export function CommunityPeopleScreen() {
   }
 
   async function remove(person: Person) {
-    if (await askFirst({ title: `Remove ${person.displayName}?`, body: removeFollowerCopy(followingIds.has(person.userId)), confirm: "Remove", destructive: true })) {
+    if (await askFirst({ title: `Remove ${nameWithHandle(person.displayName, person.handle)}?`, body: removeFollowerCopy(followingIds.has(person.userId)), confirm: "Remove", destructive: true })) {
       await run(person.userId, () => removeFollower.mutateAsync(person.userId));
     }
   }
 
   async function blockPerson(person: Person) {
-    if (await askFirst({ title: `Block ${person.displayName}?`, body: BLOCK_COPY, confirm: "Block", destructive: true })) {
+    if (await askFirst({ title: `Block ${nameWithHandle(person.displayName, person.handle)}?`, body: BLOCK_COPY, confirm: "Block", destructive: true })) {
       await run(person.userId, () => block.mutateAsync(person.userId));
     }
   }
@@ -126,7 +126,7 @@ export function CommunityPeopleScreen() {
                   <PersonRow
                     avatarUrl={person.avatarUrl}
                     displayName={person.displayName}
-                    handle={null}
+                    handle={person.handle}
                     onPress={opener(person, boards)}
                     subtitle={list === "followers" && !followerBoards.isLoading ? habit || (followerBoards.failed ? "Couldn’t load their board" : "No board to see") : null}
                     trailing={<View />}

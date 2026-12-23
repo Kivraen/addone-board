@@ -1,8 +1,8 @@
 // Small rules of the setup page that need no DOM, kept here so node tests
 // can check them (main.ts only wires them to elements).
 
-import { installLights } from "../../../lib/install-lights";
 import { STARTUP_MARK_PIXELS } from "../../../lib/startup-mark";
+import { compareFirmwareVersions } from "../../../lib/setup/firmware-plan";
 import { validateWifiEntry, wifiEntryField, wifiEntryMessage } from "../../../lib/setup/machine";
 import type { ScannedNetwork } from "../../../lib/setup/types";
 
@@ -318,8 +318,6 @@ export type BoardCaption =
   | "keeps_days"
   | "days"
   | "time"
-  | "habit_goal"
-  | "habit_simple"
   | "press"
   | "today_done"
   | "stopped";
@@ -327,12 +325,9 @@ export type BoardCaption =
 export interface BoardPicture {
   by: "board" | "page";
   caption: BoardCaption;
-  // How the lights move: "scan" runs over the columns, "start" is the board's
-  // own start, one light after the other, "install" follows the progress.
-  motion?: "install" | "scan" | "start";
+  // "start" is the board's own start, once: one light after the other, then off.
+  motion?: "start";
   pixels: BoardPixel[];
-  // The install, 0 to 1.
-  progress?: number;
 }
 
 export interface BoardFacts {
@@ -343,7 +338,7 @@ export interface BoardFacts {
   // What is picked on the habit form, or was saved; null target: Simple.
   habit?: { weeklyTarget: number | null } | null;
   // What the board answered to setup_info (its firmware state and Wi-Fi).
-  info: { ready_for_tracking?: boolean; standalone?: boolean; state?: string | null; wifi_connected?: boolean } | null;
+  info: { firmware_version?: string | null; ready_for_tracking?: boolean; standalone?: boolean; state?: string | null; wifi_connected?: boolean } | null;
   // The cable came out while the board was joining.
   linkLost: boolean;
   // The board's days as the account has them (live-board.ts); null: not known.
@@ -352,12 +347,8 @@ export interface BoardFacts {
   // The habit step is for the board that is plugged in.
   namingThisBoard: boolean;
   plan: { erasePreTicked: boolean; kind: string } | null;
-  // The install, 0 to 1.
-  progress?: number;
   // The habit step ended on a refusal (not_owner, session_gone).
   refused: boolean;
-  // Where today is on a board that starts now: Monday is 0.
-  todayRow?: number;
   usbUnavailable: boolean;
   // The Wi-Fi details went to the board in this visit (it was claimed here).
   wifiSent: boolean;
@@ -367,27 +358,11 @@ const CENTRE = { col: Math.floor(BOARD_COLUMNS / 2), row: Math.floor(BOARD_ROWS 
 const UNKNOWN: BoardPicture = { by: "page", caption: "unknown", pixels: [] };
 
 // The AddOne mark: the four lights a board starts with (lib/startup-mark.ts).
-function mark(colors: readonly LedColor[], pulse = false): BoardPixel[] {
-  return STARTUP_MARK_PIXELS.map(([row, col], index) => ({ col, color: colors[index % colors.length], ...(pulse ? { pulse } : {}), row }));
+function mark(colors: readonly LedColor[]): BoardPixel[] {
+  return STARTUP_MARK_PIXELS.map(([row, col], index) => ({ col, color: colors[index % colors.length], row }));
 }
 
-const NOT_CONNECTED: BoardPicture = { by: "page", caption: "not_connected", pixels: mark(["mark"]) };
-
-// The install (lib/install-lights.ts), one moment of it. The page plays the way
-// from one moment to the next (board-view.ts).
-export function installPixels(progress: number): BoardPixel[] {
-  return installLights(progress).map(({ col, color, level, row }) => ({ col, color: color === "green" ? "goal" : "day", level, row }));
-}
-
-// What the habit picked on the form means on the board: a week with the goal
-// reached and its green light, or (Simple) one light for a day. No made-up
-// history: the board never shows days nobody did.
-function habitMeaning(facts: BoardFacts): BoardPicture {
-  const weeklyTarget = facts.habit?.weeklyTarget ?? null;
-  if (weeklyTarget === null) return { by: "page", caption: "habit_simple", pixels: [{ col: 0, color: "day", row: 0 }] };
-  const days = Array.from({ length: weeklyTarget }, (_, row): BoardPixel => ({ col: 0, color: "day", row }));
-  return { by: "page", caption: "habit_goal", pixels: [...days, { col: 0, color: "goal", row: BOARD_ROWS - 1 }] };
-}
+const NOT_CONNECTED: BoardPicture = { by: "page", caption: "not_connected", pixels: [] };
 
 // The time error screen: an exclamation mark and a small Wi-Fi sign
 // (renderTimeErrorState). The three hotspot lights it may add are left out:
@@ -448,36 +423,34 @@ function hasOwnDays(facts: BoardFacts): boolean {
   return facts.daysRestored === true || facts.flow === "recovery" || facts.info?.standalone === true || facts.info?.ready_for_tracking !== false;
 }
 
-// A new board with its habit: today's light waits for the button, and comes on
-// here once the account hears of it.
+// A new board with its habit: all off until the button is pressed. Today's light
+// comes on here once the account hears of it.
 function firstDay(facts: BoardFacts): BoardPicture {
   if (facts.live && facts.live.length > 0) return { by: "board", caption: "today_done", pixels: facts.live };
-  const row = facts.habit?.weeklyTarget === null ? 0 : (facts.todayRow ?? 0);
-  return { by: "page", caption: "press", pixels: [{ col: 0, color: "day", pulse: true, row }] };
+  return { by: "page", caption: "press", pixels: [] };
 }
 
 // The firmware does this (CredentialsReceived), but no event says so: the page's own.
 const JOINING: BoardPicture = { by: "page", caption: "joining", pixels: [{ ...CENTRE, color: "setup", pulse: true }] };
 
+// The person holds the real board next to this drawing. Whatever moves here and not there reads as
+// a board that doesn't respond, so the drawing lights only what the firmware lights in that step.
 export function boardPicture(stateName: string, facts: BoardFacts): BoardPicture {
   switch (stateName) {
     case "choose_path":
     case "unsupported_browser":
-      return NOT_CONNECTED;
     case "connecting":
-      return { ...NOT_CONNECTED, pixels: mark(["mark"], true) };
-    case "probing": {
-      // One light runs along, up and down, over the four of the AddOne mark.
-      const pixels = Array.from({ length: BOARD_COLUMNS }, (_, col): BoardPixel => ({ col, color: "mark", row: 5 - Math.abs(((col + 5) % 6) - 3) }));
-      return { by: "page", caption: "checking", motion: "scan", pixels };
-    }
+      return NOT_CONNECTED;
+    case "probing":
+      return { by: "page", caption: "checking", pixels: [] };
     case "plan_ready":
       if (facts.live) return ownDays(facts);
       // Nothing on the chip drives its lights.
       if (facts.plan?.kind === "install" && facts.plan.erasePreTicked) return { by: "board", caption: "empty", pixels: [] };
       return UNKNOWN;
     case "flashing":
-      return { by: "page", caption: "installing", motion: "install", pixels: installPixels(facts.progress ?? 0), progress: facts.progress ?? 0 };
+      // The board shows nothing of it, so neither does the drawing. The bar shows the progress.
+      return { by: "page", caption: "installing", pixels: [] };
     case "reading_board":
       return { by: "board", caption: "starting", motion: "start", pixels: mark(["start_1", "start_2", "start_3", "start_4"]) };
     case "signing_in":
@@ -490,18 +463,21 @@ export function boardPicture(stateName: string, facts: BoardFacts): BoardPicture
     case "checking_claim":
     case "waiting_for_board": {
       if (facts.linkLost) return { by: "page", caption: "unplugged", pixels: [] };
-      // On the new network: the middle light turns green until the claim.
+      // On the network it asks the server. From 2.1.0 the light is green then; before, it
+      // stands still in blue and turns green only if it has to ask again.
       const event = facts.boardEvent?.event;
+      const turnsGreen = (compareFirmwareVersions(facts.info?.firmware_version, "2.1.0") ?? -1) >= 0;
+      if (event === "wifi_connected" && !turnsGreen) return { by: "page", caption: "joined", pixels: [{ ...CENTRE, color: "setup" }] };
       if (event === "wifi_connected" || event === "claim_retry") return { by: "board", caption: "joined", pixels: [{ ...CENTRE, color: "joined" }] };
       // Trying the network: the middle light pulses blue (CredentialsReceived).
       return JOINING;
     }
     case "local_setup":
     case "sending_local":
+      return fromInfo(facts);
     case "naming":
     case "saving_habit":
     case "finalizing":
-      return habitMeaning(facts);
     case "checking_days":
       // A board finished from the account that is not the one plugged in:
       // the plugged-in board has not been touched yet.

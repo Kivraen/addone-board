@@ -1,6 +1,6 @@
 # The core: what stays, so your board works with the app
 
-**Core version 1**, December 2026, firmware 2.0.0.
+**Core version 1**, December 2026, firmware 2.0.0 and later.
 
 Change your AddOne as much as you like. One small part should stay as it is: the part that keeps the days and talks to the AddOne server. If it stays, your board can join an account, work with the app and be seen by friends, with all your own ideas in it.
 
@@ -39,7 +39,7 @@ The same command can arrive twice, and must then count once. A command the board
 
 **Settings.** The board reports only names and values the contract knows. Keep your own extra settings on the board, under your own storage name, and don't send them. A colour set of your own: report `palette_preset` as one of `classic`, `amber`, `ice`, `rose`, and send your colours in `palette_custom` (`dayOn`, `weekSuccess`, `weekFail`).
 
-**Version.** Name a changed firmware `2.0.1-mine.1` (`ADDONE_FIRMWARE_VERSION` in `platformio.ini`): a board with `-mine` in its version never takes our updates over the internet. Never go below 2.0.0; `2.0.0-mine.1` counts as below.
+**Version.** Name a changed firmware `2.1.4-mine.1` (`ADDONE_FIRMWARE_VERSION` in `platformio.ini`): a board with `-mine` in its version never takes our updates over the internet. Never go below 2.0.0; `2.0.0-mine.1` counts as below.
 
 ## Which files that is
 

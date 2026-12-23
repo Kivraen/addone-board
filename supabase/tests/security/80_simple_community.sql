@@ -5,7 +5,9 @@
 -- shown, or one added after "hide" is; following needs a join step; Everyone
 -- lists an empty or a long quiet board, or not the followed ones first and
 -- once; someone I don't follow can see or follow my hidden board; someone I
--- follow can't; they keep it after I stop following or after a block; the
+-- follow can't; they keep it after I stop following (also when I still follow
+-- another of their boards by share code) or after a block; they lose it when
+-- only a share-code follow of mine ends; the
 -- answers carry a device id or time zone; a client can write the answer
 -- directly or reach a helper.
 
@@ -186,6 +188,87 @@ select pg_temp.ask('c', format('select public.block_user(%L)', pg_temp.u('a'))) 
 select pg_temp.assert(pg_temp.follower_boards('a') = '', 'a blocked person still sees the hidden boards');
 
 -- ---------------------------------------------------------------------------
+-- The same when a share-code follow stays, or the board is on 'by_request'
+-- (20261223150000). 6 has the hidden boards, 7 and 8 the shown ones.
+-- ---------------------------------------------------------------------------
+
+insert into auth.users (id, email, aud, role)
+select pg_temp.u(letter), 't80-' || letter || '@example.test', 'authenticated', 'authenticated'
+from unnest(array['6', '7', '8']) letter;
+update public.profiles set display_name = 'Friend ' || right(user_id::text, 1)
+where user_id in (pg_temp.u('6'), pg_temp.u('7'), pg_temp.u('8'));
+select pg_temp.board('6', 'AO_T80_0061') as h6_private \gset
+select pg_temp.board('6', 'AO_T80_0062') as h6_request \gset
+select pg_temp.board('7', 'AO_T80_0071') as h7_code \gset
+select pg_temp.board('7', 'AO_T80_0072') as h7_people \gset
+select pg_temp.board('8', 'AO_T80_0081') as h8_board \gset
+select pg_temp.ask(letter, 'select public.set_my_boards_shown(true)') from unnest(array['7', '8']) letter \g /dev/null
+select pg_temp.ask('6', 'select public.set_my_boards_shown(false)') \g /dev/null
+update public.boards set visibility = 'by_request' where id = :'h6_request';
+
+create function pg_temp.follow_rows(p_follower text, p_owner text)
+returns text language sql as $$
+  select coalesce(string_agg(boards.visibility || ' ' || follows.source, ',' order by boards.visibility::text, follows.source), '')
+  from public.board_follows follows join public.boards boards on boards.id = follows.board_id
+  where follows.follower_user_id = pg_temp.u(p_follower) and boards.owner_user_id = pg_temp.u(p_owner);
+$$;
+
+select pg_temp.ask('6', format('select public.follow_person(%L)', pg_temp.u(letter))) from unnest(array['7', '8']) letter \g /dev/null
+select pg_temp.ask(letter, format('select public.follow_person(%L)', pg_temp.u('6'))) from unnest(array['7', '8']) letter \g /dev/null
+select pg_temp.assert(pg_temp.follow_rows(letter, '6') = 'by_request community,private community',
+  'the followed person does not have both hidden boards: ' || pg_temp.follow_rows(letter, '6')) from unnest(array['7', '8']) letter;
+
+-- 6 unfollows 8: the board on 'by_request' leaves too, not only the private one.
+select pg_temp.ask('6', format('select public.unfollow_person(%L)', pg_temp.u('8'))) \g /dev/null
+select pg_temp.assert(pg_temp.follow_rows('8', '6') = '', 'a hidden board outlives the unfollow: ' || pg_temp.follow_rows('8', '6'));
+
+-- 6 follows one board of 7 by share code, the other through People. That one ends.
+update public.board_follows set source = 'legacy' where follower_user_id = pg_temp.u('6') and board_id = :'h7_code';
+select pg_temp.assert(pg_temp.follow_rows('7', '6') <> '', 'the hidden boards left while a follow through People was there');
+delete from public.board_follows where follower_user_id = pg_temp.u('6') and board_id = :'h7_people';
+select pg_temp.assert(pg_temp.follow_rows('7', '6') = '', 'a share-code follow keeps the hidden boards open: ' || pg_temp.follow_rows('7', '6'));
+select pg_temp.assert(pg_temp.follower_boards('7') = '' and pg_temp.ask('7', 'select count(*) from public.list_following_boards()') = '0',
+  'the hidden boards are still readable next to a share-code follow');
+select pg_temp.assert(pg_temp.follow_rows('6', '7') = 'public legacy', 'the share-code follow itself ended');
+
+-- The end of a share-code follow closes nothing (20261223160000): 9 follows
+-- both boards of 0 by share code only, 0 followed 9's board while it was shown.
+insert into auth.users (id, email, aud, role)
+select pg_temp.u(letter), 't80-' || letter || '@example.test', 'authenticated', 'authenticated'
+from unnest(array['9', '0']) letter;
+update public.profiles set display_name = 'Friend ' || right(user_id::text, 1) where user_id in (pg_temp.u('9'), pg_temp.u('0'));
+select pg_temp.board('9', 'AO_T80_0091') as i9_board \gset
+select pg_temp.board('0', 'AO_T80_0101') as i0_first \gset
+select pg_temp.board('0', 'AO_T80_0102') as i0_second \gset
+select pg_temp.ask(letter, 'select public.set_my_boards_shown(true)') from unnest(array['9', '0']) letter \g /dev/null
+select pg_temp.ask('0', format('select public.follow_person(%L)', pg_temp.u('9'))) \g /dev/null
+select pg_temp.ask('9', 'select public.set_my_boards_shown(false)') \g /dev/null
+insert into public.board_follows (follower_user_id, board_id, source)
+values (pg_temp.u('9'), :'i0_first', 'legacy'), (pg_temp.u('9'), :'i0_second', 'legacy');
+select pg_temp.assert(pg_temp.follow_rows('0', '9') = 'private community', 'hiding a board dropped its follower: ' || pg_temp.follow_rows('0', '9'));
+
+create function pg_temp.leave(p_letter text, p_board uuid)
+returns text language sql as $$
+  select pg_temp.ask(p_letter, format('select status from public.leave_shared_board(%L, %L)', memberships.device_id, memberships.id))
+  from public.device_memberships memberships join public.devices devices on devices.id = memberships.device_id
+  where devices.board_id = p_board and memberships.user_id = pg_temp.u(p_letter);
+$$;
+select pg_temp.leave('9', :'i0_first') \g /dev/null
+select pg_temp.assert(pg_temp.follow_rows('9', '0') = 'public legacy', 'leaving one shared board did not end that follow: ' || pg_temp.follow_rows('9', '0'));
+select pg_temp.assert(pg_temp.follow_rows('0', '9') = 'private community', 'one of two share-code follows ended and took a follower off a hidden board');
+select pg_temp.leave('9', :'i0_second') \g /dev/null
+select pg_temp.assert(pg_temp.follow_rows('9', '0') = '', 'leaving the last shared board did not end that follow');
+select pg_temp.assert(pg_temp.follow_rows('0', '9') = 'private community', 'a single share-code follow ended and took a follower off a hidden board');
+
+-- A follow through People that becomes a share-code follow has ended as such.
+select pg_temp.ask('9', format('select public.follow_person(%L)', pg_temp.u('0'))) \g /dev/null
+select pg_temp.assert(pg_temp.follow_rows('9', '0') = 'public community,public community', 'the follow through People is missing');
+update public.board_follows set source = 'legacy' where follower_user_id = pg_temp.u('9') and board_id = :'i0_first';
+select pg_temp.assert(pg_temp.follow_rows('0', '9') = 'private community', 'a hidden board closed while a follow through People was there');
+update public.board_follows set source = 'legacy' where follower_user_id = pg_temp.u('9') and board_id = :'i0_second';
+select pg_temp.assert(pg_temp.follow_rows('0', '9') = '', 'a hidden board stays open after the last follow through People became a share-code follow');
+
+-- ---------------------------------------------------------------------------
 -- Friends by share code: as before, and nothing more opens
 -- ---------------------------------------------------------------------------
 
@@ -248,8 +331,24 @@ select pg_temp.assert(pg_temp.ask('3', 'select count(*) from public.search_commu
   'search found a hidden board');
 select pg_temp.assert(pg_temp.ask('4', 'select count(*) from public.search_community_boards(''%'')') = '0'
   and pg_temp.ask('4', 'select count(*) from public.search_community_boards(''__'')') = '0', 'search reads wildcards');
+-- By @username: from its start, with or without the @, and with the @ nothing else.
+select username as g3_name, left(username, 5) as g3_start, substr(username, 2) as g3_middle from public.profiles where user_id = pg_temp.u('3') \gset
+update public.profiles set username = 'person_four' where user_id = pg_temp.u('4');
+select username as g4_name from public.profiles where user_id = pg_temp.u('4') \gset
+select pg_temp.assert(pg_temp.ask('4', format('select count(*) from public.search_community_boards(%L) where owner_user_id = %L', '@' || upper(:'g3_name'), pg_temp.u('3'))) = '3'
+  and pg_temp.ask('4', format('select count(*) from public.search_community_boards(%L) where owner_user_id = %L', :'g3_name', pg_temp.u('3'))) = '3',
+  'search by username misses a shown board');
+select pg_temp.assert(pg_temp.ask('4', format('select count(*) from public.search_community_boards(%L) where owner_user_id = %L', '@' || :'g3_start', pg_temp.u('3'))) = '3',
+  'search by the start of a username misses a shown board');
+select pg_temp.assert(pg_temp.ask('4', format('select count(*) from public.search_community_boards(%L)', '@' || :'g3_middle')) = '0', 'search reads the middle of a username');
+select pg_temp.assert(pg_temp.ask('4', 'select count(*) from public.search_community_boards(''@zoe'')') = '0'
+  and pg_temp.ask('4', 'select count(*) from public.search_community_boards(''@habit'')') = '0', '@ also finds names or habits');
+select pg_temp.assert(pg_temp.ask('3', format('select count(*) from public.search_community_boards(%L)', '@' || :'g4_name')) = '0', 'search by username found a hidden board');
+select pg_temp.assert(pg_temp.ask('4', 'select count(*) from public.search_community_boards(''@'')') = '0'
+  and pg_temp.ask('4', 'select count(*) from public.search_community_boards(''@%%'')') = '0', 'search by username reads wildcards');
 select pg_temp.ask('3', format('select public.block_user(%L)', pg_temp.u('4'))) \g /dev/null
 select pg_temp.assert(pg_temp.ask('4', 'select count(*) from public.search_community_boards(''zoe'')') = '0', 'search found someone who blocked me');
+select pg_temp.assert(pg_temp.ask('4', format('select count(*) from public.search_community_boards(%L)', '@' || :'g3_name')) = '0', 'search by username found someone who blocked me');
 select pg_temp.ask('3', format('select public.unblock_user(%L)', pg_temp.u('4'))) \g /dev/null
 
 -- A hidden board added later doesn't reach a follower.

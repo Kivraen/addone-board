@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Text, View } from "react-native";
 
 import { showDialog } from "@/lib/dialog";
+import { showProblem } from "@/lib/problem-dialog";
 import { useRoutedDevice } from "@/components/devices/device-route-context";
 import { ScreenView } from "@/components/layout/screen-frame";
 import { theme } from "@/constants/theme";
@@ -79,9 +80,10 @@ export default function DeviceSettingsLayout() {
                       clearDraft();
                     })
                     .catch((error) => {
-                      showDialog(
+                      showProblem(
                         "Couldn't apply changes",
                         error instanceof Error ? error.message : "The previous device did not confirm its settings.",
+                        error,
                       );
                       router.replace(deviceSettingsPath(previousDeviceId));
                     });

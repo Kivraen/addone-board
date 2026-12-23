@@ -453,11 +453,11 @@ test("visibility row says when it couldn't load", () => {
 });
 
 test("flash copy matches the server's limits, from one constants place", () => {
-  assert.deepEqual({ ...rules.FLASH_LIMITS }, { perPersonPerDay: 5, perBoardPerDay: 20, settingChangesPerHour: 60 });
+  assert.deepEqual({ ...rules.FLASH_LIMITS }, { perPersonPerDay: 5, perBoardPerDay: 20, settingChangesPerHour: 60, quietFrom: "10 PM", quietTo: "7 AM" });
   const copy = rules.followFlashCopy("Morgan Lee");
   assert.equal(
     copy.body,
-    "Your board plays a short light show when Morgan Lee completes a day, at any hour. At most 5 times a day.",
+    "Morgan Lee's board shows on yours for a moment when they complete a day. At most 5 times a day, and not between 10 PM and 7 AM.",
   );
   assert.equal(rules.FLASH_MAX_PER_DAY, undefined);
   // The per-board switch is the receiving side.
@@ -851,8 +851,8 @@ test("stable empties: no hook returns a fresh `?? []` or `?? {}` as a value", as
 // ---------------------------------------------------------------------------
 
 test("community boards: no synthetic id or board id reaches a device call", async () => {
-  const settings = await readFile(path.resolve("components/app/friends-board-settings-screen.tsx"), "utf8");
-  assert.match(settings, /sourceDeviceId: targetBoard\.source === "community" \? undefined : targetBoard\.id/);
+  const reveal = await readFile(path.resolve("hooks/use-board-reveal.ts"), "utf8");
+  assert.match(reveal, /sourceDeviceId: board\.source === "community" \? undefined : board\.id/);
   const friends = await readFile(path.resolve("hooks/use-friends.ts"), "utf8");
   // The flash update refuses a community id it can't route, before the membership update.
   const flash = friends.slice(friends.indexOf("const setSharedBoardCelebrationMutation"));

@@ -682,6 +682,12 @@ export async function removeProfileAvatar(userId: string) {
 export async function fetchOwnedDevices(params: { userId: string }) {
   const { userId } = params;
   const supabase = ensureSupabase();
+  // Without a renewed sign-in every request below would first wait for one, then ask as nobody.
+  const { data: auth, error: authError } = await supabase.auth.getSession();
+  if (!auth.session) {
+    throw new Error(authError?.message || "Network request failed");
+  }
+
   const currentUserProfile = await fetchProfile(userId).catch(() => null);
   const currentUserName = currentUserProfile?.display_name ?? "AddOne User";
 

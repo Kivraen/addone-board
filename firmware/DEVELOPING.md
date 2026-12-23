@@ -11,7 +11,7 @@ The firmware is C++ with Arduino on a classic ESP32 (4 MB flash), built with Pla
 - **The loop never waits.** `FirmwareApp::loop()` reads the button and draws the lights. Slow work goes in small steps or in the background task, or presses get lost.
 - **Mind the power.** The panel is held to `kSafeMaxBrightness` (40 of 255) and 1,800 mA in `include/config.h`. Raising either needs a stronger supply and thicker wires. Read the wiring part of the build guide first.
 - **Leave the core alone if the board should be able to join an account.** What that is, and why: [Docs/CORE.md](../Docs/CORE.md). Check it with `node tools/firmware-core/check.mjs`. Everything else is yours.
-- **Name your version `2.0.1-mine.1`.** Then our updates over the internet never replace it (`Docs/CORE.md`, "Version").
+- **Name your version `2.1.4-mine.1`.** Then our updates over the internet never replace it (`Docs/CORE.md`, "Version").
 - **No secrets in the code.** `include/cloud_config.public.h` is public: it holds the server's address and its public key, never a password.
 
 ## Pins and parts
@@ -61,7 +61,7 @@ pio device monitor -b 115200                         # what the board says
 
 `-t upload` keeps the days and settings on a board that already runs 2.0.0. If an upload breaks off, try another cable or port first.
 
-Power, on a board that is already wired: pull the 5 V supply out of the wall first, then take the panel's 5V and GPIO 5 plugs off the ESP32's board, and only then plug in USB. When you are done, USB out first, then the plugs back on the same pins, then the supply. The lights would otherwise draw their power through the ESP32 and your computer.
+Power, on a board that is already wired: pull the 5 V supply out of the wall first, and only then plug in USB. When you are done, USB out first, then the supply back in. A finished board keeps its other plugs on; the lights then get their power over USB. Don't run a finished board from a computer's USB port at full brightness. If the board keeps restarting, or the computer warns about USB power, take the panel's 5V and GPIO 5 plugs off while USB is in. A board you are still building keeps those two off until its first power-on.
 
 Give your version a higher number in `platformio.ini` (`ADDONE_FIRMWARE_VERSION`). A board refuses an older one over its own Wi-Fi.
 

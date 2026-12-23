@@ -1,7 +1,8 @@
 import "react-native-url-polyfill/auto";
 
-import { createClient } from "@supabase/supabase-js";
+import { createClient, Session } from "@supabase/supabase-js";
 
+import { keepSignInOnServerFaults } from "@/lib/auth-fetch";
 import { runtimeConfig } from "@/lib/env";
 import { Database } from "@/lib/supabase/database.types";
 import { supabaseStorage } from "@/lib/supabase-storage";
@@ -23,6 +24,8 @@ export function getSupabaseClient() {
         storage: supabaseStorage,
       },
       global: {
+        // Looked up at each call: error reporting may replace fetch after this.
+        fetch: keepSignInOnServerFaults((input, init) => fetch(input, init)),
         headers: {
           "X-Client-Info": process.env.EXPO_OS === "web" ? "addone-web" : "addone-mobile",
         },
@@ -31,4 +34,25 @@ export function getSupabaseClient() {
   }
 
   return supabaseClient;
+}
+
+/**
+ * The sign-in kept on this device, without asking the server. supabase-js answers "no session"
+ * when it can't reach the server to renew one, although the person is still signed in.
+ * Throws when the phone can't read it now, which is not the same as "nothing there".
+ */
+export async function readStoredSession(): Promise<Session | null> {
+  const client = getSupabaseClient();
+  if (!client) {
+    return null;
+  }
+
+  const { storageKey } = client.auth as unknown as { storageKey: string };
+  const value = await supabaseStorage.getItem(storageKey);
+  try {
+    const session = value ? (JSON.parse(value) as Session) : null;
+    return session?.refresh_token && session.user?.id ? session : null;
+  } catch {
+    return null;
+  }
 }

@@ -179,12 +179,49 @@ test("save finalization preserves the original current week target even if the d
 
   const nextWeekTargets = finalizeHistoryDraftWeekTargetsForSave(
     baseDevice,
-    [1, 1, 1, ...Array.from({ length: 18 }, () => 3)],
+    { ...baseDevice, weekTargets: [1, 1, 1, ...Array.from({ length: 18 }, () => 3)] },
   );
 
   assert.equal(nextWeekTargets[0], 3);
   assert.equal(nextWeekTargets[1], 1);
   assert.equal(nextWeekTargets[2], 1);
+});
+
+test("weeks without a goal stay without one, also when the start moves into them", () => {
+  // As on a new board: Simple until its goal arrived, so the weeks before it say 0.
+  const device = makeDevice(buildRuntimeBoardProjection, {
+    habitStartedOnLocal: "2026-04-08",
+    weekTargets: [3, ...Array.from({ length: 20 }, () => 0)],
+    weeklyTarget: 3,
+  });
+
+  const updated = applyBackdatedHabitStartTarget(device, "2026-03-24", 2);
+
+  assert.deepEqual(finalizeHistoryDraftWeekTargetsForSave(device, updated), [3, 2, 2, ...Array.from({ length: 18 }, () => 0)]);
+});
+
+test("a board that just left Simple and still says 0 for this week is saved with the habit's goal", () => {
+  const device = makeDevice(buildRuntimeBoardProjection, { weekTargets: Array.from({ length: 21 }, () => 0), weeklyTarget: 4 });
+  assert.deepEqual(finalizeHistoryDraftWeekTargetsForSave(device, device), [4, ...Array.from({ length: 20 }, () => 0)]);
+});
+
+test("a draft from Sunday saved on Monday keeps each goal with its own week", () => {
+  const sunday = makeDevice(buildRuntimeBoardProjection, {
+    habitStartedOnLocal: "2026-04-08",
+    now: "2026-04-12T23:50:00.000Z",
+    weekTargets: Array.from({ length: 21 }, () => 3),
+  });
+  const draft = applyBackdatedHabitStartTarget(sunday, "2026-03-24", 1);
+  const monday = makeDevice(buildRuntimeBoardProjection, {
+    habitStartedOnLocal: "2026-03-24",
+    now: "2026-04-13T00:10:00.000Z",
+    weekTargets: [5, ...Array.from({ length: 20 }, () => 3)],
+  });
+  assert.deepEqual([sunday.dateGrid[0][0], monday.dateGrid[0][0]], ["2026-04-06", "2026-04-13"]);
+
+  // This week's goal from the board, then the drafted weeks one further back.
+  assert.deepEqual(draft.weekTargets.slice(0, 4), [3, 1, 1, 3]);
+  assert.deepEqual(finalizeHistoryDraftWeekTargetsForSave(monday, draft), [5, 3, 1, 1, ...Array.from({ length: 17 }, () => 3)]);
 });
 
 test.after(async () => {

@@ -98,6 +98,40 @@ test("a 401 renews the token once and retries; a refused renewal signs out as ex
   assert.deepEqual(expiring.changes, ["signed_in", "expired"]);
 });
 
+test("only the sign-in service's own no ends the sign-in, not a fault in front of it", async () => {
+  const clientAnswering = async (answer) => {
+    const auth = m.supabase.createSupabaseLite({
+      anonKey: m.fakeCloud.PRACTICE_ANON_KEY,
+      fetch: async (url) => {
+        if (url.includes("grant_type=refresh_token")) return answer();
+        return Response.json({ access_token: "practice-access-1", expires_in: 3600, refresh_token: "practice-refresh-1", user: { email: "you@example.com" } });
+      },
+      store: m.supabase.memoryStore(),
+      url: m.fakeCloud.PRACTICE_URL,
+    });
+    await auth.verifyCode("you@example.com", m.fakeCloud.PRACTICE_CODE);
+    return auth;
+  };
+  const page = (status) => () => new Response("<html>Blocked</html>", { headers: { "content-type": "text/html" }, status });
+  for (const [status, answer, kind] of [
+    ["403 page", page(403), "unavailable"],
+    ["404 page", page(404), "unavailable"],
+    ["408", () => Response.json({ code: 408 }, { status: 408 }), "unavailable"],
+    ["429", () => Response.json({ code: 429, msg: "Slow down" }, { status: 429 }), "rate_limited"],
+    ["500", () => Response.json({ code: 500 }, { status: 500 }), "unavailable"],
+    ["522 page", page(522), "unavailable"],
+  ]) {
+    const auth = await clientAnswering(answer);
+    await assert.rejects(auth.refreshAuth(), (error) => m.supabase.authErrorKind(error) === kind, status);
+    assert.equal(auth.isSignedIn(), true, status);
+  }
+  for (const body of [{ error_code: "refresh_token_not_found" }, { code: 400, msg: "Invalid Refresh Token" }, { error: "invalid_grant" }]) {
+    const auth = await clientAnswering(() => Response.json(body, { status: 400 }));
+    await assert.rejects(auth.refreshAuth());
+    assert.equal(auth.isSignedIn(), false, JSON.stringify(body));
+  }
+});
+
 test("the sessionStorage store keeps only the session fields, and sign-out clears it", async () => {
   const backing = new Map();
   const storage = {

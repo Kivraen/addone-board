@@ -132,11 +132,11 @@ select pg_temp.assert(pg_temp.got(2) = 0, 'a board whose owner switched flashes 
 -- The daily cap counts every source: a flash from another board fills it.
 update public.community_settings set flash_max_per_recipient_per_day = 2;
 update public.devices set flash_for_following = true where hardware_uid = 'AO_T32_F2';
-insert into public.device_commands (device_id, kind, payload, status)
-select id, 'play_friend_celebration', jsonb_build_object('source_device_id', gen_random_uuid()), 'applied'
+insert into public.device_commands (device_id, kind, payload, status, request_key)
+select id, 'play_friend_celebration', jsonb_build_object('source_device_id', gen_random_uuid()), 'applied', 'friend-celebration:other-source-1'
 from public.devices where hardware_uid = 'AO_T32_F2';
-insert into public.device_commands (device_id, kind, payload, status)
-select id, 'play_friend_celebration', jsonb_build_object('source_device_id', gen_random_uuid()), 'applied'
+insert into public.device_commands (device_id, kind, payload, status, request_key)
+select id, 'play_friend_celebration', jsonb_build_object('source_device_id', gen_random_uuid()), 'applied', 'friend-celebration:other-source-2'
 from public.devices where hardware_uid = 'AO_T32_F2';
 select pg_temp.flash('t32-c') as queued_c \gset
 select pg_temp.assert(pg_temp.got(2) = 0, 'flashes from other sources did not count towards the daily cap');

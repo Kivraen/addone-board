@@ -15,7 +15,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { showDialog } from "@/lib/dialog";
+import { showProblem } from "@/lib/problem-dialog";
 import { BootScreen } from "@/components/app/boot-screen";
 import { BoardPhoto } from "@/components/board/board-photo";
 import { LiveBoard } from "@/components/board/live-board";
@@ -50,6 +50,8 @@ import {
 import { useStartBoardSetup } from "@/hooks/use-start-board-setup";
 import { deviceHistoryPath, deviceRecoveryPath, deviceSettingsPath } from "@/lib/device-routes";
 import { isWideWebLayout, usesDock } from "@/lib/web-layout";
+import { BOARD_PHOTO_HEIGHT, BOARD_PHOTO_WIDTH } from "@/lib/board-photo";
+import { cannotReachBoards } from "@/lib/home-boards";
 import { homeHabitNameLabel, homeMinimumGoalLabel } from "@/lib/habit-details";
 import { triggerPrimaryActionFailureHaptic, triggerPrimaryActionSuccessHaptic } from "@/lib/haptics";
 import { analytics } from "@/lib/observability";
@@ -59,6 +61,8 @@ import { AddOneDevice, DeviceHistoryFreshnessState } from "@/types/addone";
 import { useAuth } from "@/hooks/use-auth";
 
 const CLAIMED_SESSION_DEVICE_GRACE_MS = 15_000;
+/** After this long without the boards, Home says so. The logo alone looks like a freeze. */
+const BOARDS_PATIENCE_MS = 8_000;
 type HomeHeaderConnectionState =
   "online" | "verifying-board" | "recovering" | "needs-recovery" | "checking-connection" | "offline" | "removing";
 const EMPTY_HOME_PALETTE = { ...boardPalettes[0], dayOn: STARTUP_MARK_COLOR };
@@ -152,6 +156,23 @@ function Metric({ label, value, total }: { label: string; value: number; total?:
   );
 }
 
+/** Stays true until the boards arrive, so a new try doesn't bring the logo back. */
+function useHasGivenUp({ hasLoaded, isError }: { hasLoaded: boolean; isError: boolean }) {
+  const [hasGivenUp, setHasGivenUp] = useState(false);
+
+  useEffect(() => {
+    if (hasLoaded || isError) {
+      setHasGivenUp(!hasLoaded);
+      return;
+    }
+
+    const timer = setTimeout(() => setHasGivenUp(true), BOARDS_PATIENCE_MS);
+    return () => clearTimeout(timer);
+  }, [hasLoaded, isError]);
+
+  return hasGivenUp;
+}
+
 function DeviceFetchErrorScreen({ onRetry }: { onRetry: (() => Promise<unknown>) | null }) {
   const [isRetrying, setIsRetrying] = useState(false);
 
@@ -235,12 +256,14 @@ export function HomeScreen() {
   const {
     activeDevice,
     devices,
+    hasLoaded,
     isError,
-    isLoading,
     refetch: refetchDevices,
     setActiveDevice,
     unfinishedSetup,
   } = useDevices();
+  const isLoading = !hasLoaded && !isError;
+  const hasGivenUp = useHasGivenUp({ hasLoaded, isError });
   const { isReviewerPreview, mode, signOut } = useAuth();
   const { clearLocalOnboardingSession, isLoading: isOnboardingLoading, session: onboardingSession } = useOnboarding();
   const { refreshDevices, refreshRuntimeSnapshot, toggleToday } = useDeviceActions();
@@ -451,7 +474,7 @@ export function HomeScreen() {
   // router.replace("/") BEFORE the local session clear lands (via
   // runAfterInteractions) and before the devices query refetches with the
   // new claim. If Home renders the no-device state in that <200ms window,
-  // the user sees a flash of "Set up my AddOne" right after they already
+  // the user sees a flash of "Set up my board" right after they already
   // set it up. We gate on specifically the "claimed but device not yet
   // visible" window — NOT on any active session in general, because an
   // awaiting_ap/awaiting_cloud session (abandoned onboarding) should let
@@ -462,7 +485,7 @@ export function HomeScreen() {
   // app-ui-store the instant `completeOnboardingRouteHome` fires. For
   // the next HANDOFF_GRACE_MS the Home loader stays up even if the local
   // session was already cleared + devices query hasn't refetched yet.
-  // Prevents the brief "Set up my AddOne" flash at end-of-onboarding
+  // Prevents the brief "Set up my board" flash at end-of-onboarding
   // that the user flagged in the last round.
   const isInOnboardingHandoffGrace =
     !effectiveDevice && lastOnboardingCompletedAt !== null && Date.now() - lastOnboardingCompletedAt < 2500;
@@ -503,7 +526,7 @@ export function HomeScreen() {
     isReviewerPreview,
   ]);
 
-  if (isError && !effectiveDevice) {
+  if (cannotReachBoards({ hasBoard: !!effectiveDevice, hasGivenUp, hasLoaded, isError })) {
     return <DeviceFetchErrorScreen onRetry={refetchDevices} />;
   }
 
@@ -571,13 +594,13 @@ export function HomeScreen() {
             <Text style={{ color: theme.colors.textSecondary, fontSize: 17, lineHeight: 25, letterSpacing: -0.2 }}>
               {unfinishedSetup
                 ? "The board is in your account. Choose its habit to start using it."
-                : "Plug your AddOne in and connect it to Wi‑Fi. Your days show up here and on the board."}
+                : "Plug your board in and connect it to Wi‑Fi. Your days show up here and on the board."}
             </Text>
           </View>
           <View style={{ gap: 12 }}>
-            <Button label={unfinishedSetup ? "Finish setup" : "Set up my AddOne"} onPress={unfinishedSetup ? () => void startBoardSetup() : startFirstBoardSetup} />
+            <Button label={unfinishedSetup ? "Finish setup" : "Set up my board"} onPress={unfinishedSetup ? () => void startBoardSetup() : startFirstBoardSetup} />
             <Button
-              label="Build your own"
+              label="No board yet? See how to build one"
               onPress={() => {
                 analytics.trackLearnMoreCtaTapped({ destination_url: ADDONE_LEARN_MORE_URL, entry_point: "home_no_device" });
                 openExternalUrl(ADDONE_LEARN_MORE_URL);
@@ -664,7 +687,7 @@ export function HomeScreen() {
       onScroll={handleRefreshPullScroll}
       onScrollEndDrag={handleRefreshPullEnd}
       scrollEventThrottle={16}
-      contentMaxWidth={wide ? 1440 : 520}
+      contentMaxWidth={wide ? 1720 : 520}
       backgroundLayer={hasDock || wide ? <View style={{ flex: 1, backgroundColor: homeBackground }} /> : undefined}
       safeAreaEdges={hasDock ? ["top", "left", "right"] : undefined}
       contentInsetAdjustmentBehavior={hasDock ? "never" : "automatic"}
@@ -855,7 +878,7 @@ function HomeBoardPage({
           triggerPrimaryActionFailureHaptic();
         }
         setTodayToggleError(message);
-        if (!homeNavigation.isFocused() || !activeRef.current) showDialog("Couldn’t update "+habitName,message);
+        if (!homeNavigation.isFocused() || !activeRef.current) showProblem("Couldn’t update "+habitName,message,error);
         console.warn("Failed to toggle today from app", error);
       })
       .finally(() => {
@@ -891,7 +914,10 @@ function HomeBoardPage({
     day: "numeric",
   });
   // Off-screen pages two or more away keep their place without a live board view.
-  const board = near ? (
+  // A computer shows the board alone, on Home's own stage.
+  const board = wide ? (
+    near ? <BoardPhoto cells={cells} palette={palette} /> : <View style={{ width: "100%", aspectRatio: BOARD_PHOTO_WIDTH / BOARD_PHOTO_HEIGHT }} />
+  ) : near ? (
     <LiveBoard key={device.id} active={active} cells={cells} palette={palette} simple={simple} today={boardToday} />
   ) : (
     <View style={{ width: "100%", aspectRatio: 4 / 3 }} />

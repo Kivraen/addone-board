@@ -46,7 +46,7 @@ function PeopleList({ list, people, title }: { list: "followers" | "following"; 
           <PersonRow
             avatarUrl={person.avatarUrl}
             displayName={person.displayName}
-            handle={null}
+            handle={person.handle}
             key={person.userId}
             onPress={person.handle ? () => router.push(personRoute(person.handle!) as Href) : undefined}
           />

@@ -20,6 +20,7 @@ PURE_SOURCES="
   $FIRMWARE_DIR/src/provisioning_service.cpp
   $FIRMWARE_DIR/src/local_setup.cpp
   $FIRMWARE_DIR/src/serial_setup.cpp
+  $FIRMWARE_DIR/src/board_animation.cpp
 "
 
 RECIPE_SOURCES="
@@ -86,6 +87,11 @@ done
   "$FIRMWARE_DIR/test/host/time_zone_host_tests.cpp" \
   -o "$OUT_DIR/time_zone_host_tests"
 
+"$CXX" -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+  -I"$FIRMWARE_DIR/src" \
+  "$FIRMWARE_DIR/src/board_animation.cpp" "$FIRMWARE_DIR/test/host/board_animation_host_tests.cpp" \
+  -o "$OUT_DIR/board_animation_host_tests"
+
 "$OUT_DIR/identity_host_tests" \
   "$FIRMWARE_DIR/test/vectors/identity_proof_v1.json" \
   "$FIRMWARE_DIR/platformio.ini" \
@@ -104,3 +110,5 @@ done
 "$OUT_DIR/ota_layout_host_tests" "$FIRMWARE_DIR"
 
 "$OUT_DIR/time_zone_host_tests" "$FIRMWARE_DIR/../tests/fixtures"
+
+"$OUT_DIR/board_animation_host_tests"

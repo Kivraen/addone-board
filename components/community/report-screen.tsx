@@ -11,7 +11,7 @@ import { theme } from "@/constants/theme";
 import { useCommunityActions } from "@/hooks/use-community";
 import { clearReportTarget, reportTarget } from "@/lib/community/report-target";
 import { withAlpha } from "@/lib/color";
-import { classifyCommunityError, REPORT_NOTE_MAX, REPORT_REASONS, reportFormState } from "@/lib/community/rules";
+import { classifyCommunityError, REPORT_NOTE_MAX, REPORT_REASONS, reportFormState, nameWithHandle } from "@/lib/community/rules";
 import type { ReportReason } from "@/lib/community/types";
 import { triggerPrimaryActionFailureHaptic, triggerPrimaryActionSuccessHaptic } from "@/lib/haptics";
 
@@ -75,7 +75,7 @@ export function CommunityReportScreen() {
         />
       ) : (
         <>
-          <Body>{`What’s wrong with ${person.displayName}?`}</Body>
+          <Body>{`What’s wrong with ${nameWithHandle(person.displayName, person.handle)}?`}</Body>
           <ListCard>
             {REPORT_REASONS.map((option, index) => {
               const selected = option.value === reason;

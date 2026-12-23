@@ -82,7 +82,7 @@ export function CommunityProfileScreen() {
           blocked.blocked.map((person) => (
             <View key={person.userId} style={{ flexDirection: "row", alignItems: "center" }}>
               <View style={{ flex: 1, minWidth: 0 }}>
-                <PersonRow displayName={person.displayName} handle={null} />
+                <PersonRow displayName={person.displayName} handle={person.handle} />
               </View>
               <Button
                 accessibilityLabel={`Unblock ${person.displayName}`}

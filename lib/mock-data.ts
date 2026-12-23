@@ -184,7 +184,8 @@ export function demoDevicesForCount(count: number): AddOneDevice[] {
   return demoBoards
     .slice(0, clamped)
     .map(demoDevice)
-    .map((device, index) => (clamped > 1 && index === 1 ? simpleDemoDevice(device) : { ...device, recipeCaps: 1 }));
+    .map((device, index) => (clamped > 1 && index === 1 ? simpleDemoDevice(device) : { ...device, recipeCaps: 1 }))
+    .map((device) => ({ ...device, animationCaps: 1 }));
 }
 
 /**

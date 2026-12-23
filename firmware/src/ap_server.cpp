@@ -5,7 +5,9 @@
 #include <new>
 #include <lwip/sockets.h>
 
+#if !defined(ADDONE_SMALL_SLOT)
 #include "board_page_html.h"
+#endif
 #include "config.h"
 #include "hotspot_dns.h"
 #if defined(ADDONE_HOME_NETWORK)
@@ -572,7 +574,14 @@ void ApServer::handleRoot_() {
     return;
   }
 #endif
+#if defined(ADDONE_SMALL_SLOT)
+  static constexpr char kUseTheApp[] =
+      "<!doctype html><meta name=viewport content=\"width=device-width\"><title>AddOne</title>"
+      "<p>This is your AddOne board. To change its Wi-Fi, open the AddOne app and keep your phone on this Wi-Fi.";
+  sendFromFlash_("text/html; charset=utf-8", kUseTheApp, sizeof(kUseTheApp) - 1, false);
+#else
   sendFromFlash_("text/html; charset=utf-8", BoardPage::kHtml, sizeof(BoardPage::kHtml) - 1, false);
+#endif
 }
 
 void ApServer::sendFromFlash_(const char* contentType, const char* data, size_t length, bool gzip) {

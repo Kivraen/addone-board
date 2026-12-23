@@ -247,7 +247,8 @@ export interface SnapshotBoardModeFields {
   recipeFallback: boolean;
 }
 
-function readRecipeCaps(value: unknown) {
+/** A capability number in a snapshot's settings (recipe_caps, animation_caps); 0 when the board reports none. */
+export function readCaps(value: unknown) {
   const numeric = typeof value === "number" ? value : typeof value === "string" ? Number(value) : NaN;
   return Number.isFinite(numeric) && numeric > 0 ? Math.floor(numeric) : 0;
 }
@@ -270,7 +271,7 @@ export function readSnapshotBoardMode(input: { dayLog?: unknown; settings?: unkn
     anchorDate,
     dayLog: dayLog?.days ?? null,
     mode,
-    recipeCaps: readRecipeCaps(settings.recipe_caps),
+    recipeCaps: readCaps(settings.recipe_caps),
     recipeFallback: settings.recipe_fallback === true,
   };
 }

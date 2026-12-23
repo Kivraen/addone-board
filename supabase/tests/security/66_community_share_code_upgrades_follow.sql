@@ -48,8 +48,8 @@ select public.claim_device_for_user('66000000-0000-4000-8000-00000000000a', 'AO_
 select board_id as b1 from public.devices where id = :'d1' \gset
 select pg_temp.try_as('66000000-0000-4000-8000-00000000000a', $$select (public.join_community('t66o', 'Owner', true) ->> 'status') || '/' || (public.set_board_visibility('$$ || :'d1' || $$', 'public') ->> 'visibility')$$) as s1 \gset
 select pg_temp.try_as('66000000-0000-4000-8000-00000000000a', $$select code from public.rotate_device_share_code('$$ || :'d1' || $$')$$) as code \gset
-select pg_temp.try_as('66000000-0000-4000-8000-00000000000c', $$select (public.join_community('t66c', 'Follower', true) ->> 'status') || '/' || (public.follow_person('66000000-0000-4000-8000-00000000000a') ->> 'status')$$) as s2 \gset
-select pg_temp.assert(:'s1' = 'ok/public' and :'s2' = 'ok/following', format('setup failed: %s %s', :'s1', :'s2'));
+select pg_temp.try_as('66000000-0000-4000-8000-00000000000c', $$select (public.join_community('t66c', 'Follower', true) ->> 'status') || '/' || (public.follow_person('66000000-0000-4000-8000-00000000000a') ->> 'status') || '/' || (public.set_follow_flash('$$ || :'b1' || $$', false) is not null)$$) as s2 \gset
+select pg_temp.assert(:'s1' = 'ok/public' and :'s2' = 'ok/following/true', format('setup failed: %s %s', :'s1', :'s2'));
 select pg_temp.assert(
   (select source || ':' || flash_enabled from public.board_follows where follower_user_id = '66000000-0000-4000-8000-00000000000c') = 'community:false'
   and (select via_community from public.device_memberships where device_id = :'d1' and user_id = '66000000-0000-4000-8000-00000000000c'),

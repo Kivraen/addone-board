@@ -1,6 +1,7 @@
 // Browser tab titles by route. `segments` is what expo-router's useSegments returns.
 const TITLES: Record<string, string> = {
   "account-deletion": "Delete account",
+  animation: "Animation",
   appearance: "Appearance",
   colors: "Edit palette",
   "email-preferences": "Email preferences",
@@ -19,6 +20,7 @@ const TITLES: Record<string, string> = {
   settings: "Board settings",
   "sign-in": "Sign in",
   support: "Support",
+  "report-problem": "Report a problem",
   terms: "Terms of use",
   visibility: "Who sees it",
 };

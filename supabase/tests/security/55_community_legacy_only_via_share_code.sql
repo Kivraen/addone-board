@@ -83,7 +83,7 @@ select pg_temp.try_as('55000000-0000-4000-8000-00000000000a', $$select public.ap
 select pg_temp.assert(:'approved' = 'approved', 'setup: the approval failed: ' || :'approved');
 select pg_temp.assert(
   (select string_agg(board_id::text || ':' || source || ':' || flash_enabled, ',') from public.board_follows
-   where follower_user_id = '55000000-0000-4000-8000-00000000000b') = :'b1' || ':community:false',
+   where follower_user_id = '55000000-0000-4000-8000-00000000000b') = :'b1' || ':community:true',
   'approving the community request gave more than a community follow of the by-request board: '
   || (select string_agg(board_id::text || ':' || source || ':' || flash_enabled, ',') from public.board_follows where follower_user_id = '55000000-0000-4000-8000-00000000000b'));
 select pg_temp.try_as('55000000-0000-4000-8000-00000000000b',

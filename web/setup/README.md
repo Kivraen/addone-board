@@ -18,21 +18,21 @@ Practice: `scenario=no_account`, `no_account_again`, `no_account_no_clock`, `no_
 
 ## Look and the board
 
-The page looks like the app: system font, the app's colours, grouped lists, white buttons. On a desktop the board sits on the left above the step list (each step with a short status of what the board or the person confirmed); the current step is alone on the right. Below 820px the board is on top with a thin progress bar, and the step list stays for screen readers only. Rules: `boardPicture`, `stepStatus`, `stepPosition` in `src/page-rules.ts`; words in `src/copy.ts`. The board is the photo `assets/board/board-front.webp` with 168 lights drawn over it (`src/board-view.ts`, light positions from `lib/board-photo.ts`).
+The page looks like the app: system font, the app's colours, grouped lists, white buttons. On a desktop the board and the step list (each step with a short status of what the board or the person confirmed) share one panel and are equally wide; the current step is alone on the right. The list must not be narrower than the board, and the list is better than steps across the page. Below 820px the board is on top, then the steps as thin bars; their words stay for screen readers. Rules: `boardPicture`, `stepStatus`, `stepPosition` in `src/page-rules.ts`; words in `src/copy.ts`. The board is the photo `assets/board/board-front.webp` with 168 lights drawn over it (`src/board-view.ts`, light positions from `lib/board-photo.ts`).
 
-Never invented days. `boardPicture` marks each picture as the board's (`by: "board"`) or the page's own (`by: "page"`), and the caption never says the board shows something the page only assumes.
+The drawing lights only what the real board lights in that step: movement here and none there looks like a board that doesn't respond. Never invented days. `boardPicture` marks each picture as the board's (`by: "board"`) or the page's own (`by: "page"`), and the caption never says the board shows something the page only assumes.
 
 | Step | Picture |
 |---|---|
-| Start, choosing the port | The AddOne mark in white, or all off. The page's own. |
-| Checking | One light runs over the board, up and down, through the AddOne mark. The page's own. |
-| Installing | Days fall into a week, a full week becomes one green light, and at the end the green lights gather into the AddOne mark. It follows the real progress (`lib/install-lights.ts`), at most 28 lights at a time. The page's own; the caption says the real lights can stay off until the restart. Test frames for a firmware copy: `tests/fixtures/install-lights.json`. |
-| Restarting | The start-up mark. |
+| Start, choosing the port | All off. The page's own. |
+| Checking | All off: the board is held in its bootloader. |
+| Installing | All off, as the board shows nothing of the install. The bar shows the progress. |
+| Restarting | The start-up mark, once, then off, in the timing of `playStartupAnimation`. |
 | Sign-in and Wi-Fi, new board | Blue middle light and four corner lights (`board_renderer.cpp`, `renderRecoveryState`). |
 | Joining | Blue middle light, pulsing. The page's own: it cannot see the board. |
-| Joined | Green middle light. |
+| Joined | The middle light. Green from firmware 2.1.0 on; before, still blue, and green only after `claim_retry`. |
 | Clock not set (`TimeInvalid`) | Orange exclamation mark and the Wi-Fi sign. |
-| Habit | What the choice means: one week with that many days and its green light, or one light for Simple. The page's own. |
+| Habit | What the board shows then: no days yet, or its own days. |
 | Done, or a board of this account | The board's real days, read from the account every 3 s for 15 min (`src/live-board.ts`), so a press on the button shows up. |
 
 ## Installing on a real board

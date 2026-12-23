@@ -508,7 +508,7 @@ function OnboardingScreen() {
     // Mark the onboarding as just-completed BEFORE clearing + navigating.
     // Home reads `lastOnboardingCompletedAt` from app-ui-store and treats a
     // recent timestamp (≤ HANDOFF grace window) as "don't show the no-device
-    // state, keep the loader" so the user never glimpses "Set up my AddOne"
+    // state, keep the loader" so the user never glimpses "Set up my board"
     // between the welcome overlay fading out and the devices query
     // refetching the just-claimed device.
     markOnboardingCompleted();

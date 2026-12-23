@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 
+#include <functional>
 #include <memory>
 
 #include "claim_answer.h"
@@ -135,6 +136,11 @@ public:
   // only that task may call. Other tasks connect for each call.
   void keepConnectionFor(TaskHandle_t task);
   void dropConnection();
+  // A second TLS connection does not always fit in memory beside the broker's.
+  // `closeOther` closes that one and says whether it was open; it comes back by
+  // itself. Used from the kept task only.
+  void makeRoomWith(std::function<bool()> closeOther);
+  bool makeRoom();
   bool queueFriendCelebration(const String& sourceLocalDate,
                               const HabitTracker::WeekDate& currentWeekStart,
                               uint8_t todayRow,
@@ -195,6 +201,7 @@ private:
   uint32_t retryAfterSeconds_ = 0;
   std::unique_ptr<Connection> kept_;
   TaskHandle_t keptTask_ = nullptr;
+  std::function<bool()> closeOther_;
   unsigned long lastEnrollAttemptAtMs_ = 0;
   bool enrollAttempted_ = false;
   bool enrollStoppedUntilClaim_ = false;

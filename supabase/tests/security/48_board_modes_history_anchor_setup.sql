@@ -192,7 +192,33 @@ select pg_temp.assert(
 select pg_temp.try_as('48000000-0000-4000-8000-00000000000a',
   format('select public.apply_history_draft_from_app(%L, %L::jsonb, 0, gen_random_uuid(), %L::date, %L::jsonb)', :'w_device',
     '[]', :'week_start', (select jsonb_agg(0) from generate_series(1, 21)))) as weekly_zero \gset
-select pg_temp.assert(:'weekly_zero' like 'week_targets must be%', 'a Weekly-goal draft took 0 targets: ' || :'weekly_zero');
+select pg_temp.assert(:'weekly_zero' like 'week_targets must be%', 'a Weekly-goal draft took 0 for this week: ' || :'weekly_zero');
+
+-- Weeks without a goal (0: before the first goal, or in Simple) stay without one.
+select pg_temp.try_as('48000000-0000-4000-8000-00000000000a',
+  format('select public.apply_history_draft_from_app(%L, %L::jsonb, 0, gen_random_uuid(), %L::date, %L::jsonb)', :'w_device',
+    jsonb_build_array(jsonb_build_object('local_date', current_date - 1, 'is_done', true)), :'week_start',
+    (select jsonb_agg(case when week < 10 then 4 else 0 end order by week) from generate_series(0, 20) week))) as weeks_without_goal \gset
+select pg_temp.assert(:'weeks_without_goal' = 'ok', 'a draft with weeks without a goal was refused: ' || :'weeks_without_goal');
+select pg_temp.assert(
+  (pg_temp.last_command(:'w_device', 'apply_history_draft')).payload -> 'week_targets'
+    = (select jsonb_agg(case when week < 10 then 4 else 0 end order by week) from generate_series(0, 20) week),
+  'the board was not sent 0 for the weeks without a goal'
+);
+select pg_temp.assert(
+  (select changes.weekly_target is null from public.board_weekly_target_changes changes
+   join public.devices devices on devices.board_id = changes.board_id
+   where devices.id = :'w_device' and changes.effective_week_start < (:'week_start')::date - 63
+   order by changes.effective_week_start desc limit 1)
+  and (select changes.weekly_target = 4 from public.board_weekly_target_changes changes
+   join public.devices devices on devices.board_id = changes.board_id
+   where devices.id = :'w_device' and changes.effective_week_start = (:'week_start')::date - 63),
+  'a week without a goal was stored as a goal'
+);
+select pg_temp.try_as('48000000-0000-4000-8000-00000000000a',
+  format('select public.apply_history_draft_from_app(%L, %L::jsonb, 0, gen_random_uuid(), %L::date, %L::jsonb)', :'w_device',
+    '[]', :'week_start', (select jsonb_agg(8) from generate_series(1, 21)))) as weekly_eight \gset
+select pg_temp.assert(:'weekly_eight' like 'week_targets must be%', 'a goal of 8 was accepted: ' || :'weekly_eight');
 
 -- ---------------------------------------------------------------------------
 -- Moving the habit start
