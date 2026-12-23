@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 600" font-family="Helvetica, Arial, sans-serif" font-size="17">
+  <title>The 5V and GND pins on the expansion board</title>
+  <rect width="900" height="600" fill="#ffffff"/>
+  <style>
+    .box { fill: #f4f4f1; stroke: #333; stroke-width: 2 }
+    .name { font-size: 20px; font-weight: bold; fill: #111 }
+    .small { font-size: 15px; fill: #444 }
+    .w { fill: none; stroke-width: 4; stroke-linejoin: round }
+    .v5 { stroke: #d1332e } .gnd { stroke: #222 } .v3 { stroke: #e08a00 }
+    .data { stroke: #2a8a3e } .btn { stroke: #7a3fb0 } .light { stroke: #1f6fc4 } .sda { stroke: #0f8f8f } .scl { stroke: #b0568a }
+  </style>
+  <text x="450" y="40" class="name" text-anchor="middle">Where the 5 V from the panel goes</text>
+  <text x="450" y="64" class="small" text-anchor="middle">Expansion board seen from above, USB end at the bottom</text>
+  <path d="M300 90 V520 H760 V90" fill="#2b2b2b"/>
+  <text x="325" y="126" fill="#fff" font-size="17" text-anchor="middle">D12</text>
+  <rect x="360" y="105" width="30" height="30" rx="4" fill="#777" stroke="#fff" stroke-width="2"/>
+  <rect x="405" y="105" width="30" height="30" rx="4" fill="#777" stroke="#fff" stroke-width="2"/>
+  <rect x="450" y="105" width="30" height="30" rx="4" fill="#777" stroke="#fff" stroke-width="2"/>
+  <text x="325" y="171" fill="#fff" font-size="17" text-anchor="middle">D13</text>
+  <rect x="360" y="150" width="30" height="30" rx="4" fill="#777" stroke="#fff" stroke-width="2"/>
+  <rect x="405" y="150" width="30" height="30" rx="4" fill="#777" stroke="#fff" stroke-width="2"/>
+  <rect x="450" y="150" width="30" height="30" rx="4" fill="#777" stroke="#fff" stroke-width="2"/>
+  <text x="375" y="196" fill="#fff" font-size="14" text-anchor="middle">S</text>
+  <text x="420" y="196" fill="#fff" font-size="14" text-anchor="middle">V</text>
+  <text x="465" y="196" fill="#fff" font-size="14" text-anchor="middle">G</text>
+  <rect x="363" y="215" width="96" height="190" rx="6" fill="none" stroke="#fff" stroke-width="2"/>
+  <rect x="373" y="226" width="30" height="30" rx="4" fill="#111" stroke="#fff" stroke-width="2"/>
+  <rect x="419" y="226" width="30" height="30" rx="4" fill="#d1332e" stroke="#fff" stroke-width="2"/>
+  <rect x="373" y="272" width="30" height="30" rx="4" fill="#111" stroke="#fff" stroke-width="2"/>
+  <rect x="419" y="272" width="30" height="30" rx="4" fill="#d1332e" stroke="#fff" stroke-width="2"/>
+  <rect x="373" y="318" width="30" height="30" rx="4" fill="#111" stroke="#fff" stroke-width="2"/>
+  <rect x="419" y="318" width="30" height="30" rx="4" fill="#e08a00" stroke="#fff" stroke-width="2"/>
+  <rect x="373" y="364" width="30" height="30" rx="4" fill="#111" stroke="#fff" stroke-width="2"/>
+  <rect x="419" y="364" width="30" height="30" rx="4" fill="#e08a00" stroke="#fff" stroke-width="2"/>
+  <rect x="560" y="90" width="150" height="320" fill="#3d3d3d" stroke="#999"/>
+  <text x="635" y="240" fill="#fff" font-size="17" text-anchor="middle">ESP32</text>
+  <text x="335" y="316" fill="#fff" font-size="17" text-anchor="middle">GND</text>
+  <text x="495" y="270" fill="#fff" font-size="17" text-anchor="middle">5V</text>
+  <text x="500" y="362" fill="#fff" font-size="17" text-anchor="middle">3.3V</text>
+  <rect x="385" y="440" width="50" height="30" rx="4" fill="#111" stroke="#fff"/><rect x="435" y="440" width="85" height="30" rx="4" fill="#f2c200"/>
+  <text x="375" y="461" fill="#fff" font-size="14" text-anchor="end">jumper</text>
+  <text x="400" y="494" fill="#fff" font-size="14" text-anchor="middle">5V</text>
+  <text x="455" y="494" fill="#fff" font-size="14" text-anchor="middle">V</text>
+  <text x="500" y="494" fill="#fff" font-size="14" text-anchor="middle">3.3V</text>
+  <path d="M388 241 H260" stroke="#fff" stroke-width="8"/><path d="M434 241 V218 H535 V80 H800 V210" fill="none" stroke="#fff" stroke-width="8"/>
+  <path class="w gnd" d="M388 241 H250"/>
+  <path class="w v5" d="M434 241 V218 H535 V80 H800 V210"/>
+  <text x="240" y="238" class="name" text-anchor="end">Panel GND</text>
+  <text x="240" y="260" class="small" text-anchor="end">middle pair, −</text>
+  <text x="780" y="235" class="name">Panel 5V</text>
+  <text x="780" y="257" class="small">middle pair, +</text>
+  <text x="40" y="555" class="small">Never put the 5 V wire on a 3.3V pin: it destroys the ESP32. Leave all other pins of this block empty.</text>
+  <text x="40" y="580" class="small">Check your own board with a multimeter first. The print on it can differ from this drawing.</text>
+</svg>

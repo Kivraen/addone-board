@@ -1,0 +1,106 @@
+#!/bin/sh
+# Builds and runs the firmware host tests with the system C++ compiler.
+# Usage (from anywhere): firmware/test/host/run.sh
+set -eu
+
+FIRMWARE_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
+OUT_DIR="$FIRMWARE_DIR/.pio/host-tests"
+CXX="${CXX:-c++}"
+mkdir -p "$OUT_DIR"
+
+PURE_SOURCES="
+  $FIRMWARE_DIR/src/identity_proof.cpp
+  $FIRMWARE_DIR/src/identity_core.cpp
+  $FIRMWARE_DIR/src/boot_hold.cpp
+  $FIRMWARE_DIR/src/firmware_version.cpp
+  $FIRMWARE_DIR/src/claim_answer.cpp
+  $FIRMWARE_DIR/src/nvs_evidence.cpp
+  $FIRMWARE_DIR/src/provisioning_codec.cpp
+  $FIRMWARE_DIR/src/provisioning_core.cpp
+  $FIRMWARE_DIR/src/provisioning_service.cpp
+  $FIRMWARE_DIR/src/local_setup.cpp
+  $FIRMWARE_DIR/src/serial_setup.cpp
+"
+
+RECIPE_SOURCES="
+  $FIRMWARE_DIR/src/day_log.cpp
+  $FIRMWARE_DIR/src/board_recipe.cpp
+  $FIRMWARE_DIR/src/board_layout.cpp
+  $FIRMWARE_DIR/src/habit_core.cpp
+  $FIRMWARE_DIR/src/habit_store.cpp
+"
+
+# The pure modules must also build as the board builds them (gnu++11).
+"$CXX" -std=gnu++11 -Wall -Wextra -Werror -fsyntax-only -I"$FIRMWARE_DIR/src" -include cloud_timing.h -include cloud_poll.h -x c++ /dev/null
+for source in $PURE_SOURCES $RECIPE_SOURCES "$FIRMWARE_DIR/src/time_zone.cpp"; do
+  "$CXX" -std=gnu++11 -Wall -Wextra -Werror -fsyntax-only -I"$FIRMWARE_DIR/src" "$source"
+done
+
+# shellcheck disable=SC2086
+"$CXX" -std=c++17 -O1 -g -Wall -Wextra -Werror -pthread \
+  -I"$FIRMWARE_DIR/src" -I"$FIRMWARE_DIR/test/host" \
+  $PURE_SOURCES "$FIRMWARE_DIR/test/host/identity_host_tests.cpp" \
+  -o "$OUT_DIR/identity_host_tests"
+
+# shellcheck disable=SC2086
+"$CXX" -std=c++17 -O1 -g -Wall -Wextra -Werror \
+  -I"$FIRMWARE_DIR/src" -I"$FIRMWARE_DIR/test/host" \
+  "$FIRMWARE_DIR/src/provisioning_codec.cpp" "$FIRMWARE_DIR/src/provisioning_core.cpp" \
+  "$FIRMWARE_DIR/test/host/provisioning_host_tests.cpp" \
+  -o "$OUT_DIR/provisioning_host_tests"
+
+# shellcheck disable=SC2086
+"$CXX" -std=c++17 -O1 -g -Wall -Wextra -Werror \
+  -I"$FIRMWARE_DIR/src" -I"$FIRMWARE_DIR/test/host" \
+  "$FIRMWARE_DIR/src/provisioning_codec.cpp" "$FIRMWARE_DIR/src/local_setup.cpp" "$FIRMWARE_DIR/src/serial_setup.cpp" \
+  "$FIRMWARE_DIR/test/host/serial_setup_host_tests.cpp" \
+  -o "$OUT_DIR/serial_setup_host_tests"
+
+# shellcheck disable=SC2086
+"$CXX" -std=c++17 -O1 -g -Wall -Wextra -Werror \
+  -I"$FIRMWARE_DIR/src" -I"$FIRMWARE_DIR/test/host" \
+  "$FIRMWARE_DIR/src/provisioning_codec.cpp" "$FIRMWARE_DIR/src/provisioning_core.cpp" \
+  "$FIRMWARE_DIR/src/provisioning_service.cpp" "$FIRMWARE_DIR/src/local_setup.cpp" "$FIRMWARE_DIR/src/serial_setup.cpp" \
+  "$FIRMWARE_DIR/test/host/provisioning_service_host_tests.cpp" \
+  -o "$OUT_DIR/provisioning_service_host_tests"
+
+# shellcheck disable=SC2086
+"$CXX" -std=c++17 -O1 -g -Wall -Wextra -Werror \
+  -I"$FIRMWARE_DIR/src" -I"$FIRMWARE_DIR/test/host" \
+  $RECIPE_SOURCES "$FIRMWARE_DIR/test/host/board_recipe_host_tests.cpp" \
+  -o "$OUT_DIR/board_recipe_host_tests"
+
+"$CXX" -std=c++17 -O1 -g -Wall -Wextra -Werror \
+  -I"$FIRMWARE_DIR/src" -I"$FIRMWARE_DIR/test/host" \
+  "$FIRMWARE_DIR/test/host/cloud_timing_host_tests.cpp" \
+  -o "$OUT_DIR/cloud_timing_host_tests"
+
+"$CXX" -std=c++17 -O1 -g -Wall -Wextra -Werror \
+  -I"$FIRMWARE_DIR/src" \
+  "$FIRMWARE_DIR/test/host/ota_layout_host_tests.cpp" \
+  -o "$OUT_DIR/ota_layout_host_tests"
+
+"$CXX" -std=c++17 -O1 -g -Wall -Wextra -Werror \
+  -I"$FIRMWARE_DIR/src" -I"$FIRMWARE_DIR/test/host" \
+  "$FIRMWARE_DIR/src/time_zone.cpp" "$FIRMWARE_DIR/src/day_log.cpp" \
+  "$FIRMWARE_DIR/test/host/time_zone_host_tests.cpp" \
+  -o "$OUT_DIR/time_zone_host_tests"
+
+"$OUT_DIR/identity_host_tests" \
+  "$FIRMWARE_DIR/test/vectors/identity_proof_v1.json" \
+  "$FIRMWARE_DIR/platformio.ini" \
+  "$FIRMWARE_DIR/include/config.h"
+
+"$OUT_DIR/provisioning_host_tests" "$FIRMWARE_DIR/test/vectors/setup_serial_v1.json"
+
+"$OUT_DIR/serial_setup_host_tests" "$FIRMWARE_DIR/test/vectors/setup_serial_v1.json"
+
+"$OUT_DIR/provisioning_service_host_tests"
+
+"$OUT_DIR/board_recipe_host_tests" "$FIRMWARE_DIR/../tests/fixtures"
+
+"$OUT_DIR/cloud_timing_host_tests" "$FIRMWARE_DIR"
+
+"$OUT_DIR/ota_layout_host_tests" "$FIRMWARE_DIR"
+
+"$OUT_DIR/time_zone_host_tests" "$FIRMWARE_DIR/../tests/fixtures"

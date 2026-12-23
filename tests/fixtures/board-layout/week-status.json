@@ -1,0 +1,208 @@
+{
+  "cases": [
+    {
+      "name": "full week, goal met",
+      "input": {
+        "done_mask": 7,
+        "in_era_mask": 127,
+        "target": 3,
+        "current_week": false
+      },
+      "expected": {
+        "status": 1
+      }
+    },
+    {
+      "name": "full week, goal missed",
+      "input": {
+        "done_mask": 3,
+        "in_era_mask": 127,
+        "target": 3,
+        "current_week": false
+      },
+      "expected": {
+        "status": 0
+      }
+    },
+    {
+      "name": "goal 0 = no goal, dark",
+      "input": {
+        "done_mask": 127,
+        "in_era_mask": 127,
+        "target": 0,
+        "current_week": false
+      },
+      "expected": {
+        "status": -1
+      }
+    },
+    {
+      "name": "goal 0 in the current week, dark",
+      "input": {
+        "done_mask": 127,
+        "in_era_mask": 127,
+        "target": 0,
+        "current_week": true
+      },
+      "expected": {
+        "status": -1
+      }
+    },
+    {
+      "name": "current week, not yet met: dark",
+      "input": {
+        "done_mask": 1,
+        "in_era_mask": 127,
+        "target": 3,
+        "current_week": true
+      },
+      "expected": {
+        "status": -1
+      }
+    },
+    {
+      "name": "current week, met",
+      "input": {
+        "done_mask": 7,
+        "in_era_mask": 127,
+        "target": 3,
+        "current_week": true
+      },
+      "expected": {
+        "status": 1
+      }
+    },
+    {
+      "name": "era starts Wednesday, first done day leaves room",
+      "input": {
+        "done_mask": 28,
+        "in_era_mask": 124,
+        "target": 3,
+        "current_week": false
+      },
+      "expected": {
+        "status": 1
+      }
+    },
+    {
+      "name": "era starts Wednesday, missed with room left: fail",
+      "input": {
+        "done_mask": 4,
+        "in_era_mask": 124,
+        "target": 3,
+        "current_week": false
+      },
+      "expected": {
+        "status": 0
+      }
+    },
+    {
+      "name": "era starts Saturday, too late for 3: dark even with both days done",
+      "input": {
+        "done_mask": 96,
+        "in_era_mask": 96,
+        "target": 3,
+        "current_week": false
+      },
+      "expected": {
+        "status": -1
+      }
+    },
+    {
+      "name": "era starts Wednesday, nothing done: missed (5 days left could reach 3)",
+      "input": {
+        "done_mask": 0,
+        "in_era_mask": 124,
+        "target": 3,
+        "current_week": false
+      },
+      "expected": {
+        "status": 0
+      }
+    },
+    {
+      "name": "done days before the era do not count: Wednesday start, Monday and Tuesday done, goal 2: missed",
+      "input": {
+        "done_mask": 3,
+        "in_era_mask": 124,
+        "target": 2,
+        "current_week": false
+      },
+      "expected": {
+        "status": 0
+      }
+    },
+    {
+      "name": "week before the era: dark",
+      "input": {
+        "done_mask": 0,
+        "in_era_mask": 0,
+        "target": 3,
+        "current_week": false
+      },
+      "expected": {
+        "status": -1
+      }
+    },
+    {
+      "name": "goal 7, every day",
+      "input": {
+        "done_mask": 127,
+        "in_era_mask": 127,
+        "target": 7,
+        "current_week": false
+      },
+      "expected": {
+        "status": 1
+      }
+    },
+    {
+      "name": "full week, nothing done: missed",
+      "input": {
+        "done_mask": 0,
+        "in_era_mask": 127,
+        "target": 3,
+        "current_week": false
+      },
+      "expected": {
+        "status": 0
+      }
+    },
+    {
+      "name": "era starts Wednesday, only Saturday done: missed (reach counts from the start date)",
+      "input": {
+        "done_mask": 32,
+        "in_era_mask": 124,
+        "target": 3,
+        "current_week": false
+      },
+      "expected": {
+        "status": 0
+      }
+    },
+    {
+      "name": "goal 2, era starts Saturday, both done: met",
+      "input": {
+        "done_mask": 96,
+        "in_era_mask": 96,
+        "target": 2,
+        "current_week": false
+      },
+      "expected": {
+        "status": 1
+      }
+    },
+    {
+      "name": "goal 2, era starts Saturday, one done: missed",
+      "input": {
+        "done_mask": 32,
+        "in_era_mask": 96,
+        "target": 2,
+        "current_week": false
+      },
+      "expected": {
+        "status": 0
+      }
+    }
+  ]
+}

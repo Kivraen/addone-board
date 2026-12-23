@@ -1,0 +1,306 @@
+{
+  "cases": [
+    {
+      "name": "simple, canonical",
+      "input": {
+        "json": "{\"v\":1,\"id\":\"simple\",\"step\":\"day\",\"mark\":\"toggle\",\"layout\":{\"rows\":8,\"block\":8,\"align\":\"anchor\"},\"goal\":null}"
+      },
+      "expected": {
+        "valid": true,
+        "id": "simple"
+      }
+    },
+    {
+      "name": "weekly goal, canonical",
+      "input": {
+        "json": "{\"v\":1,\"id\":\"weekly_goal\",\"step\":\"day\",\"mark\":\"toggle\",\"layout\":{\"rows\":7,\"block\":7,\"align\":\"monday\"},\"goal\":{\"per\":\"week\"}}"
+      },
+      "expected": {
+        "valid": true,
+        "id": "weekly_goal"
+      }
+    },
+    {
+      "name": "simple, keys reordered and spaced",
+      "input": {
+        "json": "{ \"goal\" : null, \"layout\": {\"align\":\"anchor\",\"block\":8,\"rows\":8}, \"mark\":\"toggle\", \"step\":\"day\", \"id\":\"simple\", \"v\":1 }"
+      },
+      "expected": {
+        "valid": true,
+        "id": "simple"
+      }
+    },
+    {
+      "name": "weekly goal, newlines",
+      "input": {
+        "json": "{\"v\":1,\n\"id\":\"weekly_goal\",\n\"step\":\"day\",\n\"mark\":\"toggle\",\n\"layout\":{\"rows\":7,\n\"block\":7,\n\"align\":\"monday\"},\n\"goal\":{\"per\":\"week\"}}"
+      },
+      "expected": {
+        "valid": true,
+        "id": "weekly_goal"
+      }
+    },
+    {
+      "name": "unknown id",
+      "input": {
+        "json": "{\"v\":1,\"id\":\"monthly\",\"step\":\"day\",\"mark\":\"toggle\",\"layout\":{\"rows\":8,\"block\":8,\"align\":\"anchor\"},\"goal\":null}"
+      },
+      "expected": {
+        "valid": false
+      }
+    },
+    {
+      "name": "version 2",
+      "input": {
+        "json": "{\"v\":2,\"id\":\"simple\",\"step\":\"day\",\"mark\":\"toggle\",\"layout\":{\"rows\":8,\"block\":8,\"align\":\"anchor\"},\"goal\":null}"
+      },
+      "expected": {
+        "valid": false
+      }
+    },
+    {
+      "name": "version as a string",
+      "input": {
+        "json": "{\"v\":\"1\",\"id\":\"simple\",\"step\":\"day\",\"mark\":\"toggle\",\"layout\":{\"rows\":8,\"block\":8,\"align\":\"anchor\"},\"goal\":null}"
+      },
+      "expected": {
+        "valid": false
+      }
+    },
+    {
+      "name": "version 1.0",
+      "input": {
+        "json": "{\"v\":1.0,\"id\":\"simple\",\"step\":\"day\",\"mark\":\"toggle\",\"layout\":{\"rows\":8,\"block\":8,\"align\":\"anchor\"},\"goal\":null}"
+      },
+      "expected": {
+        "valid": false
+      }
+    },
+    {
+      "name": "missing goal",
+      "input": {
+        "json": "{\"v\":1,\"id\":\"simple\",\"step\":\"day\",\"mark\":\"toggle\",\"layout\":{\"rows\":8,\"block\":8,\"align\":\"anchor\"}}"
+      },
+      "expected": {
+        "valid": false
+      }
+    },
+    {
+      "name": "missing layout.align",
+      "input": {
+        "json": "{\"v\":1,\"id\":\"simple\",\"step\":\"day\",\"mark\":\"toggle\",\"layout\":{\"rows\":8,\"block\":8},\"goal\":null}"
+      },
+      "expected": {
+        "valid": false
+      }
+    },
+    {
+      "name": "extra top-level key",
+      "input": {
+        "json": "{\"v\":1,\"id\":\"simple\",\"step\":\"day\",\"mark\":\"toggle\",\"layout\":{\"rows\":8,\"block\":8,\"align\":\"anchor\"},\"goal\":null,\"name\":\"x\"}"
+      },
+      "expected": {
+        "valid": false
+      }
+    },
+    {
+      "name": "extra layout key",
+      "input": {
+        "json": "{\"v\":1,\"id\":\"simple\",\"step\":\"day\",\"mark\":\"toggle\",\"layout\":{\"rows\":8,\"cols\":21,\"block\":8,\"align\":\"anchor\"},\"goal\":null}"
+      },
+      "expected": {
+        "valid": false
+      }
+    },
+    {
+      "name": "duplicate key",
+      "input": {
+        "json": "{\"v\":1,\"v\":1,\"id\":\"simple\",\"step\":\"day\",\"mark\":\"toggle\",\"layout\":{\"rows\":8,\"block\":8,\"align\":\"anchor\"},\"goal\":null}"
+      },
+      "expected": {
+        "valid": false
+      }
+    },
+    {
+      "name": "simple with a goal",
+      "input": {
+        "json": "{\"v\":1,\"id\":\"simple\",\"step\":\"day\",\"mark\":\"toggle\",\"layout\":{\"rows\":8,\"block\":8,\"align\":\"anchor\"},\"goal\":{\"per\":\"week\"}}"
+      },
+      "expected": {
+        "valid": false
+      }
+    },
+    {
+      "name": "weekly goal without a goal",
+      "input": {
+        "json": "{\"v\":1,\"id\":\"weekly_goal\",\"step\":\"day\",\"mark\":\"toggle\",\"layout\":{\"rows\":7,\"block\":7,\"align\":\"monday\"},\"goal\":null}"
+      },
+      "expected": {
+        "valid": false
+      }
+    },
+    {
+      "name": "weekly goal with Simple's layout",
+      "input": {
+        "json": "{\"v\":1,\"id\":\"weekly_goal\",\"step\":\"day\",\"mark\":\"toggle\",\"layout\":{\"rows\":8,\"block\":8,\"align\":\"anchor\"},\"goal\":{\"per\":\"week\"}}"
+      },
+      "expected": {
+        "valid": false
+      }
+    },
+    {
+      "name": "simple with 7 rows",
+      "input": {
+        "json": "{\"v\":1,\"id\":\"simple\",\"step\":\"day\",\"mark\":\"toggle\",\"layout\":{\"rows\":7,\"block\":8,\"align\":\"anchor\"},\"goal\":null}"
+      },
+      "expected": {
+        "valid": false
+      }
+    },
+    {
+      "name": "goal per month",
+      "input": {
+        "json": "{\"v\":1,\"id\":\"weekly_goal\",\"step\":\"day\",\"mark\":\"toggle\",\"layout\":{\"rows\":7,\"block\":7,\"align\":\"monday\"},\"goal\":{\"per\":\"month\"}}"
+      },
+      "expected": {
+        "valid": false
+      }
+    },
+    {
+      "name": "goal with an extra key",
+      "input": {
+        "json": "{\"v\":1,\"id\":\"weekly_goal\",\"step\":\"day\",\"mark\":\"toggle\",\"layout\":{\"rows\":7,\"block\":7,\"align\":\"monday\"},\"goal\":{\"per\":\"week\",\"n\":3}}"
+      },
+      "expected": {
+        "valid": false
+      }
+    },
+    {
+      "name": "step week",
+      "input": {
+        "json": "{\"v\":1,\"id\":\"simple\",\"step\":\"week\",\"mark\":\"toggle\",\"layout\":{\"rows\":8,\"block\":8,\"align\":\"anchor\"},\"goal\":null}"
+      },
+      "expected": {
+        "valid": false
+      }
+    },
+    {
+      "name": "mark count",
+      "input": {
+        "json": "{\"v\":1,\"id\":\"simple\",\"step\":\"day\",\"mark\":\"count\",\"layout\":{\"rows\":8,\"block\":8,\"align\":\"anchor\"},\"goal\":null}"
+      },
+      "expected": {
+        "valid": false
+      }
+    },
+    {
+      "name": "escaped string",
+      "input": {
+        "json": "{\"v\":1,\"id\":\"simpl\\u0065\",\"step\":\"day\",\"mark\":\"toggle\",\"layout\":{\"rows\":8,\"block\":8,\"align\":\"anchor\"},\"goal\":null}"
+      },
+      "expected": {
+        "valid": false
+      }
+    },
+    {
+      "name": "trailing garbage",
+      "input": {
+        "json": "{\"v\":1,\"id\":\"simple\",\"step\":\"day\",\"mark\":\"toggle\",\"layout\":{\"rows\":8,\"block\":8,\"align\":\"anchor\"},\"goal\":null}x"
+      },
+      "expected": {
+        "valid": false
+      }
+    },
+    {
+      "name": "trailing comma",
+      "input": {
+        "json": "{\"v\":1,\"id\":\"simple\",\"step\":\"day\",\"mark\":\"toggle\",\"layout\":{\"rows\":8,\"block\":8,\"align\":\"anchor\"},\"goal\":null,}"
+      },
+      "expected": {
+        "valid": false
+      }
+    },
+    {
+      "name": "two objects",
+      "input": {
+        "json": "{\"v\":1,\"id\":\"simple\",\"step\":\"day\",\"mark\":\"toggle\",\"layout\":{\"rows\":8,\"block\":8,\"align\":\"anchor\"},\"goal\":null}{\"v\":1,\"id\":\"simple\",\"step\":\"day\",\"mark\":\"toggle\",\"layout\":{\"rows\":8,\"block\":8,\"align\":\"anchor\"},\"goal\":null}"
+      },
+      "expected": {
+        "valid": false
+      }
+    },
+    {
+      "name": "array",
+      "input": {
+        "json": "[{\"v\":1,\"id\":\"simple\",\"step\":\"day\",\"mark\":\"toggle\",\"layout\":{\"rows\":8,\"block\":8,\"align\":\"anchor\"},\"goal\":null}]"
+      },
+      "expected": {
+        "valid": false
+      }
+    },
+    {
+      "name": "empty object",
+      "input": {
+        "json": "{}"
+      },
+      "expected": {
+        "valid": false
+      }
+    },
+    {
+      "name": "empty string",
+      "input": {
+        "json": ""
+      },
+      "expected": {
+        "valid": false
+      }
+    },
+    {
+      "name": "over 256 bytes",
+      "input": {
+        "json": "{\"v\":1,\"id\":\"simple\",\"step\":\"day\",\"mark\":\"toggle\",\"layout\":{\"rows\":8,\"block\":8,\"align\":\"anchor\"},\"goal\":null                                                                                                                                                    }"
+      },
+      "expected": {
+        "valid": false
+      }
+    },
+    {
+      "name": "exactly 256 bytes",
+      "input": {
+        "json": "{\"v\":1,\"id\":\"simple\",\"step\":\"day\",\"mark\":\"toggle\",\"layout\":{\"rows\":8,\"block\":8,\"align\":\"anchor\"},\"goal\":null                                                                                                                                                   }"
+      },
+      "expected": {
+        "valid": true,
+        "id": "simple"
+      }
+    },
+    {
+      "name": "leading zero",
+      "input": {
+        "json": "{\"v\":1,\"id\":\"simple\",\"step\":\"day\",\"mark\":\"toggle\",\"layout\":{\"rows\":08,\"block\":8,\"align\":\"anchor\"},\"goal\":null}"
+      },
+      "expected": {
+        "valid": false
+      }
+    },
+    {
+      "name": "negative version",
+      "input": {
+        "json": "{\"v\":-1,\"id\":\"simple\",\"step\":\"day\",\"mark\":\"toggle\",\"layout\":{\"rows\":8,\"block\":8,\"align\":\"anchor\"},\"goal\":null}"
+      },
+      "expected": {
+        "valid": false
+      }
+    },
+    {
+      "name": "null id",
+      "input": {
+        "json": "{\"v\":1,\"id\":null,\"step\":\"day\",\"mark\":\"toggle\",\"layout\":{\"rows\":8,\"block\":8,\"align\":\"anchor\"},\"goal\":null}"
+      },
+      "expected": {
+        "valid": false
+      }
+    }
+  ]
+}

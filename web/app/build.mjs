@@ -1,0 +1,124 @@
+#!/usr/bin/env node
+// Builds the web app (the Expo app, for browsers) into web/app/dist/.
+//
+//   node web/app/build.mjs
+//
+// Settings: ADDONE_SETUP_CONFIG and ADDONE_SETUP_ALLOW_PRODUCTION as for the setup
+// page (web/setup/config.mjs), ADDONE_WEB_BASE_PATH (for example
+// "/app") to serve it from a path. ADDONE_APPLE_TEAM_ID adds the file that lets
+// https://app.justadd.one/invite open the installed iPhone app.
+// The output is static. Every unknown path under the base path must serve
+// index.html, because the app reads its route from the address.
+
+import { spawnSync } from "node:child_process";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { buildPage } from "../setup/build.mjs";
+import { DEFAULT_BASE_PATH, readWebAppConfig, validateBasePath, webAppCsp } from "./config.mjs";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(HERE, "../..");
+const ICONS = [
+  ["assets/branding/app-icon.png", "icons/app-icon.png"],
+  ["assets/branding/app-icon-rounded.png", "icons/app-icon-rounded.png"],
+];
+
+export function webManifest(basePath) {
+  return {
+    background_color: "#090A0B",
+    description: "Your AddOne habit board, on any phone or computer.",
+    display: "standalone",
+    icons: [
+      { purpose: "any", sizes: "1024x1024", src: `${basePath}/icons/app-icon-rounded.png`, type: "image/png" },
+      { purpose: "maskable", sizes: "1024x1024", src: `${basePath}/icons/app-icon.png`, type: "image/png" },
+    ],
+    id: `${basePath}/`,
+    name: "AddOne",
+    scope: `${basePath}/`,
+    short_name: "AddOne",
+    start_url: `${basePath}/`,
+    theme_color: "#090A0B",
+  };
+}
+
+// Apple reads this from /.well-known/apple-app-site-association.
+export function appleAppSiteAssociation(teamId) {
+  if (!/^[A-Z0-9]{10}$/.test(teamId)) throw new Error("ADDONE_APPLE_TEAM_ID must be Apple's ten-character team ID.");
+  return { applinks: { details: [{ appIDs: [`${teamId}.studio.addone`], components: [{ "/": "/invite" }] }] } };
+}
+
+// Adds what Expo's generated page lacks. Throws when Expo's page changes shape.
+export function finishIndexHtml(html, { basePath, csp }) {
+  const viewport = /<meta name="viewport"[^>]*>/;
+  if (!viewport.test(html) || !html.includes("</head>")) throw new Error("Expo's index.html has changed; check web/app/build.mjs.");
+  if (/<script(?![^>]*\bsrc=)[^>]*>/.test(html)) throw new Error("Expo's index.html has an inline script, which the CSP blocks.");
+  const head = [
+    `<meta http-equiv="Content-Security-Policy" content="${csp}">`,
+    '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">',
+    '<meta name="theme-color" content="#090A0B">',
+    '<meta name="color-scheme" content="dark">',
+    '<meta name="referrer" content="no-referrer">',
+    '<meta name="robots" content="noindex">',
+    '<meta name="apple-mobile-web-app-title" content="AddOne">',
+    '<meta name="mobile-web-app-capable" content="yes">',
+    '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">',
+    `<link rel="manifest" href="${basePath}/manifest.webmanifest">`,
+    `<link rel="apple-touch-icon" href="${basePath}/icons/app-icon.png">`,
+    "<style>html,body{background:#090A0B}:focus-visible{outline:2px solid #A5F6CE;outline-offset:2px}input:focus-visible,textarea:focus-visible{outline:none}" +
+      // An iPhone zooms the page in when a field's text is under 16 px, and part of the screen ends up outside.
+      "@media (pointer:coarse){input:not([autocomplete=one-time-code]),textarea{font-size:16px!important}}</style>",
+  ].join("\n    ");
+  return html.replace(viewport, head);
+}
+
+export function buildWebApp(outDir = path.join(HERE, "dist"), { basePath = process.env.ADDONE_WEB_BASE_PATH ?? DEFAULT_BASE_PATH, config = readWebAppConfig(), firmwareDir = process.env.ADDONE_WEB_FIRMWARE_DIR } = {}) {
+  validateBasePath(basePath);
+  rmSync(outDir, { force: true, recursive: true });
+  const env = {
+    ...process.env,
+    ADDONE_WEB_BASE_PATH: basePath,
+    // A build never picks up a developer's .env files.
+    EXPO_NO_DOTENV: "1",
+    EXPO_NO_TELEMETRY: "1",
+    EXPO_PUBLIC_POSTHOG_API_KEY: "",
+    EXPO_PUBLIC_SENTRY_DSN: "",
+    EXPO_PUBLIC_SUPABASE_ANON_KEY: config.supabaseAnonKey,
+    EXPO_PUBLIC_SUPABASE_URL: config.supabaseUrl,
+    EXPO_PUBLIC_WEB_SETUP_URL: `${basePath}/setup/`,
+  };
+  // --clear: Metro caches files with the settings above already written into them.
+  const args = ["expo", "export", "--platform", "web", "--clear", "--output-dir", outDir];
+  const result = spawnSync("npx", args, { cwd: REPO_ROOT, env, stdio: ["ignore", "ignore", "inherit"] });
+  if (result.status !== 0) throw new Error("expo export failed.");
+
+  const indexFile = path.join(outDir, "index.html");
+  const csp = webAppCsp(config.origin);
+  writeFileSync(indexFile, finishIndexHtml(readFileSync(indexFile, "utf8"), { basePath, csp }), "utf8");
+  writeFileSync(path.join(outDir, "manifest.webmanifest"), `${JSON.stringify(webManifest(basePath), null, 2)}\n`, "utf8");
+  // publish.sh reads this to send the same policy as a header.
+  writeFileSync(path.join(outDir, "build.json"), `${JSON.stringify({ basePath, origin: config.origin }, null, 2)}\n`, "utf8");
+  mkdirSync(path.join(outDir, "icons"), { recursive: true });
+  for (const [from, to] of ICONS) copyFileSync(path.join(REPO_ROOT, from), path.join(outDir, to));
+  mkdirSync(path.join(outDir, "vendor"), { recursive: true });
+  copyFileSync(
+    path.join(REPO_ROOT, "node_modules/@lottiefiles/dotlottie-web/dist/dotlottie-player.wasm"),
+    path.join(outDir, "vendor/dotlottie-player.wasm"),
+  );
+  // The setup page on the app's own address, so that it can use the app's sign-in.
+  buildPage(path.join(outDir, "setup"), { appSignIn: true, config });
+  if (firmwareDir) {
+    if (!existsSync(path.join(firmwareDir, "latest.json"))) throw new Error(`${firmwareDir} has no latest.json.`);
+    cpSync(firmwareDir, path.join(outDir, "setup/firmware"), { recursive: true });
+  }
+  const teamId = process.env.ADDONE_APPLE_TEAM_ID;
+  if (teamId) writeFileSync(path.join(outDir, "apple-app-site-association"), JSON.stringify(appleAppSiteAssociation(teamId)), "utf8");
+  rmSync(path.join(outDir, "metadata.json"), { force: true });
+  return { basePath, origin: config.origin };
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const { basePath, origin } = buildWebApp();
+  console.log(`web app built for ${basePath}/, cloud ${origin} -> ${path.relative(process.cwd(), path.join(HERE, "dist"))}`);
+}

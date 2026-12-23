@@ -1,0 +1,5 @@
+# Tested with Python 3.13
+cadquery==2.8.0
+trimesh==5.2.6
+numpy==2.5.5
+ezdxf==1.4.5

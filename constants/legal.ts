@@ -1,0 +1,3 @@
+export const ADDONE_TERMS_VERSION = "2026-04-25";
+export const ADDONE_PRIVACY_VERSION = "2026-04-25";
+export const ADDONE_LEGAL_LAST_UPDATED_LABEL = "December 23, 2026";

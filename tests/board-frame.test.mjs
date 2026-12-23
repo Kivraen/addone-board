@@ -1,0 +1,26 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { boardFrame } from "../lib/board-frame.ts";
+
+const palette = {dayOn:"#3682FF",weekSuccess:"#FFFFFF",weekFail:"#000000"};
+const today = {weekIndex:0,dayIndex:4};
+test("all 147 days address a single column and bit",()=>{
+  for(let col=0;col<21;col++) for(let row=0;row<7;row++) {
+    const cells = Array.from({length:8},()=>Array(21).fill("future"));
+    cells[row][col] = "done";
+    const frame = boardFrame(cells,palette,today);
+    assert.equal(frame.length,25);
+    assert.equal(frame[col],1<<row);
+    assert.equal(frame.slice(0,21).filter(Boolean).length,1);
+    assert.deepEqual(frame.slice(21),[0x3682ff,0xffffff,0,4]);
+  }
+});
+test("the renderer preserves derived historical results, black LEDs and unfinished weeks",()=>{
+  const cells = Array.from({length:8},()=>Array(21).fill("socket"));
+  for (let row=0;row<7;row++) cells[row][0]="done";
+  cells[7][0]="weekSuccess";
+  cells[7][1]="weekFail";
+  cells[7][2]="weekSuccess";
+  const frame = boardFrame(cells,palette,today);
+  assert.deepEqual(frame.slice(0,4),[255,256,128,0]);
+});

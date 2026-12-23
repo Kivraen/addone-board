@@ -1,0 +1,20 @@
+# Never add a real key, password or token here. A real one has to be replaced
+# at the service that issued it, see AGENTS.md.
+title = "AddOne"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Made-up test values, and the key that is public by design"
+paths = [
+  '''^(.*/)?firmware/test/vectors/identity_proof_v1\.json$''',
+  '''^(.*/)?web/setup/setup-config\.json$''',
+]
+regexes = [
+  # Made-up keys in the setup tests and the pretend board
+  '''^5d0a97c1e4b86f23a1d47be09c35f682$''',
+  '''^0123456789abcdef0123456789abcdef$''',
+  # The live server's publishable key. Its middle part says role "anon".
+  '''^[A-Za-z0-9_-]+\.[e]yJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5kYXh0b2ppZnhudmlnZWxhcG9uIiwicm9sZSI6ImFub24i[A-Za-z0-9._-]+$''',
+]

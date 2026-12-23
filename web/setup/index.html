@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="color-scheme" content="dark" />
+    <title>Set up your AddOne</title>
+    <link rel="stylesheet" href="./styles.css" />
+    <script type="module" src="./app/web/setup/src/main.js"></script>
+  </head>
+  <body>
+    <header class="top">
+      <span class="wordmark">AddOne</span>
+      <span class="top-label">Board setup</span>
+    </header>
+    <div id="app" class="layout">
+      <noscript><p class="body">This page needs JavaScript to talk to your board over USB.</p></noscript>
+    </div>
+    <footer class="foot">
+      <svg class="assure-mark" aria-hidden="true" viewBox="0 0 16 16"><path d="M5 7V5a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.6" /><rect x="3.5" y="7" width="9" height="7" rx="1.5" fill="currentColor" /></svg>
+      <p id="assure">Setup happens over the cable. A Wi-Fi password goes only to your board, and an account is optional.</p>
+    </footer>
+  </body>
+</html>

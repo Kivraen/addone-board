@@ -1,0 +1,629 @@
+// Community rules the screens follow: what a card may show, which button a
+// person page offers, how a request moves, and the words for every limit and
+// failure. Pure: no React, no Supabase. Tested in tests/community-rules.test.mjs.
+//
+// The database is the authority for every rule here; these only decide what
+// the app shows before and after it asks.
+
+import type {
+  BoardChoice,
+  BoardVisibility,
+  CommunityMemberStatus,
+  CommunityProblem,
+  FollowerEntry,
+  FollowingEntry,
+  FollowStatus,
+  ProfileStatus,
+  ReportReason,
+} from "./types";
+
+export const HANDLE_MIN = 3;
+export const HANDLE_MAX = 20;
+export const DISPLAY_NAME_MAX = 40;
+export const REPORT_NOTE_MAX = 1000;
+export const MAX_FOLLOWING_BOARDS = 100;
+export const MAX_PENDING_REQUESTS = 100;
+export const HANDLE_CHANGE_DAYS = 30;
+
+/**
+ * Flash limits, the one place for every number the flash copy uses. Per board
+ * that plays flashes: at most perBoardPerDay in total
+ * (community_settings.flash_max_per_recipient_per_day) and perPersonPerDay
+ * from any one person. Changing a flash switch is limited per hour
+ * (flash_setting_changes_per_hour).
+ */
+export const FLASH_LIMITS = {
+  perPersonPerDay: 5,
+  perBoardPerDay: 20,
+  settingChangesPerHour: 60,
+} as const;
+
+/** What the per-follow switch on a person page does, in plain words. */
+export function followFlashCopy(name: string) {
+  return {
+    title: "Flash my board when they complete",
+    body: `Your board plays a short light show when ${name} completes a day, at any hour. At most ${FLASH_LIMITS.perPersonPerDay} times a day.`,
+  };
+}
+
+/**
+ * The per-board switch on a board's visibility screen. It is the receiving
+ * side (devices.flash_for_following): whether this board plays the flashes of
+ * people you follow.
+ */
+export const BOARD_FLASH_COPY = {
+  title: "Play flashes on this board from people I follow",
+  body: "When someone you follow completes a day and you turned their flash on, this board plays a short light show. Off keeps this board still.",
+};
+
+// ---------------------------------------------------------------------------
+// Handle and name
+// ---------------------------------------------------------------------------
+
+/** What a person types, as the database will read it: no "@", no spaces, lower case. */
+export function normalizeHandleInput(value: string) {
+  return value.trim().replace(/^@+/, "").replace(/\s+/g, "").toLowerCase();
+}
+
+export function validateHandle(value: string): string | null {
+  const handle = normalizeHandleInput(value);
+  if (!handle) {
+    return "Choose a handle.";
+  }
+  if (!/^[a-z0-9_]+$/.test(handle)) {
+    return "Use letters, numbers and _ only.";
+  }
+  if (handle.length < HANDLE_MIN) {
+    return `At least ${HANDLE_MIN} characters.`;
+  }
+  if (handle.length > HANDLE_MAX) {
+    return `At most ${HANDLE_MAX} characters.`;
+  }
+  return null;
+}
+
+export function cleanDisplayName(value: string) {
+  return value.replace(/\s+/g, " ").trim();
+}
+
+export function validateDisplayName(value: string): string | null {
+  const name = cleanDisplayName(value);
+  if (!name) {
+    return "Add a name people will see.";
+  }
+  if (name.length > DISPLAY_NAME_MAX) {
+    return `At most ${DISPLAY_NAME_MAX} characters.`;
+  }
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(name)) {
+    return "Use plain letters.";
+  }
+  return null;
+}
+
+/** The day a changed handle can change again, or null when it can change now. */
+export function handleChangeAvailableOn(handleChangedAt: string | null, now: Date = new Date()): Date | null {
+  if (!handleChangedAt) {
+    return null;
+  }
+  const changed = new Date(handleChangedAt);
+  if (!Number.isFinite(changed.getTime())) {
+    return null;
+  }
+  const next = new Date(changed.getTime() + HANDLE_CHANGE_DAYS * 86_400_000);
+  return next.getTime() > now.getTime() ? next : null;
+}
+
+export function profileStatusMessage(status: ProfileStatus): string | null {
+  switch (status) {
+    case "ok":
+      return null;
+    case "rate_limited":
+      return "Too many tries for now. Try again in an hour.";
+    case "unavailable":
+      return "Your community access is paused.";
+    case "not_joined":
+      return "Show a board to everyone first.";
+    case "handle_invalid":
+      return "Use 3 to 20 letters, numbers or _.";
+    case "handle_unavailable":
+      return "That handle is not available.";
+    case "handle_change_too_soon":
+      return `You can change your handle once every ${HANDLE_CHANGE_DAYS} days.`;
+    case "display_name_invalid":
+      return `Use 1 to ${DISPLAY_NAME_MAX} characters in one alphabet, with no hidden characters.`;
+    case "display_name_unavailable":
+      return "That name is not available.";
+    case "age_required":
+      return "Confirm you're 18 or older to join.";
+    case "unknown":
+      return "We couldn't save this. Try again.";
+  }
+}
+
+/** Which field a profile status belongs to, so the form can mark it. */
+export function profileStatusField(status: ProfileStatus): "handle" | "displayName" | "form" | null {
+  switch (status) {
+    case "ok":
+      return null;
+    case "handle_invalid":
+    case "handle_unavailable":
+    case "handle_change_too_soon":
+      return "handle";
+    case "display_name_invalid":
+    case "display_name_unavailable":
+      return "displayName";
+    default:
+      return "form";
+  }
+}
+
+/**
+ * The old Profile editor (first name, last name, username). For a joined
+ * person it never sends a name or handle to the community: their community
+ * name and handle show read only, with a link to the community profile, and
+ * first and last name stay private fields (the direct write keeps the
+ * community name and handle as they are). The username it saves is the
+ * current handle, unchanged.
+ */
+export type LegacyProfileEditor =
+  | { mode: "community"; handle: string; displayName: string; usernameToSave: string; editHref: "/community/profile" }
+  | { mode: "legacy"; usernameToSave: string };
+
+export function legacyProfileEditor(input: {
+  joined: boolean;
+  communityHandle: string | null;
+  communityDisplayName: string | null;
+  draftUsername: string;
+}): LegacyProfileEditor {
+  if (input.joined && input.communityHandle) {
+    return {
+      mode: "community",
+      handle: input.communityHandle,
+      displayName: input.communityDisplayName ?? input.communityHandle,
+      usernameToSave: input.communityHandle,
+      editHref: "/community/profile",
+    };
+  }
+  return { mode: "legacy", usernameToSave: input.draftUsername.trim().toLowerCase() };
+}
+
+// ---------------------------------------------------------------------------
+// Shown to everyone, or hidden
+// ---------------------------------------------------------------------------
+
+/** A board is shown to everyone or hidden. "By request" is from before and counts as hidden. */
+export function isShown(visibility: BoardVisibility | null | undefined) {
+  return visibility === "public";
+}
+
+/** The board settings row: the current choice, or why it isn't known. */
+export function visibilityRowDetail(input: { isLoading: boolean; failed: boolean; visibility: BoardVisibility | null }) {
+  if (input.isLoading) return "Loading…";
+  if (input.failed || !input.visibility) return "Couldn't load";
+  return isShown(input.visibility) ? "Everyone" : "Hidden";
+}
+
+export const SHOW_BOARD_COPY = {
+  title: "Show this board to everyone",
+  shown: "Anyone on AddOne can see your name, habit and progress on this board, and follow you.",
+  hidden: "Only people you follow, and people who already follow you, can see it.",
+};
+
+/** Asked once, of people who had a board before boards were shown to everyone. */
+export function shouldAskToShow(choice: BoardChoice | null) {
+  return choice !== null && !choice.answered && choice.boards > 0;
+}
+
+/**
+ * What happens to a board that is being set up. The first board of a new
+ * person is shown; someone who had a board before (also this one, before a
+ * reset) is asked on People instead.
+ */
+export function newBoardVisibility(input: { choice: BoardChoice | null; hadEarlierBoard: boolean }): "shown" | "hidden" | "ask" {
+  if (!input.choice) return "ask";
+  if (input.choice.answered) return input.choice.shown ? "shown" : "hidden";
+  return input.hadEarlierBoard || !input.choice.firstBoard || input.choice.needsName ? "ask" : "shown";
+}
+
+export const NEW_BOARD_SHOWN_COPY = "Everyone can see this board. Hide it in its settings.";
+
+/**
+ * Said before every follow by someone with a hidden board: the followed person
+ * will see it. Also while it isn't known whether one is hidden. Null when there
+ * is nothing to say.
+ */
+export function followShowsBoardCopy(input: { choice: BoardChoice | null; hiddenBoard: "yes" | "no" | "unknown"; name: string }) {
+  if (input.choice?.boards === 0 || input.hiddenBoard === "no") return null;
+  return {
+    title: `${input.name} will see your board`,
+    body:
+      input.hiddenBoard === "yes"
+        ? "Your board is hidden, but the people you follow can see it."
+        : "The people you follow can see your board, also when it is hidden from everyone else.",
+  };
+}
+
+/** Said on a board that has been quiet for days, so an old picture doesn't look like today's. */
+export function quietBoardText(lastActivityAt: string | null, now = Date.now()): string | null {
+  const days = lastActivityAt ? Math.floor((now - Date.parse(lastActivityAt)) / 86_400_000) : 0;
+  if (!(days >= 2)) return null;
+  return days < 14 ? `Last active ${days} days ago` : `Last active ${Math.floor(days / 7)} weeks ago`;
+}
+
+/** The server searches from 2 to 40 characters (search_community_boards). */
+export const BOARD_SEARCH_MAX = 40;
+
+/** What to search for, or null while there is too little typed. */
+export function searchText(typed: string): string | null {
+  const text = typed.trim().replace(/\s+/g, " ");
+  return Array.from(text).length >= 2 ? text : null;
+}
+
+// ---------------------------------------------------------------------------
+// People: who I follow, who follows me
+// ---------------------------------------------------------------------------
+
+/** One row a person, however many boards the follow covers, newest first. */
+export function onePerPerson<T extends { userId: string }>(entries: T[]): T[] {
+  const seen = new Set<string>();
+  return entries.filter((entry) => {
+    if (seen.has(entry.userId)) return false;
+    seen.add(entry.userId);
+    return true;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Following
+// ---------------------------------------------------------------------------
+
+export function followStatusMessage(
+  status: FollowStatus,
+  name: string,
+  /** For the cap message: boards followed now, and public boards this follow would add. */
+  counts?: { following: number; adding: number },
+): { tone: "success" | "error"; text: string } {
+  switch (status) {
+    case "following":
+      return { tone: "success", text: `You follow ${name}.` };
+    case "requested":
+      return { tone: "success", text: `Request sent. You see ${name}'s board after they approve.` };
+    case "following_and_requested":
+      return { tone: "success", text: `Following. Request sent for ${name}'s other boards.` };
+    case "rate_limited":
+      return { tone: "error", text: "Too many requests today. Try again tomorrow." };
+    case "join_required":
+      return { tone: "error", text: "Following is paused for you. Contact support if you think this is a mistake." };
+    case "name_not_allowed":
+      return { tone: "error", text: "Your name can’t be shown to others. Change it in Profile, then try again." };
+    case "following_limit":
+      if (counts && counts.adding > 0) {
+        const room = Math.max(0, MAX_FOLLOWING_BOARDS - counts.following);
+        return {
+          tone: "error",
+          text: `You follow ${counts.following} of the ${MAX_FOLLOWING_BOARDS} boards allowed, and ${name} has ${counts.adding} ${counts.adding === 1 ? "board" : "boards"}. ${room === 0 ? "Unfollow one to make room." : `There is room for ${room}. Unfollow ${counts.adding - room} to make room.`}`,
+        };
+      }
+      return {
+        tone: "error",
+        text: `You can follow up to ${MAX_FOLLOWING_BOARDS} boards. Unfollow some to make room.`,
+      };
+    case "request_limit":
+      return {
+        tone: "error",
+        text: `You have ${MAX_PENDING_REQUESTS} requests waiting, the most allowed. Cancel one to send another.`,
+      };
+    case "unavailable":
+      return { tone: "error", text: `${name} can't be followed right now.` };
+  }
+}
+
+/** The confirm for removing a follower. The people I follow see my board, so removing one of them doesn't end that. */
+export function removeFollowerCopy(isFollowing: boolean) {
+  return isFollowing
+    ? "They stop following you. You follow them, so they still see your board. To stop that, unfollow them too."
+    : "They stop following you. If your board is shown to everyone, they can still see it and follow it again.";
+}
+
+/**
+ * Unfollow (unfollow_person) ends every follow of that person, one made with
+ * a share code too.
+ */
+export const UNFOLLOW_COPY = "Their boards leave your list, and your board stops flashing when they complete.";
+
+/** Whether a card or row is the signed-in person's own, by user id. */
+export function isOwn(ownerUserId: string | null | undefined, me: { userId: string | null } | null | undefined) {
+  return Boolean(ownerUserId && me?.userId && ownerUserId === me.userId);
+}
+
+/** Everyone and its search are about other people: the signed-in person's own boards are on Home. */
+export function otherPeoplesBoards<T extends { ownerUserId: string }>(boards: T[], userId: string | null): T[] {
+  return boards.filter((board) => !isOwn(board.ownerUserId, { userId }));
+}
+
+// ---------------------------------------------------------------------------
+// Report
+// ---------------------------------------------------------------------------
+
+export const REPORT_REASONS: { value: ReportReason; label: string }[] = [
+  { value: "spam", label: "Spam" },
+  { value: "harassment", label: "Harassment or bullying" },
+  { value: "hate", label: "Hate" },
+  { value: "sexual_content", label: "Sexual content" },
+  { value: "violence", label: "Violence or threats" },
+  { value: "self_harm", label: "Self-harm" },
+  { value: "impersonation", label: "Pretending to be someone" },
+  { value: "underage", label: "Under 18" },
+  { value: "other", label: "Something else" },
+];
+
+export function reportFormState(input: { reason: ReportReason | null; note: string }) {
+  const noteTooLong = input.note.trim().length > REPORT_NOTE_MAX;
+  return { canSubmit: Boolean(input.reason) && !noteTooLong, noteTooLong };
+}
+
+// ---------------------------------------------------------------------------
+// Member status and failures
+// ---------------------------------------------------------------------------
+
+/** A line the Friends tab shows when the person's own community status is not active. */
+export function memberNotice(status: CommunityMemberStatus): { title: string; body: string } | null {
+  switch (status) {
+    case "active":
+      return null;
+    case "hidden":
+      return {
+        title: "You're hidden for now",
+        body: "Others don't see you in Everyone for now. This lasts up to 7 days while a person reviews reports about you, then lifts unless they confirm it. People who follow you still see your boards. Contact support if you think this is a mistake.",
+      };
+    case "suspended":
+      return {
+        title: "Community paused",
+        body: "Your community access is paused. Your own boards keep working. Contact support if you think this is a mistake.",
+      };
+  }
+}
+
+function errorText(error: unknown) {
+  if (!error) return "";
+  if (typeof error === "string") return error;
+  if (typeof error === "object") {
+    const record = error as { message?: unknown; code?: unknown; details?: unknown };
+    return [record.code, record.message, record.details].filter((part) => typeof part === "string").join(" ");
+  }
+  return String(error);
+}
+
+/**
+ * Turns any failed community call into one of the screens the app has for it.
+ * Knows the server's own messages (C1 SQL): 'rate_limited' with 54000 comes
+ * from the hourly limits (search, Everyone, flash switches); "Too many
+ * requests today" from the daily ones.
+ */
+export function classifyCommunityError(error: unknown): CommunityProblem {
+  const text = errorText(error);
+  if (/too many requests today/i.test(text)) {
+    return {
+      kind: "rate_limited",
+      title: "Too many requests today. Try again tomorrow.",
+      body: "You've done this a lot today.",
+      canRetry: false,
+    };
+  }
+  if (/rate_limited|54000|too many/i.test(text)) {
+    return {
+      kind: "rate_limited",
+      title: "Too many requests. Try again in an hour.",
+      body: "You've done this a lot in the last hour.",
+      canRetry: false,
+    };
+  }
+  if (/network request failed|failed to fetch|fetch failed|networkerror|timed? ?out|offline|load failed/i.test(text)) {
+    return {
+      kind: "offline",
+      title: "You're offline",
+      body: "Connect to the internet and try again.",
+      canRetry: true,
+    };
+  }
+  if (/follow request not found|follow not found/i.test(text)) {
+    return {
+      kind: "request_gone",
+      title: "This request is no longer open.",
+      body: "It was answered, cancelled or removed.",
+      canRetry: false,
+    };
+  }
+  if (/authentication required|jwt expired|not authenticated/i.test(text)) {
+    return {
+      kind: "signed_out",
+      title: "Sign in again",
+      body: "Your session ended. Sign in and try again.",
+      canRetry: false,
+    };
+  }
+  if (/suspended/i.test(text)) {
+    return {
+      kind: "suspended",
+      title: "Community paused",
+      body: "Your community access is paused.",
+      canRetry: false,
+    };
+  }
+  if (/join_required/i.test(text)) {
+    return {
+      kind: "join_required",
+      title: "Show your boards first",
+      body: "Open People to choose.",
+      canRetry: false,
+    };
+  }
+  if (/board not found/i.test(text)) {
+    return {
+      kind: "error",
+      title: "This board isn't on your account any more.",
+      body: "Go back and open it again.",
+      canRetry: false,
+    };
+  }
+  if (/you cannot block this account/i.test(text)) {
+    return {
+      kind: "error",
+      title: "You can't block this account.",
+      body: "Contact support if they bother you.",
+      canRetry: false,
+    };
+  }
+  if (/not found/i.test(text)) {
+    return {
+      kind: "not_found",
+      title: "Not found",
+      body: "This person isn't here any more, or the link is old.",
+      canRetry: false,
+    };
+  }
+  return {
+    kind: "error",
+    title: "Something went wrong",
+    body: "We couldn't load this. Try again.",
+    canRetry: true,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Live cards to person pages
+// ---------------------------------------------------------------------------
+
+/**
+ * The handle behind a live board card (the shared-board read), found in the
+ * following list: by owner user id, else by board id. Only people with a
+ * community handle have a page; a share-code friend who never joined has
+ * none, so the card stays as it is. `ownerName` matches only when the caller
+ * says so (demo data, whose cards carry no ids).
+ */
+export function handleForSharedBoard(
+  board: { ownerUserId?: string | null; boardId?: string | null; ownerName?: string | null },
+  following: Pick<FollowingEntry, "ownerUserId" | "boardId" | "handle" | "displayName" | "status">[],
+  options?: { matchByName?: boolean },
+): string | null {
+  const followed = following.filter((entry) => entry.status === "following" && entry.handle);
+  const byOwner = board.ownerUserId ? followed.find((entry) => entry.ownerUserId === board.ownerUserId) : undefined;
+  if (byOwner) return byOwner.handle;
+  const byBoard = board.boardId ? followed.find((entry) => entry.boardId === board.boardId) : undefined;
+  if (byBoard) return byBoard.handle;
+  if (options?.matchByName && board.ownerName) {
+    const byName = followed.filter((entry) => entry.displayName === board.ownerName);
+    if (byName.length === 1) return byName[0].handle;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Following: share-code boards (live) plus community boards (polled)
+// ---------------------------------------------------------------------------
+
+/** How often the Friends tab re-reads community boards while it is visible. The server allows 360 reads an hour. */
+export const FOLLOWING_BOARDS_POLL_MS = 60_000;
+
+/** The boards I follow, while the tab is open: a friend's press should show within seconds. */
+export const FOLLOWED_BOARDS_POLL_MS = 20_000;
+
+interface FollowedBoardLike {
+  id: string;
+  boardId?: string | null;
+  source?: "legacy" | "community";
+}
+
+/**
+ * One Following list. Share-code boards come first, in the order the shared
+ * read gives them (they stay live); community boards follow, newest follow
+ * first as list_following_boards sends them. A board that is in both (the
+ * same board id) shows once, as the share-code board. Two boards of one
+ * person are two cards.
+ */
+export function mergeFollowingBoards<T extends FollowedBoardLike>(legacy: T[], community: T[]): T[] {
+  const seenBoards = new Set<string>();
+  const seenIds = new Set<string>();
+  const merged: T[] = [];
+  for (const board of legacy) {
+    if (seenIds.has(board.id)) continue;
+    seenIds.add(board.id);
+    if (board.boardId) seenBoards.add(board.boardId);
+    merged.push(board);
+  }
+  for (const board of community) {
+    const key = board.boardId ?? board.id;
+    if (seenBoards.has(key) || seenIds.has(board.id)) continue;
+    seenBoards.add(key);
+    seenIds.add(board.id);
+    merged.push(board);
+  }
+  return merged;
+}
+
+/**
+ * After a failed community-boards read: past the hourly limit, keep the
+ * last list and say nothing. Any other failure is an error, with the last
+ * list kept on screen by the query.
+ */
+export function followingBoardsAfterError<T>(previous: T[] | undefined, error: unknown): { keep: T[] } | { fail: unknown } {
+  if (classifyCommunityError(error).kind === "rate_limited" && previous !== undefined) {
+    return { keep: previous };
+  }
+  return { fail: error };
+}
+
+/**
+ * Which call changes a followed board's flash: set_follow_flash for a
+ * community follow, the old membership update for a share-code board.
+ */
+export function flashPathFor(board: { source?: "legacy" | "community" }): "set_follow_flash" | "membership" {
+  return board.source === "community" ? "set_follow_flash" : "membership";
+}
+
+/** A community board can't be removed on its own: you unfollow the person. */
+export const COMMUNITY_BOARD_REMOVE_MESSAGE = "This board is from the community. To stop seeing it, unfollow them from their page.";
+
+// ---------------------------------------------------------------------------
+// Stable empties for hooks
+// ---------------------------------------------------------------------------
+
+// A hook that returns `query.data ?? []` hands out a new array on every
+// render while there is no data, and any effect that depends on it runs
+// forever ("Maximum update depth exceeded"). Hooks return these instead.
+const EMPTY_LIST: unknown[] = [];
+const EMPTY_RECORD: Record<string, unknown> = {};
+
+/** The list, or one shared empty list (the same object every time). */
+export function listOrEmpty<T>(value: T[] | null | undefined): T[] {
+  return value ?? (EMPTY_LIST as T[]);
+}
+
+/** The record, or one shared empty record (the same object every time). */
+export function recordOrEmpty<T>(value: Record<string, T> | null | undefined): Record<string, T> {
+  return value ?? (EMPTY_RECORD as Record<string, T>);
+}
+
+// ---------------------------------------------------------------------------
+// Inline confirms
+// ---------------------------------------------------------------------------
+
+/**
+ * How far to scroll so a box [top, top + height] in window points is fully
+ * visible between the obstructions: 0 when it already is. A box taller than
+ * the visible area is aligned to its top.
+ */
+export function revealDelta(
+  box: { top: number; height: number },
+  view: { windowHeight: number; topObstruction: number; bottomObstruction: number },
+  margin = 12,
+) {
+  const visibleTop = view.topObstruction + margin;
+  const visibleBottom = view.windowHeight - view.bottomObstruction - margin;
+  const bottom = box.top + box.height;
+  if (box.top < visibleTop) return box.top - visibleTop;
+  if (bottom > visibleBottom) return Math.min(bottom - visibleBottom, box.top - visibleTop);
+  return 0;
+}
+

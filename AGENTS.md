@@ -1,0 +1,103 @@
+# AddOne, for coding agents
+
+AddOne is a habit tracker people build themselves: an ESP32 board with 8 x 21 lights and one button. It joins the owner's account during setup and works with the AddOne app on iPhone and in a browser (app.justadd.one). It also works alone, with no account and no server. This repository holds everything: firmware, setup page, 3D model, build guide, app and server. It was made with a lot of help from AI and is shared as it is, partly untested. The maker may not answer, so solve things from what is here, and check against `README.md` and `firmware/TESTED.md` what has really been tried.
+
+## This repository is public
+
+Everything you commit here can be read and copied by anyone, at once and for good. Deleting it later does not take it back.
+
+- **Never commit** keys, passwords, tokens, private keys, certificates' key files, `.env` files, database backups or dumps, server logs, real user data, email addresses, board IDs, MAC addresses, Wi-Fi names or people's names. The same goes for commit messages, issues, pull requests, screenshots and release files.
+- **Where secrets live:** in the ignored `.env` files on the person's own computer, and in the hosting service's own secret settings. The `*.example` files show only the names. In tests, use made-up values.
+- **Two values look like keys and are meant to be public:** the server address and the publishable ("anon") key in `firmware/include/cloud_config.public.h` and `web/setup/setup-config.production.json`. Every app and board carries them, and the database rules protect the data. A `service_role` or `sb_secret` key is never public.
+- **Before every commit**, read `git diff --staged` and run `gitleaks git --staged` if you have [gitleaks](https://github.com/gitleaks/gitleaks). GitHub runs the same scan on every push and pull request. Never switch it off, and never add an exception for a real value.
+- **If something slipped in:** stop and tell the person. Replace the key at the service that issued it first, because it counts as stolen from the moment it was pushed. Only then remove it from the files. If you find someone else's secret here, report it as [SECURITY.md](SECURITY.md) says, not in an issue.
+
+## Before you change anything
+
+Ask the person what they want to do, and whether they have a board in front of them. Most requests fit one row:
+
+| They want to | Work in | Read first |
+| --- | --- | --- |
+| Build a board | nothing, guide them | `hardware/README.md` |
+| Change the lights, button or counting | `firmware/` | `firmware/DEVELOPING.md` |
+| Use another ESP32, panel or pins | `firmware/include/config.h`, then `hardware/` | `firmware/DEVELOPING.md`, `hardware/CHANGE-THE-MODEL.md` |
+| Change the case | `hardware/cad/`, `hardware/print/` | `hardware/CHANGE-THE-MODEL.md` |
+| Change the setup page | `web/setup/`, `lib/setup/` | `web/setup/README.md` |
+| Change the page the board shows on the home Wi-Fi | `firmware/src/home_*`, `web/board/` | `Docs/AddOne_Device_AP_Provisioning_Contract.md`, "On the home network" |
+| Set up a board they built and use the app | nothing, guide them | `hardware/README.md`, sections 4 and 5 |
+| Change the app, or run their own server | `app/`, `supabase/` | `Docs/SELF_HOSTING.md` |
+
+`Docs/AddOne_V1_Canonical_Spec.md` says how AddOne behaves. It wins for behaviour. For what this release has and needs, `README.md` and `hardware/README.md` win: older documents describe a light sensor and a hotspot-only setup in the iPhone app, and a board you build needs neither. Read the contract in `Docs/` before you change how the board, setup page, app or server talk to each other.
+
+## What is true today
+
+"What works and what doesn't" in `README.md` is the list. Do not tell a person that something works on a real board when that list, `firmware/TESTED.md`, or "What nobody has tested yet" in `hardware/README.md` says nobody has. If they try it, offer to update the list.
+
+## The core: keep it if the board should work with the app
+
+People may change anything here. One small part is different: the 8 x 21 grid, what counts as on and off, and the code that exchanges messages with the app and server. A board that keeps this part as it is works with the app and with friends, and can follow later updates of it.
+
+`Docs/CORE.md` lists the files and the rules. Run `node tools/firmware-core/check.mjs` when you are done with a firmware change: it names every core file, function or value that changed. Before you edit one of them:
+
+1. Tell the person that this change means their board may stop working with the app, and ask if that is fine.
+2. Look for a way to do it outside the core first. New screens, animations, sensors and pages almost never need it.
+3. If they say yes, go ahead. It is their board, and it keeps working on its own.
+
+## Commands
+
+Node 22. The firmware also needs [PlatformIO](https://platformio.org/install/cli) and a C++ compiler.
+
+```sh
+npm ci
+node --test tests/*.test.mjs        # app, setup page, server helpers; under a minute
+npm run typecheck
+firmware/test/host/run.sh           # firmware logic, no board needed
+firmware/test/host/run_pairing.sh   # Wi-Fi setup and pairing, needs the OpenSSL headers
+node tools/firmware-core/check.mjs  # is the core untouched?
+(cd firmware && pio run -e addone-esp32dev-public)   # the firmware people install
+ADDONE_SETUP_CONFIG=none node web/setup/build.mjs && node web/setup/serve.mjs
+                                    # then http://localhost:5174/?fake=board, a pretend board
+npm run web                         # the app with sample data
+tools/run-security-sql-tests.sh     # database rules, needs Docker
+```
+
+A pass looks like this: the Node tests end with `# fail 0`, the type check prints no error, the firmware tests end with `0 failures`, the core check says `unchanged`, and PlatformIO says `SUCCESS`. If something fails before you changed anything, say so before you go on.
+
+`firmware/README.md` shows how to put your own build on a board. `firmware/test/sim/README.md` runs the real firmware on a simulated ESP32.
+
+## Safety, when a person has hardware in front of them
+
+You cannot see the wiring. Go one step at a time, ask what the multimeter shows, and stop when the answer is not the expected one. `hardware/README.md` has the full steps; these rules matter most:
+
+- **Never USB and the 5 V supply at the same time.** Before USB goes in, unplug the supply and take the 5V and GPIO 5 plugs off the expansion board.
+- **The supply feeds the LED panel, and the panel's second 5V/GND pair feeds the ESP32.** Current for the lights never goes through the ESP32 or its expansion board.
+- **5 V on a 3.3V pin destroys the ESP32.** Both sit in the same row on the expansion board. Check with the power off that the pin beeps with VIN and not with 3V3.
+- **The clock runs on 3V3**, never 5V: many clock boards would charge a battery that must not be charged.
+- **A 5 V supply of 3 A**, or a bigger one with a 3 A fuse. 9 V and 12 V supplies can have the same plug.
+- **Do not raise the power limit or the brightness** in `firmware/include/config.h` without working out the supply, the wires and the heat again. All lights at full power need about 10 A.
+- Nobody has measured the heat of a full board in a closed case. Keep the guide's warning about not leaving it alone.
+
+## Rules for changes
+
+- **Ask the person before you install on, or erase, a board that is plugged in.** Do not erase a board in use, and do not flash one merged image over it. That deletes its days. Offer to save the flash first: `esptool.py read_flash 0 0x400000 backup.bin`.
+- Warn people not to hold the button while they plug the board in: from 10 seconds on, that clears the habit and all days.
+- Give your own firmware a higher version number that carries `-mine`, such as `2.0.1-mine.1`. Boards refuse older files over their own Wi-Fi, and `-mine` keeps our updates from replacing it. A board in an account takes firmware only over USB or from our server.
+- Pure logic lives in files that also compile on a computer (`*_core`, `board_recipe`, `time_zone`). Put new logic there and add a test in `firmware/test/host/`.
+- Some examples are shared between firmware, app and database, for example in `tests/fixtures/`. Change all sides together.
+- The firmware talks to the project's live server, which real people use. Do not send it test traffic or made-up boards. Test with the pretend board, the simulator or your own server.
+- Database changes go in a new file in `supabase/migrations/`. Do not edit an existing one.
+- Code is MIT. Everything in `hardware/` is CC BY-NC-SA 4.0: free to build and change, not to sell.
+- The project's own server passwords, backups and working notes are kept in a separate private place. If a task seems to need them, ask the maintainer. Do not recreate them here.
+- Some comments name design notes that are not in this repository. The documents in `Docs/` describe the result.
+
+## Good first things to try
+
+Each one is small enough for an evening. Tests exist for the logic, so you see at once if something broke.
+
+1. **Your own colours.** The colours are in `paletteForPreset_` and the lines around it in `firmware/src/board_renderer.cpp`, and in `constants/palettes.ts` for the app.
+2. **A small show for a full week.** `firmware/src/reward_engine.*` decides when the board celebrates, `board_renderer.*` draws it. Add your own.
+3. **A name on the setup page**, so a family with two boards can tell them apart.
+4. **Another ESP32 or other pins.** Start with the pins in `firmware/include/config.h`. Another grid size is possible too, but it changes the core.
+5. **The board's page on the home Wi-Fi.** Try it on phones and routers we don't have, and write down what happened in `firmware/TESTED.md`.
+6. **A deeper case, another button, another socket.** `hardware/CHANGE-THE-MODEL.md` says which numbers to change and what to check afterwards. Use `hardware/cad/addone.step` as the safe starting point: nobody has opened the published Fusion file since a private folder name was taken out of it.
+7. **Your own server and app.** `Docs/SELF_HOSTING.md` has never been followed from start to finish. Do it, and fix the guide on the way.

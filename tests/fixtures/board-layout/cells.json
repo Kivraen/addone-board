@@ -1,0 +1,330 @@
+{
+  "cases": [
+    {
+      "name": "simple: day 1 (n=0) when today is day 168",
+      "input": {
+        "recipe": "simple",
+        "anchor": "2026-03-04",
+        "today": "2026-08-18",
+        "day": "2026-03-04"
+      },
+      "expected": {
+        "drawn": true,
+        "row": 0,
+        "col": 20
+      }
+    },
+    {
+      "name": "simple: day 8 (n=7) when today is day 168",
+      "input": {
+        "recipe": "simple",
+        "anchor": "2026-03-04",
+        "today": "2026-08-18",
+        "day": "2026-03-11"
+      },
+      "expected": {
+        "drawn": true,
+        "row": 7,
+        "col": 20
+      }
+    },
+    {
+      "name": "simple: day 9 (n=8) when today is day 168",
+      "input": {
+        "recipe": "simple",
+        "anchor": "2026-03-04",
+        "today": "2026-08-18",
+        "day": "2026-03-12"
+      },
+      "expected": {
+        "drawn": true,
+        "row": 0,
+        "col": 19
+      }
+    },
+    {
+      "name": "simple: day 168 (n=167) when today is day 168",
+      "input": {
+        "recipe": "simple",
+        "anchor": "2026-03-04",
+        "today": "2026-08-18",
+        "day": "2026-08-18"
+      },
+      "expected": {
+        "drawn": true,
+        "row": 7,
+        "col": 0
+      }
+    },
+    {
+      "name": "simple: day 1 (n=0) when today is day 169",
+      "input": {
+        "recipe": "simple",
+        "anchor": "2026-03-04",
+        "today": "2026-08-19",
+        "day": "2026-03-04"
+      },
+      "expected": {
+        "drawn": false
+      }
+    },
+    {
+      "name": "simple: day 8 (n=7) when today is day 169",
+      "input": {
+        "recipe": "simple",
+        "anchor": "2026-03-04",
+        "today": "2026-08-19",
+        "day": "2026-03-11"
+      },
+      "expected": {
+        "drawn": false
+      }
+    },
+    {
+      "name": "simple: day 9 (n=8) when today is day 169",
+      "input": {
+        "recipe": "simple",
+        "anchor": "2026-03-04",
+        "today": "2026-08-19",
+        "day": "2026-03-12"
+      },
+      "expected": {
+        "drawn": true,
+        "row": 0,
+        "col": 20
+      }
+    },
+    {
+      "name": "simple: day 168 (n=167) when today is day 169",
+      "input": {
+        "recipe": "simple",
+        "anchor": "2026-03-04",
+        "today": "2026-08-19",
+        "day": "2026-08-18"
+      },
+      "expected": {
+        "drawn": true,
+        "row": 7,
+        "col": 1
+      }
+    },
+    {
+      "name": "simple: day 169 (n=168) when today is day 169",
+      "input": {
+        "recipe": "simple",
+        "anchor": "2026-03-04",
+        "today": "2026-08-19",
+        "day": "2026-08-19"
+      },
+      "expected": {
+        "drawn": true,
+        "row": 0,
+        "col": 0
+      }
+    },
+    {
+      "name": "simple: day before the anchor",
+      "input": {
+        "recipe": "simple",
+        "anchor": "2026-03-04",
+        "today": "2026-08-18",
+        "day": "2026-03-03"
+      },
+      "expected": {
+        "drawn": false
+      }
+    },
+    {
+      "name": "simple: first day, today is the anchor",
+      "input": {
+        "recipe": "simple",
+        "anchor": "2026-03-04",
+        "today": "2026-03-04",
+        "day": "2026-03-04"
+      },
+      "expected": {
+        "drawn": true,
+        "row": 0,
+        "col": 0
+      }
+    },
+    {
+      "name": "simple: today is day 9 (second column starts)",
+      "input": {
+        "recipe": "simple",
+        "anchor": "2026-03-04",
+        "today": "2026-03-12",
+        "day": "2026-03-12"
+      },
+      "expected": {
+        "drawn": true,
+        "row": 0,
+        "col": 0
+      }
+    },
+    {
+      "name": "simple: day 1 when today is day 9",
+      "input": {
+        "recipe": "simple",
+        "anchor": "2026-03-04",
+        "today": "2026-03-12",
+        "day": "2026-03-04"
+      },
+      "expected": {
+        "drawn": true,
+        "row": 0,
+        "col": 1
+      }
+    },
+    {
+      "name": "simple: day 16 when today is day 176 (oldest column)",
+      "input": {
+        "recipe": "simple",
+        "anchor": "2026-03-04",
+        "today": "2026-08-26",
+        "day": "2026-03-19"
+      },
+      "expected": {
+        "drawn": true,
+        "row": 7,
+        "col": 20
+      }
+    },
+    {
+      "name": "simple: day 8 when today is day 176 (scrolled off)",
+      "input": {
+        "recipe": "simple",
+        "anchor": "2026-03-04",
+        "today": "2026-08-26",
+        "day": "2026-03-11"
+      },
+      "expected": {
+        "drawn": false
+      }
+    },
+    {
+      "name": "simple: across a leap day",
+      "input": {
+        "recipe": "simple",
+        "anchor": "2028-02-27",
+        "today": "2028-03-02",
+        "day": "2028-02-29"
+      },
+      "expected": {
+        "drawn": true,
+        "row": 2,
+        "col": 0
+      }
+    },
+    {
+      "name": "weekly_goal: today",
+      "input": {
+        "recipe": "weekly_goal",
+        "anchor": "2026-01-05",
+        "today": "2026-06-10",
+        "day": "2026-06-10"
+      },
+      "expected": {
+        "drawn": true,
+        "row": 2,
+        "col": 0
+      }
+    },
+    {
+      "name": "weekly_goal: Monday of this week",
+      "input": {
+        "recipe": "weekly_goal",
+        "anchor": "2026-01-05",
+        "today": "2026-06-10",
+        "day": "2026-06-08"
+      },
+      "expected": {
+        "drawn": true,
+        "row": 0,
+        "col": 0
+      }
+    },
+    {
+      "name": "weekly_goal: Sunday last week",
+      "input": {
+        "recipe": "weekly_goal",
+        "anchor": "2026-01-05",
+        "today": "2026-06-10",
+        "day": "2026-06-07"
+      },
+      "expected": {
+        "drawn": true,
+        "row": 6,
+        "col": 1
+      }
+    },
+    {
+      "name": "weekly_goal: oldest column (20 weeks back)",
+      "input": {
+        "recipe": "weekly_goal",
+        "anchor": "2025-01-06",
+        "today": "2026-06-10",
+        "day": "2026-01-19"
+      },
+      "expected": {
+        "drawn": true,
+        "row": 0,
+        "col": 20
+      }
+    },
+    {
+      "name": "weekly_goal: 21 weeks back (not shown)",
+      "input": {
+        "recipe": "weekly_goal",
+        "anchor": "2025-01-06",
+        "today": "2026-06-10",
+        "day": "2026-01-18"
+      },
+      "expected": {
+        "drawn": false
+      }
+    },
+    {
+      "name": "weekly_goal: anchor mid-week, day before the anchor is still drawn",
+      "input": {
+        "recipe": "weekly_goal",
+        "anchor": "2026-06-03",
+        "today": "2026-06-10",
+        "day": "2026-06-02"
+      },
+      "expected": {
+        "drawn": true,
+        "row": 1,
+        "col": 1
+      }
+    },
+    {
+      "name": "weekly_goal: anchor mid-week, the anchor day",
+      "input": {
+        "recipe": "weekly_goal",
+        "anchor": "2026-06-03",
+        "today": "2026-06-10",
+        "day": "2026-06-03"
+      },
+      "expected": {
+        "drawn": true,
+        "row": 2,
+        "col": 1
+      }
+    },
+    {
+      "name": "weekly_goal: leap day",
+      "input": {
+        "recipe": "weekly_goal",
+        "anchor": "2028-01-03",
+        "today": "2028-03-01",
+        "day": "2028-02-29"
+      },
+      "expected": {
+        "drawn": true,
+        "row": 1,
+        "col": 0
+      }
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+.env
+.env.beta
+.env.development
+node_modules

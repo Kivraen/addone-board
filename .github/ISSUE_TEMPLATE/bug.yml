@@ -1,0 +1,22 @@
+name: Something does not work
+description: A problem with the board, the setup page, the app or the build guide
+body:
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where is the problem?
+      options: [Board, Setup page, App, Build guide or print files, Server]
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Include the steps to see it. Photos help. Leave out your email, Wi-Fi name and board ID.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Firmware or app version
+      description: The setup page shows the firmware version when a board is plugged in.

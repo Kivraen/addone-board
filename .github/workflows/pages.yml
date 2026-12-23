@@ -1,0 +1,110 @@
+# Builds the setup page with the newest released firmware, and puts it on GitHub
+# Pages at https://<owner>.github.io/<repository>/setup/. Once: Settings > Pages > Source: GitHub Actions.
+name: Setup page
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "web/setup/**"
+      - "lib/**"
+      - "tools/firmware-release/**"
+      - "package-lock.json"
+      - ".github/pages/**"
+      - "hardware/assembly/*.mp4"
+      - ".github/workflows/pages.yml"
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: setup-page-${{ github.event_name == 'release' && 'release' || 'main' }}
+  cancel-in-progress: false
+
+jobs:
+  # A release runs on its tag, and Pages only accepts builds from main. So start this workflow again there.
+  from-release:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  build:
+    if: github.event_name != 'release'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Get the newest released firmware
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Pre-releases count: the first versions are published as such.
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select(.draft | not) | select(any(.assets[]; .name | test("^web-release-.*\\.zip$")))] | first | .tag_name // empty')
+          if [ -z "$tag" ]; then
+            echo "::notice::No published release has a web-release-<version>.zip yet, so there is no setup page to build."
+            exit 0
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Firmware from release $tag"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern 'web-release-*.zip' --dir "$RUNNER_TEMP"
+          unzip -q "$RUNNER_TEMP"/web-release-*.zip -d "$RUNNER_TEMP/firmware"
+      - name: Build the setup page, without sign-in
+        if: steps.release.outputs.tag != ''
+        env:
+          ADDONE_SETUP_CONFIG: none
+        run: |
+          node web/setup/build.mjs
+          mkdir -p "$RUNNER_TEMP/site"
+          cp .github/pages/index.html "$RUNNER_TEMP/site/"
+          # GitHub does not play videos of this size inside a repository, so the pages link to these copies.
+          for film in hardware/assembly/addone-assembly.mp4; do
+            if [ -f "$film" ]; then cp "$film" "$RUNNER_TEMP/site/"; fi
+          done
+          cp -r web/setup/dist "$RUNNER_TEMP/site/setup"
+          cp -r "$RUNNER_TEMP/firmware" "$RUNNER_TEMP/site/setup/firmware"
+          # Checks the copy that goes online, file by file.
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            import { checkReleaseFolder } from "./tools/firmware-release/make-web-release.mjs";
+            const folder = process.argv[1];
+            const version = JSON.parse(readFileSync(`${folder}/latest.json`, "utf8")).firmware_version;
+            const problems = checkReleaseFolder(folder, version);
+            if (problems.length > 0) throw new Error(`Firmware ${version}: ${problems.join("; ")}`);
+            console.log(`Firmware ${version} is complete`);
+          ' "$RUNNER_TEMP/site/setup/firmware"
+      - if: steps.release.outputs.tag != ''
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: ${{ runner.temp }}/site
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.tag != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

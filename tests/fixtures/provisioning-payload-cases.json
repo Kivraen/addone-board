@@ -1,0 +1,230 @@
+{
+  "_comment": "Shared setup payload cases: what firmware/src/provisioning_codec.cpp parseProvision answers for each JSON body (error as its Error name in snake_case, none = accepted). The app's checker (lib/ap-provisioning-codec.ts) must agree. Unknown members are ignored by the codec; the app refuses them itself (not listed here).",
+  "cases": [
+    {
+      "name": "the app's normal payload",
+      "json": "{\"schema_version\":1,\"claim_token\":\"claim-token-ABC123\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\"Home Network\",\"wifi_password\":\"correct horse\",\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "none"
+    },
+    {
+      "name": "hint null is not sent",
+      "json": "{\"schema_version\":1,\"claim_token\":\"claim-token-ABC123\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\"Home Network\",\"wifi_password\":\"correct horse\",\"hardware_profile_hint\":null}",
+      "error": "none"
+    },
+    {
+      "name": "hint absent",
+      "json": "{\"schema_version\":1,\"claim_token\":\"claim-token-ABC123\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\"Home Network\",\"wifi_password\":\"correct horse\"}",
+      "error": "none"
+    },
+    {
+      "name": "password absent (open network)",
+      "json": "{\"schema_version\":1,\"claim_token\":\"claim-token-ABC123\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\"Home Network\",\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "none"
+    },
+    {
+      "name": "password empty",
+      "json": "{\"schema_version\":1,\"claim_token\":\"claim-token-ABC123\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\"Home Network\",\"wifi_password\":\"\",\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "none"
+    },
+    {
+      "name": "password 7 characters (the codec has no minimum)",
+      "json": "{\"schema_version\":1,\"claim_token\":\"claim-token-ABC123\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\"Home Network\",\"wifi_password\":\"1234567\",\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "none"
+    },
+    {
+      "name": "password 63 bytes",
+      "json": "{\"schema_version\":1,\"claim_token\":\"claim-token-ABC123\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\"Home Network\",\"wifi_password\":\"ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp\",\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "none"
+    },
+    {
+      "name": "password 64 characters (a 64-hex PSK is refused: max 63 bytes)",
+      "json": "{\"schema_version\":1,\"claim_token\":\"claim-token-ABC123\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\"Home Network\",\"wifi_password\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "password_invalid"
+    },
+    {
+      "name": "password 62 ASCII + 1 two-byte char = 64 bytes",
+      "json": "{\"schema_version\":1,\"claim_token\":\"claim-token-ABC123\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\"Home Network\",\"wifi_password\":\"ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppé\",\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "password_invalid"
+    },
+    {
+      "name": "password with a newline",
+      "json": "{\"schema_version\":1,\"claim_token\":\"claim-token-ABC123\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\"Home Network\",\"wifi_password\":\"pass\\nword\",\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "password_invalid"
+    },
+    {
+      "name": "password null",
+      "json": "{\"schema_version\":1,\"claim_token\":\"claim-token-ABC123\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\"Home Network\",\"wifi_password\":null,\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "password_invalid"
+    },
+    {
+      "name": "password a number",
+      "json": "{\"schema_version\":1,\"claim_token\":\"claim-token-ABC123\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\"Home Network\",\"wifi_password\":12345678,\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "password_invalid"
+    },
+    {
+      "name": "ssid 32 bytes",
+      "json": "{\"schema_version\":1,\"claim_token\":\"claim-token-ABC123\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\"ssssssssssssssssssssssssssssssss\",\"wifi_password\":\"correct horse\",\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "none"
+    },
+    {
+      "name": "ssid 33 bytes",
+      "json": "{\"schema_version\":1,\"claim_token\":\"claim-token-ABC123\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\"sssssssssssssssssssssssssssssssss\",\"wifi_password\":\"correct horse\",\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "ssid_invalid"
+    },
+    {
+      "name": "ssid 16 two-byte chars = 32 bytes",
+      "json": "{\"schema_version\":1,\"claim_token\":\"claim-token-ABC123\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\"éééééééééééééééé\",\"wifi_password\":\"correct horse\",\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "none"
+    },
+    {
+      "name": "ssid 17 two-byte chars = 34 bytes",
+      "json": "{\"schema_version\":1,\"claim_token\":\"claim-token-ABC123\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\"ééééééééééééééééé\",\"wifi_password\":\"correct horse\",\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "ssid_invalid"
+    },
+    {
+      "name": "ssid emoji 4 bytes each, 8 = 32 bytes",
+      "json": "{\"schema_version\":1,\"claim_token\":\"claim-token-ABC123\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\"😀😀😀😀😀😀😀😀\",\"wifi_password\":\"correct horse\",\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "none"
+    },
+    {
+      "name": "ssid with a tab",
+      "json": "{\"schema_version\":1,\"claim_token\":\"claim-token-ABC123\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\"Home\\tNet\",\"wifi_password\":\"correct horse\",\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "ssid_invalid"
+    },
+    {
+      "name": "ssid with DEL 0x7F",
+      "json": "{\"schema_version\":1,\"claim_token\":\"claim-token-ABC123\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\"HomeNet\",\"wifi_password\":\"correct horse\",\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "ssid_invalid"
+    },
+    {
+      "name": "ssid empty",
+      "json": "{\"schema_version\":1,\"claim_token\":\"claim-token-ABC123\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\"\",\"wifi_password\":\"correct horse\",\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "ssid_missing"
+    },
+    {
+      "name": "ssid absent",
+      "json": "{\"schema_version\":1,\"claim_token\":\"claim-token-ABC123\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_password\":\"correct horse\",\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "ssid_missing"
+    },
+    {
+      "name": "ssid null",
+      "json": "{\"schema_version\":1,\"claim_token\":\"claim-token-ABC123\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":null,\"wifi_password\":\"correct horse\",\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "ssid_invalid"
+    },
+    {
+      "name": "ssid with leading space is kept (the codec does not trim)",
+      "json": "{\"schema_version\":1,\"claim_token\":\"claim-token-ABC123\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\" Home\",\"wifi_password\":\"correct horse\",\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "none"
+    },
+    {
+      "name": "schema 2",
+      "json": "{\"schema_version\":2,\"claim_token\":\"claim-token-ABC123\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\"Home Network\",\"wifi_password\":\"correct horse\",\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "bad_schema_version"
+    },
+    {
+      "name": "schema as a string",
+      "json": "{\"schema_version\":\"1\",\"claim_token\":\"claim-token-ABC123\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\"Home Network\",\"wifi_password\":\"correct horse\",\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "bad_schema_version"
+    },
+    {
+      "name": "schema absent",
+      "json": "{\"claim_token\":\"claim-token-ABC123\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\"Home Network\",\"wifi_password\":\"correct horse\",\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "bad_schema_version"
+    },
+    {
+      "name": "claim token empty",
+      "json": "{\"schema_version\":1,\"claim_token\":\"\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\"Home Network\",\"wifi_password\":\"correct horse\",\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "claim_token_missing"
+    },
+    {
+      "name": "claim token absent",
+      "json": "{\"schema_version\":1,\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\"Home Network\",\"wifi_password\":\"correct horse\",\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "claim_token_missing"
+    },
+    {
+      "name": "claim token 256 chars",
+      "json": "{\"schema_version\":1,\"claim_token\":\"tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\"Home Network\",\"wifi_password\":\"correct horse\",\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "none"
+    },
+    {
+      "name": "claim token 257 chars",
+      "json": "{\"schema_version\":1,\"claim_token\":\"ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\"Home Network\",\"wifi_password\":\"correct horse\",\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "claim_token_invalid"
+    },
+    {
+      "name": "claim token leading space",
+      "json": "{\"schema_version\":1,\"claim_token\":\" tok\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\"Home Network\",\"wifi_password\":\"correct horse\",\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "claim_token_invalid"
+    },
+    {
+      "name": "claim token trailing space",
+      "json": "{\"schema_version\":1,\"claim_token\":\"tok \",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\"Home Network\",\"wifi_password\":\"correct horse\",\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "claim_token_invalid"
+    },
+    {
+      "name": "claim token non-ASCII",
+      "json": "{\"schema_version\":1,\"claim_token\":\"tokén\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\"Home Network\",\"wifi_password\":\"correct horse\",\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "claim_token_invalid"
+    },
+    {
+      "name": "claim token a number",
+      "json": "{\"schema_version\":1,\"claim_token\":5,\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\"Home Network\",\"wifi_password\":\"correct horse\",\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "claim_token_invalid"
+    },
+    {
+      "name": "session id upper-case hex",
+      "json": "{\"schema_version\":1,\"claim_token\":\"claim-token-ABC123\",\"onboarding_session_id\":\"3F2B8C1A-9D4E-4B6F-8A21-0C5D7E9F1A2B\",\"wifi_ssid\":\"Home Network\",\"wifi_password\":\"correct horse\",\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "none"
+    },
+    {
+      "name": "session id without dashes",
+      "json": "{\"schema_version\":1,\"claim_token\":\"claim-token-ABC123\",\"onboarding_session_id\":\"3f2b8c1a9d4e4b6f8a210c5d7e9f1a2b\",\"wifi_ssid\":\"Home Network\",\"wifi_password\":\"correct horse\",\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "session_id_invalid"
+    },
+    {
+      "name": "session id 37 chars",
+      "json": "{\"schema_version\":1,\"claim_token\":\"claim-token-ABC123\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2bc\",\"wifi_ssid\":\"Home Network\",\"wifi_password\":\"correct horse\",\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "session_id_invalid"
+    },
+    {
+      "name": "session id non-hex",
+      "json": "{\"schema_version\":1,\"claim_token\":\"claim-token-ABC123\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2g\",\"wifi_ssid\":\"Home Network\",\"wifi_password\":\"correct horse\",\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "session_id_invalid"
+    },
+    {
+      "name": "session id empty",
+      "json": "{\"schema_version\":1,\"claim_token\":\"claim-token-ABC123\",\"onboarding_session_id\":\"\",\"wifi_ssid\":\"Home Network\",\"wifi_password\":\"correct horse\",\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "session_id_missing"
+    },
+    {
+      "name": "hint 31 chars",
+      "json": "{\"schema_version\":1,\"claim_token\":\"claim-token-ABC123\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\"Home Network\",\"wifi_password\":\"correct horse\",\"hardware_profile_hint\":\"hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh\"}",
+      "error": "none"
+    },
+    {
+      "name": "hint 32 chars",
+      "json": "{\"schema_version\":1,\"claim_token\":\"claim-token-ABC123\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\"Home Network\",\"wifi_password\":\"correct horse\",\"hardware_profile_hint\":\"hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh\"}",
+      "error": "profile_hint_invalid"
+    },
+    {
+      "name": "hint non-ASCII",
+      "json": "{\"schema_version\":1,\"claim_token\":\"claim-token-ABC123\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\"Home Network\",\"wifi_password\":\"correct horse\",\"hardware_profile_hint\":\"addoné\"}",
+      "error": "profile_hint_invalid"
+    },
+    {
+      "name": "hint a number",
+      "json": "{\"schema_version\":1,\"claim_token\":\"claim-token-ABC123\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\"Home Network\",\"wifi_password\":\"correct horse\",\"hardware_profile_hint\":1}",
+      "error": "profile_hint_invalid"
+    },
+    {
+      "name": "payload over 1024 bytes",
+      "json": "{\"schema_version\":1,\"claim_token\":\"tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\"😀😀😀😀😀😀😀😀\",\"wifi_password\":\"ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp\",\"hardware_profile_hint\":\"hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh\",\"x\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"}",
+      "error": "too_long"
+    },
+    {
+      "name": "ssid with a lone surrogate escape",
+      "json": "{\"schema_version\":1,\"claim_token\":\"claim-token-ABC123\",\"onboarding_session_id\":\"3f2b8c1a-9d4e-4b6f-8a21-0c5d7e9f1a2b\",\"wifi_ssid\":\"Home\\udc00\",\"wifi_password\":\"correct horse\",\"hardware_profile_hint\":\"addone-v1\"}",
+      "error": "ssid_invalid"
+    }
+  ]
+}

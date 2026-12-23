@@ -1,0 +1,98 @@
+{
+  "scheme": "hmac-sha256-v1",
+  "description": "Shared vectors for the AddOne board identity proof (Docs/plans/r2-board-identity-design.md, section 2). Generated with node:crypto; checked by tests/board-identity-vectors.test.mjs and supabase/tests/security/10_identity_vectors.sql. Test data only: this root is public and must never be used on a board.",
+  "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "environments": {
+    "prod": {
+      "k_hex": "e93fa665cadd361c951ee327b6daf3d52b65af02d21d86322c385c6650da5a8a",
+      "uid": "AK_97D32912D195EDB9315B1824"
+    },
+    "dev": {
+      "k_hex": "269538693d29edb6fdd7b957a4a40443bdc905698b85c0ba6a9372586836246a",
+      "uid": "AK_F72C5F6C3914EC0B70AF9B70"
+    }
+  },
+  "claim": {
+    "environment": "prod",
+    "hardware_uid": "AK_97D32912D195EDB9315B1824",
+    "claim_token": "5f2c9a0e7b4d1386aa0c4e9d2b7f1a3c5e6d",
+    "device_auth_token": "9b1e4f7a2c5d8e0f3a6b9c2d5e8f1a4b",
+    "token_hash": "784d8986fe490c3a80e40f8382811bed14eb6fcbc1f226cfcc96234c74675d2d",
+    "cases": [
+      {
+        "reset_epoch": 0,
+        "claim_msg": "addone-claim-v1\nAK_97D32912D195EDB9315B1824\n5f2c9a0e7b4d1386aa0c4e9d2b7f1a3c5e6d\n784d8986fe490c3a80e40f8382811bed14eb6fcbc1f226cfcc96234c74675d2d\n0",
+        "claim_msg_sha256": "6f7f15066608d23c621274e20170287a65300f6f137a2ef594d5bb43deaadba6",
+        "proof": "80942ba0ac512753ab559b1ea787658fce7f41bd6815050b5e2ccafaac3fb048"
+      },
+      {
+        "reset_epoch": 1,
+        "claim_msg": "addone-claim-v1\nAK_97D32912D195EDB9315B1824\n5f2c9a0e7b4d1386aa0c4e9d2b7f1a3c5e6d\n784d8986fe490c3a80e40f8382811bed14eb6fcbc1f226cfcc96234c74675d2d\n1",
+        "claim_msg_sha256": "883c11b647d7a0296422576df8536abde797d7c4746a970e8e8bec9d024ecdb5",
+        "proof": "31691841ac2ce2f4e872d15d47d76fdb5e5e73264e8ebd68559503fb47dfb252"
+      },
+      {
+        "reset_epoch": 4294967295,
+        "claim_msg": "addone-claim-v1\nAK_97D32912D195EDB9315B1824\n5f2c9a0e7b4d1386aa0c4e9d2b7f1a3c5e6d\n784d8986fe490c3a80e40f8382811bed14eb6fcbc1f226cfcc96234c74675d2d\n4294967295",
+        "claim_msg_sha256": "530f32928d2e0b2ab8e039c20291f1497f505766a0c5f6fbb4d75a45c0217b6a",
+        "proof": "2b7cf5f1c530367939f99509fc91aa92cc4107b715d43f016516ff773415bd99"
+      }
+    ]
+  },
+  "must_reject": [
+    {
+      "hardware_uid": "AK_97D32912D195EDB9315B1824",
+      "claim_token": "5f2c9a0e7b4d1386aa0c4e9d2b7f1a3c5e6d",
+      "device_auth_token": "9b1e4f7a2c5d8e0f3a6b9c2d5e8f1a4b",
+      "name": "upper_case_hex_key",
+      "field": "identity_key",
+      "identity_key": "E93FA665CADD361C951EE327B6DAF3D52B65AF02D21D86322C385C6650DA5A8A"
+    },
+    {
+      "hardware_uid": "AK_97D32912D195EDB9315B1824",
+      "claim_token": "5f2c9a0e7b4d1386aa0c4e9d2b7f1a3c5e6d",
+      "device_auth_token": "9b1e4f7a2c5d8e0f3a6b9c2d5e8f1a4b",
+      "name": "upper_case_hex_proof",
+      "field": "identity_proof",
+      "reset_epoch": 0,
+      "identity_proof": "80942BA0AC512753AB559B1EA787658FCE7F41BD6815050B5E2CCAFAAC3FB048"
+    },
+    {
+      "hardware_uid": "AK_97D32912D195EDB9315B1824",
+      "claim_token": "5f2c9a0e7b4d1386aa0c4e9d2b7f1a3c5e6d ",
+      "device_auth_token": "9b1e4f7a2c5d8e0f3a6b9c2d5e8f1a4b",
+      "name": "claim_token_trailing_space",
+      "field": "claim_token",
+      "reset_epoch": 0,
+      "identity_proof": "e11ddcd77e44340d9f6a60825bfe811272ac677367c33968fd143c01f59bfa50"
+    },
+    {
+      "hardware_uid": "AK_97D32912D195EDB9315B1824",
+      "claim_token": "5f2c9a0e7b4d1386aa0c4e9d2b7f1a3c5e6d",
+      "device_auth_token": " 9b1e4f7a2c5d8e0f3a6b9c2d5e8f1a4b",
+      "name": "device_auth_token_leading_space",
+      "field": "device_auth_token",
+      "reset_epoch": 0,
+      "identity_proof": "fa67cc7a37f4df84a80b8e7dfd75b2fd8c219840939ce2634c174db312c71c48"
+    },
+    {
+      "hardware_uid": "AK_97D32912D195EDB9315B1824",
+      "claim_token": "5f2c9a0e7b4d1386aa0c4e9d2b7f1a3c5e6d",
+      "device_auth_token": "9b1e4f7a2c5d8e0f3a6b9c2d5e8f1a4b",
+      "name": "reset_epoch_leading_zero",
+      "field": "reset_epoch",
+      "reset_epoch_text": "01",
+      "reset_epoch": 1,
+      "identity_proof": "cb40b9ed732da89eaa5ceb790eaa357239446f48f0c9418d06157fdad6613105"
+    },
+    {
+      "hardware_uid": "AK_97D32912D195EDB9315B1824",
+      "claim_token": "5f2c9a0e7b4d1386aa0c4e9d2b7f1a3c5e6d",
+      "device_auth_token": "9b1e4f7a2c5d8e0f3a6b9c2d5e8f1a4b",
+      "name": "proof_63_characters",
+      "field": "identity_proof",
+      "reset_epoch": 0,
+      "identity_proof": "80942ba0ac512753ab559b1ea787658fce7f41bd6815050b5e2ccafaac3fb04"
+    }
+  ]
+}

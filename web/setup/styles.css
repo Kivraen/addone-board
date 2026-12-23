@@ -1,0 +1,1261 @@
+/* AddOne setup page, in the look of the app: tokens from constants/theme.ts,
+   one white button for the next step, lists as one surface with hairlines.
+   Desktop: the board on the left above the step list, the current step on the
+   right. Phone (below 820px): the board on top with a thin progress bar.
+   No inline styles in the page's HTML (CSP style-src 'self'). */
+
+:root {
+  --bg-base: #090a0b;
+  --bg-surface: #151619;
+  --bg-elevated: #1c1d20;
+  --fill: rgba(249, 249, 249, 0.09);
+  --line: rgba(244, 245, 247, 0.12);
+  --line-soft: rgba(244, 245, 247, 0.07);
+  --line-strong: rgba(244, 245, 247, 0.16);
+  --control: #eaeae7;
+  --text-primary: #f9f9f9;
+  --text-secondary: #bcbdc1;
+  --text-tertiary: #999ca1;
+  --mint: #a5f6ce;
+  --amber: #e0b46e;
+  --error: #ff9589;
+  --press: 140ms;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--bg-base);
+  color: var(--text-primary);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: 17px;
+  line-height: 26px;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  min-height: 100vh;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* --- Layout ------------------------------------------------------------------------- */
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+  max-width: 1440px;
+  min-height: 100vh;
+  margin: 0 auto;
+}
+
+.bench {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 24px 40px 32px 48px;
+}
+
+.top {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.wordmark {
+  font-size: 20px;
+  line-height: 26px;
+  font-weight: 700;
+  letter-spacing: -0.4px;
+}
+
+.top-label {
+  font-size: 14px;
+  color: var(--text-tertiary);
+}
+
+.phone-step {
+  display: none;
+}
+
+.top-back {
+  margin-left: auto;
+  font-size: 14px;
+  line-height: 44px;
+}
+
+/* What else a set-up board can do here, apart from its main button. */
+h2.sub-next {
+  margin-top: 16px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  padding: 24px 48px 56px 40px;
+  min-width: 0;
+}
+
+.step {
+  width: 100%;
+  max-width: 520px;
+}
+
+/* --- The board ---------------------------------------------------------------------- */
+
+.board-area {
+  margin: auto 0 0;
+  padding-top: 24px;
+}
+
+.board {
+  position: relative;
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  /* The picture and the light on the table under it (src/board-view.ts). */
+  aspect-ratio: 1066 / 560;
+}
+
+.board img,
+.board svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* A light that is off is simply not drawn: the picture shows its socket. */
+.light,
+.floor {
+  color: #fff;
+  opacity: 0;
+  transition: opacity 320ms ease, color 320ms ease;
+}
+
+.light.on,
+.floor.on {
+  opacity: 1;
+}
+
+.halo,
+.glow,
+.lit {
+  fill: currentColor;
+}
+
+.halo { fill-opacity: 0.07; }
+.glow { fill-opacity: 0.18; }
+.lit { fill-opacity: 0.92; }
+.core { fill: #fff; fill-opacity: 0.26; }
+
+/* A light that fades up and down. */
+.on.pulse {
+  animation: led-pulse 3s ease-in-out infinite;
+}
+
+@keyframes led-pulse {
+  50% {
+    opacity: 0.08;
+  }
+}
+
+/* Reading the board: a soft light runs over it, column by column. */
+.board[data-motion="scan"] .on {
+  opacity: 0;
+  animation: led-scan 2.2s linear infinite;
+  animation-delay: calc(var(--turn) * 60ms);
+}
+
+@keyframes led-scan {
+  0%,
+  26%,
+  100% {
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.55;
+  }
+}
+
+/* The board's own start: its four lights come on one after the other, stay, fade. */
+.board[data-motion="start"] .on {
+  opacity: 0;
+  animation: led-start 2.6s ease-out infinite;
+  animation-delay: calc(var(--turn) * 120ms);
+}
+
+@keyframes led-start {
+  0%,
+  72%,
+  100% {
+    opacity: 0;
+  }
+  6%,
+  50% {
+    opacity: 1;
+  }
+}
+
+.board-caption {
+  min-height: 44px;
+  margin: 4px auto 0;
+  max-width: 480px;
+  text-align: center;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--text-secondary);
+  text-wrap: balance;
+}
+
+.board-caption span {
+  display: block;
+  animation: fade 260ms ease;
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Phone only: the progress. */
+.segs {
+  display: none;
+}
+
+/* --- The step list ------------------------------------------------------------------ */
+
+.steps {
+  list-style: none;
+  width: 100%;
+  max-width: 520px;
+  margin: 24px auto auto;
+  padding: 0 16px;
+  border-radius: 16px;
+  background: var(--bg-surface);
+}
+
+.steps li {
+  display: grid;
+  grid-template-columns: 20px auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0 12px;
+  min-height: 44px;
+  font-size: 16px;
+  color: var(--text-tertiary);
+}
+
+.steps li + li {
+  border-top: 1px solid var(--line-soft);
+}
+
+.steps li::before {
+  content: "";
+  justify-self: center;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: rgba(244, 245, 247, 0.14);
+  transition: background-color 300ms ease;
+}
+
+/* A step that is done is a lit light, square as on the board. */
+.steps li.done {
+  color: var(--text-secondary);
+}
+
+.steps li.done::before {
+  background: #fff;
+}
+
+.steps li.current {
+  color: var(--text-primary);
+}
+
+.steps li.current::before {
+  background: var(--mint);
+  animation: led-pulse 1.8s ease-in-out infinite;
+}
+
+.steps li.current .step-name {
+  font-weight: 600;
+}
+
+.step-status {
+  justify-self: end;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  color: var(--text-tertiary);
+}
+
+.steps li.current .step-status {
+  color: var(--text-primary);
+}
+
+/* The step a failure happened on; the last step has nothing left to wait for. */
+.steps li[data-failed]::before,
+.steps li.current:last-child::before {
+  animation: none;
+}
+
+.steps li[data-failed]::before {
+  background: var(--error);
+}
+
+.steps li[data-failed] .step-status {
+  color: var(--error);
+}
+
+/* --- The current step --------------------------------------------------------------- */
+
+.practice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  max-width: 540px;
+  margin-bottom: 8px;
+  padding: 10px 14px;
+  border: 1px dashed rgba(224, 180, 110, 0.45);
+  border-radius: 12px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--amber);
+}
+
+.practice span {
+  flex: 1 1 100%;
+}
+
+.practice select {
+  font: inherit;
+  font-size: 14px;
+  min-height: 36px;
+  color: var(--text-primary);
+  background: var(--bg-elevated);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  padding: 4px 8px;
+}
+
+.account {
+  align-self: flex-end;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 10px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--text-tertiary);
+}
+
+.account[hidden] {
+  display: none;
+}
+
+.link {
+  font: inherit;
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.step-of {
+  margin: 0 0 8px;
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--text-tertiary);
+}
+
+.screen.enter {
+  animation: step-in 300ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+@keyframes step-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+.screen {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+h1 {
+  margin: 0;
+  font-size: 37px;
+  line-height: 43px;
+  font-weight: 700;
+  letter-spacing: -0.9px;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+/* The heading takes focus on each new step so screen readers follow; it is
+   not a control, so it shows no ring. */
+h1:focus,
+h1:focus-visible,
+h2.sub:focus,
+h2.sub:focus-visible {
+  outline: none;
+}
+
+h2.sub {
+  margin: 4px 0 0;
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 600;
+  letter-spacing: -0.4px;
+}
+
+.body {
+  margin: 0;
+  font-size: 17px;
+  line-height: 25px;
+  letter-spacing: -0.2px;
+  color: var(--text-secondary);
+}
+
+.note {
+  margin: 0;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--text-tertiary);
+}
+
+ol.next {
+  margin: 6px 0 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.warn,
+.practice-code {
+  color: var(--amber);
+}
+
+/* A drawing of the browser's port window, so it is familiar when it opens. */
+.port-help h2 {
+  margin: 20px 0 4px;
+  font-size: 18px;
+  line-height: 26px;
+}
+
+.port-window {
+  max-width: 400px;
+  margin: 12px 0;
+  padding: 16px;
+  background: #fff;
+  color: #1f1f1f;
+  border-radius: 12px;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.port-window p {
+  margin: 0;
+}
+
+.port-window .port-line {
+  margin: 12px 0;
+  padding: 10px 12px;
+  background: #d3e3fd;
+  border-radius: 6px;
+  outline: 2px solid #0b57d0;
+}
+
+.port-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.port-buttons span {
+  padding: 6px 14px;
+  border: 1px solid #c4c7c5;
+  border-radius: 999px;
+  color: #0b57d0;
+}
+
+.port-buttons .port-connect {
+  background: #0b57d0;
+  border-color: #0b57d0;
+  color: #fff;
+}
+
+/* The start page's tips, in one quiet box. */
+.notes {
+  margin: 4px 0 0;
+  padding: 16px 18px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--bg-surface);
+  border-radius: 16px;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--text-secondary);
+}
+
+.notes li {
+  position: relative;
+  padding-left: 18px;
+}
+
+.notes li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-tertiary);
+}
+
+.narrow-only {
+  display: none;
+}
+
+.error {
+  margin: 0;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--error);
+}
+
+.stack,
+.choice {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0;
+}
+
+fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+legend {
+  padding: 0;
+  margin-bottom: 10px;
+}
+
+/* --- Buttons ------------------------------------------------------------------------ */
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.btn {
+  font: inherit;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.3px;
+  min-height: 52px;
+  padding: 0 24px;
+  border-radius: 16px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: transform var(--press) ease, background-color var(--press) ease, color var(--press) ease;
+}
+
+a.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
+.btn:active {
+  transform: scale(0.98);
+}
+
+.btn-primary {
+  background: var(--control);
+  color: #0a0b0d;
+}
+
+.btn-primary:hover {
+  background: #ffffff;
+}
+
+.btn-secondary {
+  background: var(--fill);
+  color: var(--text-primary);
+}
+
+.btn-secondary:hover {
+  background: rgba(249, 249, 249, 0.13);
+}
+
+.btn-quiet {
+  background: transparent;
+  color: var(--text-secondary);
+  padding: 0 16px;
+}
+
+.btn-quiet:hover {
+  color: var(--text-primary);
+}
+
+.btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.btn[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.btn[aria-disabled="true"]:active,
+.btn:disabled:active {
+  transform: none;
+}
+
+.btn:focus-visible,
+.link:focus-visible,
+.practice select:focus-visible,
+.option:has(input:focus-visible),
+.check:has(input:focus-visible),
+.day:has(input:focus-visible) {
+  outline: 2px solid var(--mint);
+  outline-offset: 3px;
+}
+
+/* --- Choices ------------------------------------------------------------------------ */
+
+.option {
+  position: relative;
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  padding: 14px 16px;
+  background: var(--bg-surface);
+  border-radius: 16px;
+  cursor: pointer;
+  transition: background-color var(--press) ease;
+}
+
+.option:hover,
+.option:has(input:checked) {
+  background: var(--bg-elevated);
+}
+
+.option input[type="radio"] {
+  appearance: none;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 1px 0 0;
+  border: 1.5px solid rgba(244, 245, 247, 0.34);
+  border-radius: 50%;
+  outline: none;
+  transition: border-width var(--press) ease, border-color var(--press) ease;
+}
+
+.option input[type="radio"]:checked {
+  border: 7px solid var(--control);
+}
+
+.option input[type="checkbox"] {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 2px 0 0;
+  accent-color: var(--control);
+}
+
+.option strong {
+  display: block;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+  color: var(--text-primary);
+}
+
+.option:has(input:disabled) {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.hint {
+  display: block;
+  margin-top: 4px;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--text-tertiary);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px 24px;
+  margin: 0;
+  padding: 16px;
+  background: var(--bg-surface);
+  border-radius: 16px;
+  font-size: 16px;
+}
+
+.facts dt {
+  color: var(--text-tertiary);
+}
+
+.facts dd {
+  margin: 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.home {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 24px;
+}
+
+.home .stack {
+  flex: 1 1 260px;
+}
+
+.hint:empty {
+  display: none;
+}
+
+details.note summary {
+  cursor: pointer;
+}
+
+details.note > p {
+  margin-top: 8px;
+}
+
+.qr {
+  width: 208px;
+  height: 208px;
+  background: #fff;
+  border-radius: 14px;
+}
+
+.mono {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 14px;
+  font-weight: 400;
+}
+
+/* --- Install progress --------------------------------------------------------------- */
+
+.progress {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.bar {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--fill);
+  overflow: hidden;
+}
+
+.bar-fill {
+  height: 100%;
+  width: 0;
+  background: var(--mint);
+  border-radius: 999px;
+  transition: width 300ms linear;
+}
+
+.bar-label {
+  min-width: 48px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+/* --- Fields ------------------------------------------------------------------------- */
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.field-label {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.field input {
+  font: inherit;
+  font-size: 17px;
+  min-height: 52px;
+  padding: 0 16px;
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  border: 1px solid transparent;
+  border-radius: 16px;
+}
+
+.field input:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 2px;
+}
+
+.field .hint,
+.names .hint {
+  margin: 0;
+}
+
+.names {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.name-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.name-row input {
+  min-width: 0;
+}
+
+.field input:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.days-set[aria-invalid="true"] .day,
+.field input[aria-invalid="true"] {
+  border-color: var(--error);
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  align-self: flex-start;
+  padding-right: 6px;
+  font-size: 16px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  border-radius: 6px;
+}
+
+.check input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--mint);
+}
+
+/* --- The Wi-Fi pick list: one group of rows, strongest first ------------------------- */
+
+.picker {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.networks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  background: var(--bg-surface);
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.networks li + li .network {
+  border-top: 1px solid var(--line-soft);
+}
+
+.network {
+  font: inherit;
+  width: 100%;
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 18px;
+  text-align: left;
+  color: var(--text-primary);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  transition: background-color var(--press) ease;
+}
+
+.network:hover {
+  background: var(--bg-elevated);
+}
+
+.network[aria-pressed="true"] {
+  background: var(--bg-elevated);
+}
+
+/* Inside the rounded group, so the ring is drawn inside the row. */
+.network:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: -3px;
+}
+
+.network-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.network-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  color: var(--text-tertiary);
+}
+
+.lock {
+  width: 14px;
+  height: 14px;
+}
+
+.bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 14px;
+}
+
+.bars span {
+  width: 3px;
+  border-radius: 1px;
+  background: currentColor;
+  opacity: 0.3;
+}
+
+.bars span:nth-child(1) { height: 4px; }
+.bars span:nth-child(2) { height: 7px; }
+.bars span:nth-child(3) { height: 10px; }
+.bars span:nth-child(4) { height: 14px; }
+
+.bars span.bar-on {
+  opacity: 1;
+  background: var(--text-secondary);
+}
+
+.picker-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.picker-actions .btn {
+  min-height: 44px;
+  padding: 0 10px;
+  font-size: 16px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.scanning {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  margin: 0;
+  padding: 12px 18px;
+  color: var(--text-secondary);
+  background: var(--bg-surface);
+  border-radius: 16px;
+}
+
+.working {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.spinner {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border: 2px solid var(--line-strong);
+  border-top-color: var(--mint);
+  border-radius: 50%;
+  animation: spin 900ms linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* --- The habit step: two mode cards, then (Goal) the days a week -------------------- */
+
+.days-set {
+  gap: 8px;
+}
+
+.days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.day {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 50px;
+  height: 50px;
+  border-radius: 14px;
+  border: 1px solid transparent;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 17px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.day input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.day:has(input:checked) {
+  background: var(--control);
+  color: #0a0b0d;
+}
+
+.day:has(input:disabled) {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* --- The reassurance line, under the step's action ---------------------------------- */
+
+.foot {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin-top: 36px;
+  font-size: 14px;
+  line-height: 21px;
+  color: var(--text-tertiary);
+}
+
+.foot p {
+  margin: 0;
+}
+
+.assure-mark {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 3px;
+}
+
+/* --- Desktop: the step starts level with the board ----------------------------------- */
+
+@media (min-width: 820px) {
+  .side > .step {
+    margin-top: clamp(16px, 10vh, 112px);
+  }
+}
+
+@media (max-width: 1100px) {
+  .bench {
+    padding: 24px 24px 32px 32px;
+  }
+  .side {
+    padding: 24px 32px 48px 16px;
+  }
+  h1 {
+    font-size: 34px;
+    line-height: 40px;
+  }
+}
+
+/* --- Phone: the board as a strip on top --------------------------------------------- */
+
+@media (max-width: 819px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+  }
+  .bench {
+    position: static;
+    height: auto;
+    overflow: visible;
+    padding: 14px 20px 0;
+  }
+  .top-label {
+    display: none;
+  }
+  .phone-step {
+    display: inline;
+    margin-left: auto;
+    font-size: 15px;
+    color: var(--text-tertiary);
+  }
+  .board-area {
+    margin: 0;
+    padding-top: 12px;
+  }
+  .board {
+    margin: 0 -10px;
+    width: auto;
+    /* The table under it is not worth the height here. */
+    aspect-ratio: 1066 / 490;
+    overflow: hidden;
+  }
+  .board-caption {
+    margin-top: 4px;
+    font-size: 15px;
+    line-height: 20px;
+  }
+  .segs {
+    display: flex;
+    gap: 4px;
+    margin: 10px 0 0;
+  }
+  .segs i {
+    flex: 1;
+    height: 4px;
+    border-radius: 2px;
+    background: rgba(244, 245, 247, 0.12);
+  }
+  .segs i.done {
+    background: rgba(255, 255, 255, 0.7);
+  }
+  .segs i.current {
+    background: var(--mint);
+  }
+  /* The step list stays for screen readers; on screen the bar and the title say it. */
+  .steps {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .side {
+    padding: 20px 20px 40px;
+  }
+  .account {
+    align-self: flex-start;
+    font-size: 13px;
+  }
+  .step {
+    margin-top: 4px;
+  }
+  .step-of {
+    display: none;
+  }
+  h1 {
+    font-size: 30px;
+    line-height: 35px;
+  }
+  .body {
+    font-size: 17px;
+    line-height: 25px;
+  }
+  .narrow-only {
+    display: block;
+  }
+  .actions .btn {
+    flex: 1 1 100%;
+  }
+  .picker-actions .btn {
+    flex: none;
+  }
+  .days {
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+  .day {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+    max-width: 52px;
+    height: 48px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+  .btn:active,
+  .network:active {
+    transform: none;
+  }
+}

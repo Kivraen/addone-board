@@ -1,0 +1,282 @@
+import { LinearGradient } from "expo-linear-gradient";
+import { StatusBar } from "expo-status-bar";
+import { PropsWithChildren, ReactNode, forwardRef } from "react";
+import {
+  KeyboardAvoidingView,
+  ScrollView,
+  ScrollViewProps,
+  StyleProp,
+  View,
+  ViewProps,
+  ViewStyle,
+} from "react-native";
+import { Edge, SafeAreaView } from "react-native-safe-area-context";
+
+import { theme } from "@/constants/theme";
+
+const IS_IOS = process.env.EXPO_OS === "ios";
+const DEFAULT_SAFE_AREA_EDGES: Edge[] = ["top", "right", "bottom", "left"];
+
+interface ScreenFrameProps extends PropsWithChildren {
+  backgroundLayer?: ReactNode;
+  bottomOverlay?: ReactNode;
+  bottomInset?: number;
+  /**
+   * A bar pinned under the content that takes its own space, so nothing scrolls behind it.
+   * Use it for a step's action button; `bottomOverlay` floats over the content instead.
+   */
+  footer?: ReactNode;
+  contentContainerStyle?: StyleProp<ViewStyle>;
+  contentMaxWidth?: number;
+  header?: ReactNode;
+  safeAreaEdges?: Edge[];
+  scroll?: boolean;
+}
+
+function ScreenBackdrop() {
+  return (
+    <View pointerEvents="none" style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}>
+      <LinearGradient
+        colors={["#1A1D20", theme.colors.bgBase, theme.colors.bgCanvas]}
+        locations={[0,0.38,1]}
+        end={{ x: 0.38, y: 1 }}
+        start={{ x: 0, y: 0 }}
+        style={{ flex: 1 }}
+      />
+    </View>
+  );
+}
+
+function ScreenShell({
+  children,
+  safeAreaEdges,
+  backgroundLayer,
+}: PropsWithChildren<{ safeAreaEdges?: Edge[]; backgroundLayer?: ReactNode }>) {
+  return (
+    <View style={{ flex: 1, backgroundColor: theme.colors.bgBase }}>
+      <StatusBar style="light" />
+      <ScreenBackdrop />
+      {backgroundLayer ? (
+        <View pointerEvents="none" style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}>
+          {backgroundLayer}
+        </View>
+      ) : null}
+      <SafeAreaView edges={safeAreaEdges} style={{ flex: 1, backgroundColor: "transparent" }}>
+        {children}
+      </SafeAreaView>
+    </View>
+  );
+}
+
+function PageWidth({ children, fill, maxWidth = theme.layout.maxContentWidth }: PropsWithChildren<{ fill?: boolean; maxWidth?: number }>) {
+  return (
+    <View style={{ width: "100%", maxWidth, alignSelf: "center", flex: fill ? 1 : undefined }}>
+      {children}
+    </View>
+  );
+}
+
+interface ScreenViewProps extends PropsWithChildren {
+  backgroundLayer?: ReactNode;
+  bottomOverlay?: ReactNode;
+  bottomInset?: number;
+  footer?: ReactNode;
+  contentContainerStyle?: StyleProp<ViewStyle>;
+  contentMaxWidth?: number;
+  header?: ReactNode;
+  safeAreaEdges?: Edge[];
+  style?: StyleProp<ViewStyle>;
+}
+
+export function ScreenView({
+  children,
+  header,
+  backgroundLayer,
+  bottomOverlay,
+  bottomInset,
+  contentContainerStyle,
+  contentMaxWidth,
+  footer,
+  safeAreaEdges,
+  style,
+}: ScreenViewProps) {
+  const contentBottomInset = bottomOverlay
+    ? Math.max(bottomInset ?? 0, theme.layout.tabScrollBottom)
+    : bottomInset ?? theme.layout.scrollBottom;
+
+  return (
+    <ScreenShell backgroundLayer={backgroundLayer} safeAreaEdges={safeAreaEdges}>
+      <KeyboardAvoidingView
+        behavior={IS_IOS ? "padding" : undefined}
+        keyboardVerticalOffset={IS_IOS ? 8 : 0}
+        style={[{ flex: 1 }, style]}
+      >
+        <View
+          style={{
+            flex: 1,
+            paddingHorizontal: theme.layout.pagePadding,
+            paddingTop: theme.layout.scrollTop,
+            paddingBottom: contentBottomInset,
+          }}
+        >
+          <PageWidth fill maxWidth={contentMaxWidth}>
+            {header ? <View style={{ marginBottom: theme.spacing[16] }}>{header}</View> : null}
+            <View style={[{ flex: 1 }, contentContainerStyle]}>{children}</View>
+          </PageWidth>
+        </View>
+        {footer}
+        {bottomOverlay ? (
+          <View
+            pointerEvents="box-none"
+            style={{
+              position: "absolute",
+              right: 0,
+              bottom: 0,
+              left: 0,
+            }}
+          >
+            {bottomOverlay}
+          </View>
+        ) : null}
+      </KeyboardAvoidingView>
+    </ScreenShell>
+  );
+}
+
+interface ScreenScrollViewProps extends Omit<ScrollViewProps, "contentContainerStyle"> {
+  backgroundLayer?: ReactNode;
+  bottomOverlay?: ReactNode;
+  bottomInset?: number;
+  footer?: ReactNode;
+  contentContainerStyle?: StyleProp<ViewStyle>;
+  contentMaxWidth?: number;
+  header?: ReactNode;
+  safeAreaEdges?: Edge[];
+}
+
+export const ScreenScrollView = forwardRef<ScrollView, ScreenScrollViewProps>(function ScreenScrollView(
+  {
+    children,
+    header,
+    backgroundLayer,
+    bottomOverlay,
+    bottomInset,
+    contentContainerStyle,
+    contentMaxWidth,
+    footer,
+    keyboardDismissMode = "interactive",
+    keyboardShouldPersistTaps = "handled",
+    safeAreaEdges,
+    showsVerticalScrollIndicator = false,
+    ...scrollViewProps
+  },
+  ref,
+) {
+  const contentBottomInset = bottomOverlay
+    ? Math.max(bottomInset ?? 0, theme.layout.tabScrollBottom)
+    : bottomInset ?? theme.layout.scrollBottom;
+
+  // iOS insets the scroll content itself, so let the page run under the home indicator
+  // instead of cutting it off in a hard line above it.
+  const scrollsUnderHomeIndicator =
+    IS_IOS && !footer && (scrollViewProps.contentInsetAdjustmentBehavior ?? "automatic") === "automatic";
+  const shellEdges = scrollsUnderHomeIndicator
+    ? (safeAreaEdges ?? DEFAULT_SAFE_AREA_EDGES).filter((edge) => edge !== "bottom")
+    : safeAreaEdges;
+
+  return (
+    <ScreenShell backgroundLayer={backgroundLayer} safeAreaEdges={shellEdges}>
+      <KeyboardAvoidingView
+        behavior={IS_IOS ? "padding" : undefined}
+        keyboardVerticalOffset={IS_IOS ? 8 : 0}
+        style={{ flex: 1 }}
+      >
+        <ScrollView
+          ref={ref}
+          contentInsetAdjustmentBehavior="automatic"
+          contentContainerStyle={[
+            {
+              paddingHorizontal: theme.layout.pagePadding,
+              paddingTop: theme.layout.scrollTop,
+              paddingBottom: contentBottomInset,
+            },
+            contentContainerStyle,
+          ]}
+          keyboardDismissMode={keyboardDismissMode}
+          keyboardShouldPersistTaps={keyboardShouldPersistTaps}
+          showsVerticalScrollIndicator={showsVerticalScrollIndicator}
+          {...scrollViewProps}
+        >
+          <PageWidth maxWidth={contentMaxWidth}>
+            {header ? <View style={{ marginBottom: theme.spacing[16] }}>{header}</View> : null}
+            {children}
+          </PageWidth>
+        </ScrollView>
+        {footer}
+        {bottomOverlay ? (
+          <View
+            pointerEvents="box-none"
+            style={{
+              position: "absolute",
+              right: 0,
+              bottom: 0,
+              left: 0,
+            }}
+          >
+            {bottomOverlay}
+          </View>
+        ) : null}
+      </KeyboardAvoidingView>
+    </ScreenShell>
+  );
+});
+
+export function ScreenSection({ children, style, ...props }: PropsWithChildren<ViewProps>) {
+  return (
+    <View style={[{ gap: theme.layout.sectionGap }, style]} {...props}>
+      {children}
+    </View>
+  );
+}
+
+export function ScreenFrame({
+  children,
+  header,
+  scroll = false,
+  bottomOverlay,
+  bottomInset,
+  contentContainerStyle,
+  contentMaxWidth,
+  footer,
+  safeAreaEdges,
+}: ScreenFrameProps) {
+  if (scroll) {
+    return (
+      <ScreenScrollView
+        bottomInset={bottomInset}
+        bottomOverlay={bottomOverlay}
+        contentContainerStyle={contentContainerStyle}
+        contentMaxWidth={contentMaxWidth}
+        footer={footer}
+        header={header}
+        safeAreaEdges={safeAreaEdges}
+      >
+        {children}
+      </ScreenScrollView>
+    );
+  }
+
+  return (
+    <ScreenView
+      bottomInset={bottomInset}
+      bottomOverlay={bottomOverlay}
+      contentContainerStyle={contentContainerStyle}
+      contentMaxWidth={contentMaxWidth}
+      footer={footer}
+      header={header}
+      safeAreaEdges={safeAreaEdges}
+    >
+      {children}
+    </ScreenView>
+  );
+}

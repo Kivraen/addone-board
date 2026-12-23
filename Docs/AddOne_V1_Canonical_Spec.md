@@ -1,0 +1,345 @@
+# AddOne V1 Canonical Spec
+
+Last locked: March 19, 2026. Setup, recovery and button rules updated December 13, 2026 for R5 (see "Setup and recovery from R5"; not released).
+
+This document is the canonical product and UI spec for AddOne v1.
+If another doc conflicts with this one, this file wins until an explicit new decision is made.
+Live project status lives in ROADMAP.md.
+
+## Product Summary
+- AddOne v1 is a `single-owner`, `single-button`, `single-habit`, `cloud-backed`, `offline-tolerant` product. One account may own up to 5 boards (decided 2026-12-13); each board has its own habit and settings, and Home swipes between them.
+- From firmware 2.0.0 an account is optional (the maintainer, 2026-12-21). A board can be set up over USB and used with no account and no server, and changed or updated later from its own page on its own Wi-Fi (hold the button 5 s); the app, sharing and over-the-air updates need an account.
+- The device remains the main daily ritual.
+- The app is part of v1, but it is not the main daily interaction surface.
+- The app handles setup, Wi-Fi recovery, settings, history correction, and live today control while the device is online.
+
+## Locked Hardware And Device Behavior
+- Final hardware is `1 button + LED matrix + RTC`. The ambient light sensor is optional since 2026-12-22: the build guide starts without it, the firmware keeps its support.
+- Removed from the shipped product: `second button`, `rotary encoder`, `haptic`, `multi-habit`, old browser UI.
+- Normal idle screen is `habit grid only`.
+- Daily device action is `short-press toggle` for today.
+- Holding the main button for `5 seconds` in runtime enters Wi-Fi recovery.
+- Holding the button from power-on (shipped firmware): 3 to 5 s arms bench QA mode, 5 to 10 s opens Wi-Fi recovery, 10 s starts a factory reset at once. Firmware with board identity (R2) and later changes the long end; see "Setup and recovery from R5".
+- If RTC/system time is not trustworthy, the device must show a dedicated time-error state and block normal tracking until time is repaired.
+- Rewards are out of scope for first-user v1.
+
+## Board And Habit Rules
+- **One habit rule (decided 2026-12-12, permanent):** a board carries exactly one habit at a time. The owner can end it and start a new one; the old one stays in history as a chapter. A second habit needs a second board. The same rule will apply to accounts without a board: one habit at a time. The app never offers several habits on one board.
+- Board is `8 x 21`.
+- **Modes (decided 2026-12-13; built, not yet released).** A board runs one of two modes. A mode is a recipe: a small validated description that one engine in the firmware, cloud and app follows, never code. The binding contract is in [board-recipes-design.md](plans/board-recipes-design.md).
+  - `Simple`: one pixel per day, no goal and no weeks. All 8 rows are days; a column holds 8 days and fills top to bottom from the habit start; the newest column is leftmost; when the grid is full the oldest column scrolls off the board and stays in the app. The app shows streak, days logged and the last 30 days.
+  - `Goal` (weekly goal; the default for a newly set-up board, 3 days a week, changed 2026-12-22; what every board ran before modes): the rules in the lines below.
+  - A new board starts with the default habit name `Main habit` in Goal. During setup the owner may pick the mode, rename the habit and, for Goal, set the goal. The owner can switch mode later; recorded days are kept.
+  - A board on firmware without modes stays in Goal, and the cloud refuses to set it to Simple until it is updated.
+- In Goal mode:
+- Current week is the leftmost column.
+- Older history moves to the right.
+- Default board origin is `Monday` at the top-left pixel.
+- `Row 8` is `weekly success/fail` for each week column.
+- User sets a `weekly target` from `1-7`.
+- **Week judging (one rule for board and app, decided 2026-12-14):** the habit start date is just a start date. Weeks wholly before it are dark (not judged) and days before it never count. The start week is judged only if the goal could be met from the start date: the days from the start date to Sunday, start day included, must be at least that week's goal; otherwise it stays dark, never red (goal 4 with only 2 days left is dark). If it could be met, it is judged like any week, counting only days from the start date (goal 3, start Wednesday, nothing or only Saturday done: missed). Every later week that has ended is judged: met if its done days reach its goal, missed otherwise, including empty weeks and weeks the board was off. The current week shows met once reached and is otherwise dark. A week with no goal (a Simple stretch) is dark. The board keeps no judgments: it recomputes every week from its day log, start date and week goals after any change and at boot, so moving the start date, editing a day, changing a week's goal or adding Goal to a Simple board always gives the picture the app draws. The start date is the cloud's: the board takes it from the cloud and keeps it (also when its clock goes back), and the cloud sends it again whenever the board reports another. A start the board only guessed (no start from the cloud yet: an upgrade, a reset, a restore without one) never makes a week red that the board showed dark, and a board with nothing recorded judges no week until its first press. If its clock is put back to before the cloud's start, the board keeps that start but counts and places presses from the corrected day until its clock reaches the start, so no press is lost. Boards on firmware before 2.0.0 (no recipe engine) still judge the start week by their first done day; the app draws each board by the rule its firmware runs.
+- Current runtime week-start is locked to `Monday` until app and firmware both support another explicit mode without parity risk.
+- Timezone stays fixed until changed manually.
+- Device timezone remains the canonical schedule and reset timezone.
+- Any future viewer or display timezone must stay separate from the device timezone control.
+- Firmware 2.0.0 knows every IANA time zone. The app and the account setup are still bounded to:
+  - `UTC`
+  - `America/Los_Angeles`
+  - `America/Denver`
+  - `America/Phoenix`
+  - `America/Chicago`
+  - `America/New_York`
+  - `America/Anchorage`
+  - `Pacific/Honolulu`
+  - `Europe/Warsaw`
+  - `Europe/Kyiv`
+- Beta also allows an advanced `fixed UTC offset` mode in `15-minute` increments.
+- Fixed UTC offsets are not regional timezones and do not auto-adjust for daylight saving time.
+- Day reset defaults to midnight local, with user-configurable reset time.
+- No formal skip/pause state in v1.
+- History editing changes daily cells only; weekly success/fail always auto-recomputes.
+- In Simple, history can be edited by date from the habit start to today, at most 167 days back.
+- History edit is `live-only` and uses `Draft + Save`.
+- Device-affecting settings are also `live-only` and count as saved only after device confirmation.
+- Canonical runtime board projection, parity rules, and rebuild constraints are locked in AddOne_Runtime_Consistency_Rebuild.md.
+
+## App And Cloud Model
+- Normal app control is `cloud-backed`.
+- Device core always works locally even when cloud or Wi-Fi is unavailable.
+- Cloud backup is `automatic` whenever the linked device is online.
+- Remote app completion is allowed only during a live device session.
+- If the device is offline remotely, the app is `read-only` for device-affecting actions.
+- The app projects the current logical board from the latest confirmed runtime snapshot plus the device's `timezone`, `reset time`, and `week start`.
+- If a live board is projected ahead of the latest snapshot, the app should request one fresh runtime snapshot and keep today control locked until it settles.
+- Online device delivery should use a `realtime command transport`, not periodic polling as the primary path.
+- Supabase remains the product source of truth; realtime transport is the low-latency delivery lane for online devices.
+- Device is the runtime source of truth for board state and device-affecting settings.
+- Cloud mirrors only `device-confirmed apply` or `device-originated runtime snapshots`, never app intent alone.
+- Runtime snapshots should use the same realtime lane as online commands whenever possible; direct cloud HTTP snapshot upload is fallback only.
+- Polling remains a `fallback and backlog recovery path`, not the long-term user-experience standard.
+- The app requires sign-in.
+- Current app auth flow is `email OTP`.
+- Future auth can add Google or password-based login later without changing the data model.
+- `People` (was `Friends`) is how boards are shared (decided 2026-12-23, replaces share codes and the invite link; part of the release being prepared, live once the server's community switch is on):
+  - Anyone can follow anyone. There is no separate sign-up, no handle to pick and no request to approve.
+  - Two tabs: `Following` (boards of the people you follow) and `Everyone` (every board that is shown to everyone: the people you follow first, then the latest active). Next to them, how many people you follow and how many follow you, each opening its list.
+  - `Everyone` leaves out your own boards, also in its search (the maintainer, 2026-12-23), boards with no lit day and boards not active for 21 weeks.
+  - Search in `Everyone` finds any shown board by its owner's name or its habit, also the ones left out of the list. Hidden boards are never found.
+  - People who had a board before this are asked once, `Show your board to everyone?`. Their boards stay hidden until they say yes.
+  - A new person's first board is shown, and setup says so in one line. The answer holds for boards added later. Any board can be hidden or shown in its settings.
+  - When A follows B, B sees A's boards, also when they are hidden from everyone else. The app says so before every follow by someone with a hidden board. When A unfollows B, that ends. Boards added or shown later reach the people who follow their owner.
+  - Hiding a board keeps its followers; the owner can remove one follower or all of them. Block and report work on every person.
+  - Friends connected by a share code keep exactly what they see: they are under Following from the first day. A share code, old or new, never opens the hidden boards of the person who used it. The app no longer shows or takes codes. A request still waiting from an older app version shows on People until it is answered.
+- Email remains the auth credential and account identifier, not the friend-facing social label.
+- Social profile completion should happen outside core device onboarding; onboarding remains focused on getting the device online and claimed.
+- Activity feed, reactions, comments, push notifications, and shared-goal challenge groups are future-facing unless explicitly pulled into scope later.
+- Ownership model: each board has a single owner; one account may own up to 5 boards (decided 2026-12-13).
+
+## Future Domain And Branding
+- Reserved production domain: `justadd.one`.
+- This domain is not required for current staging/dev auth.
+- Planned future use:
+  - marketing/site URL
+  - branded auth landing pages if needed
+  - branded sender identities such as `support@justadd.one`
+  - future production Supabase URL configuration
+
+## Nearby Local Mode
+- Local nearby mode exists only for `setup` and `Wi-Fi recovery`.
+- Local nearby mode is not a second full everyday control system and is not used for ongoing settings/history editing in first-user v1.
+- Local nearby transport is `temporary AP mode`, not LAN discovery. From R5 a USB cable to the setup web page is a second local transport (see "Setup and recovery from R5").
+- Customer-facing device QR in v1 is `generic`, pointing to `justadd.one/start`.
+- The generic QR is for setup instructions and app/web handoff, not for encoding a unique public claim identifier.
+- Each device still has an internal `hardware_uid` and device-local secret material for manufacturing, claim, and support flows.
+- `hardware_uid` is not a normal user-facing onboarding field.
+- AP starts on:
+  - first boot
+  - pending-claim recovery bootstrap
+- explicit recovery request from the app while the device is still online
+- holding the main button for `5 seconds`
+- Wi-Fi recovery reuses the same temporary AP + short-lived session contract as onboarding.
+- Wi-Fi recovery does not transfer ownership or factory-reset the device; it only reprovisions network access for the current owner.
+- First-user v1 stores one active Wi-Fi profile only. Rejoining Wi-Fi replaces the previous credentials instead of keeping a saved multi-network list. From R5 firmware the new network replaces the old one only after the claim made over it succeeds.
+- Wi-Fi recovery can be started either:
+  - from the app while the device is still online
+  - by holding the main button for `5 seconds` while the device is already running
+- A boot-time hold of 5 to 10 s also opens Wi-Fi recovery; 10 s or more is the factory reset (timings above).
+- Cloud failure alone must never trigger AP mode.
+- AP should time out after about `10 minutes idle`. Not confirmed in code: no idle timeout was found in the firmware before R5. From R5 firmware a hotspot on a board that is set up closes after 5 minutes with nobody using it, unless the owner opened it (button or app).
+- First-user v1 requires Wi-Fi during first setup.
+- After onboarding, the device itself must continue working locally even if Wi-Fi is later lost.
+- After onboarding, a provisioned device with valid RTC time must boot straight into normal tracking even if Wi-Fi is unavailable.
+- After onboarding, a provisioned device with invalid RTC/system time must boot into a dedicated `TimeInvalid` safety state instead of guessing the board.
+- After onboarding, losing Wi-Fi alone must not auto-enter Wi-Fi recovery; recovery should start only from an explicit user or app-triggered action.
+
+## Onboarding Contract
+- Devices may be pre-registered during manufacturing / firmware flashing.
+- Factory flow can run QA checks such as:
+  - LED matrix test
+  - RTC / timekeeping check
+  - ambient sensor check
+  - button check
+  - firmware version verification
+- Devices are factory-reset before shipping so the customer receives an unprovisioned unit.
+- The v1 customer onboarding flow is:
+  1. scan the printed QR or open `justadd.one/start`
+  2. sign in to the app
+  3. power the device and join its temporary `AddOne-XXXX` Wi-Fi access point
+  4. app scans nearby Wi-Fi networks through the device AP and lets the user choose a network or enter a hidden SSID manually
+  5. app sends Wi-Fi credentials and a one-time claim token to the device over AP
+  6. device joins home Wi-Fi and connects to cloud
+  7. backend binds the device to the signed-in user when the device redeems the claim
+  8. app confirms ownership and collects onboarding settings:
+     - weekly target
+     - timezone from phone by default, with an explicit fallback to a fixed UTC offset when the phone's regional timezone is valid but not yet in the beta device list
+     - palette
+  9. app lands on the board
+- v1 does **not** rely on LAN discovery as the primary claim or onboarding mechanism.
+- LAN discovery can exist later as a support or nearby-maintenance convenience, but not as the first-boot dependency.
+- The first AP step should collect only what is necessary to get the device online.
+- Defaults:
+  - timezone from phone during onboarding when the phone timezone is in the beta-supported device list
+  - otherwise use the phone's current fixed UTC offset and explain that it will not auto-adjust for daylight saving time until broader regional support ships
+  - reset time = midnight
+  - brightness = steady and low (25%, the maintainer, 2026-12-22); auto-adjust is off, because it needs the optional light sensor. Boards in use before firmware 2.0.0 keep their setting
+
+## Setup and recovery from R5
+
+Status: built and reviewed on the R5 branch, **not released**. Nothing here has run on a real board or phone. "R5 firmware" and "R5 app" mean the first releases that carry it; the firmware is `2.0.0` (dev and beta builds `2.0.0-beta.25`); the app number is not decided yet (after `1.0.2`). Until those ship, boards and the v1.0.2 app behave as the sections above describe. Details: `Docs/plans/r5-browser-setup-design.md` and the two contract docs.
+
+Two ways to set up a board:
+- **USB, from the setup web page** at `justadd.one/setup` (Chrome, Edge or Firefox 151+ on a computer). The page installs or updates the firmware, signs in with an email code, takes the Wi-Fi name and password, links the board to the account, and sends the setup over the cable. The cable is the proof of holding the board; no code, no button press. The Wi-Fi password goes only to the board.
+- **Phone hotspot, with the R5 app.** The board shows 5 digits on its LEDs; the app shows 5 digits and asks "Does the board show 12345?". The person taps **They match**, then presses the board's button **once**, only when the app says so. The Wi-Fi details then travel encrypted. "They don't match" stops, and the app suggests USB.
+
+Button rules in setup (R5 firmware):
+- A short press in setup only confirms the digits currently on the LEDs. It is ignored when no digits are shown, in the first 2 s after they appear, and if held longer than 1.5 s. It never toggles today's habit.
+- A 5 s hold while the setup hotspot is already open does nothing.
+- To try pairing again, the app says "Unplug the board, plug it back in". A power-on (or the reset button) re-arms pairing; so do the 5 s hold from tracking that opens Wi-Fi recovery and the app's recovery command. Each re-arm allows 3 pairing tries.
+
+Wi-Fi and connection (R5 firmware):
+- A new network is kept only after the board joined it and the claim succeeded. Until then the board keeps the old one, and goes back to it after 3 refused passwords, a final claim refusal or 20 minutes (counted across reboots).
+- A board that loses Wi-Fi in tracking tries three times quickly, then every 2 minutes, for ever. It never opens the hotspot by itself.
+- Shipped firmware stops trying after its third failed reconnect, so after a router outage of more than about a minute a board can stay offline until it is power-cycled (read from code, not yet seen on a board).
+
+Factory reset and wipe (firmware with board identity, R2, and later): hold the button from power-on.
+- Let go before 10 s: as shipped (3 to 5 s bench QA, 5 to 10 s Wi-Fi recovery).
+- Let go between 10 and 15 s: factory reset. Wi-Fi, account link, settings and the days on the board are cleared; the board keeps its ID.
+- Let go between 15 and 45 s, then press and hold 3 s within 10 s: full wipe, including the ID; the board comes back as a new board. Anything else ends in a factory reset.
+- In R5 firmware the board's own reboot after a factory reset started by this hold or by the owner's app is armed for pairing once, so the R5 app can set it up without a replug.
+
+Old app v1.0.2:
+- On shipped firmware: unchanged. Setup and Wi-Fi recovery over the hotspot work as before, with the Wi-Fi password sent unencrypted on the board's hotspot.
+- On R5 firmware, a board that is set up: Wi-Fi change still works (unencrypted, as before), and the old network is kept until the claim succeeds.
+- On R5 firmware, a board that is not set up (new, factory reset or removed): refused. The app shows "This board needs the latest AddOne app, or set it up from the web page over USB."
+- The R5 app never sends the Wi-Fi password unencrypted to a board that offers pairing, and never for a new setup. For a Wi-Fi change on an owned board with old firmware it warns first and asks to continue.
+
+## App Structure
+- Main screen is the active device board.
+- Main screen is `board-first`, with one primary action button below the board.
+- Header contains:
+  - `AddOne` wordmark
+  - app/account settings entry
+- The device `name` is treated as the visible habit name in first-user v1 and appears above the board.
+- Sync status is shown quietly as a small board-corner status indicator, not as a large header badge.
+- `History edit` belongs to the main habit surface and uses one explicit `Draft + Save` flow.
+- Device-specific actions such as history and device settings belong near the board for the current device.
+- The top-right gear opens app/account-level settings, not the current device editor.
+- Account/session info lives in a separate account screen, not mixed into the device settings list.
+- Settings use focused `Draft + Apply` sections:
+  - Habit
+  - Time
+  - Display
+  - Device
+- Advanced/dev tools are hidden behind a deliberate gesture.
+
+## UI Direction
+- Mood is `black-glass minimal`.
+- Layout is `board hero + one bottom action`.
+- Motion is `subtle and weighted`.
+- Typography is `Rubik` (`constants/theme.ts`).
+- App shell remains visually fixed.
+- Only the board/reward pixels are user-customizable.
+- Floating decorative background circles are out; the shell should stay restrained and let the board carry the visual emphasis.
+
+## App Shell Tokens
+- `bg.base`: `#070707`
+- `bg.surface`: `#101010`
+- `bg.elevated`: `#171717`
+- `stroke.subtle`: `#232323`
+- `text.primary`: `#F2EEE6`
+- `text.secondary`: `#B2ACA2`
+- `text.tertiary`: `#7B766E`
+- `accent.amber`: `#C7904A`
+- `status.errorMuted`: `#8F4E46`
+- `overlay.scrim`: `rgba(0,0,0,0.45)`
+
+## Board And Reward Color Model
+- Default day color: `#FFFFFF`
+- Default week success: `#4DFF00`
+- Default week fail: `#FF2D00`
+- Default socket: `#141414`
+- Default socket edge: `#1F1F1F`
+- Consumer-facing presets: `Classic`, `Amber`, `Ice`, `Geek`
+- Device-side colors are customizable.
+- App shell colors are not themeable in v1.
+
+## Implementation Stack
+- `Expo`
+- `Expo Router`
+- `NativeWind`
+- `react-native-reusables` style approach via open-code primitives
+- `@gorhom/bottom-sheet`
+- `react-native-reanimated`
+- `TanStack Query`
+- `Zustand`
+
+## Guardrails
+- Do not add a full app theming engine in v1.
+- Do not use a web-first shadcn kit directly.
+- Do not build a generic dashboard/card-heavy productivity UI.
+- Do not introduce Skia/canvas rendering in v1.
+- Reuse the same shell, grid, sheet, and button vocabulary across the app.
+
+## Legacy Device Policy
+- Existing prototype devices are outside launch scope by default.
+- AddOne v1 is for new devices first.
+- Legacy migration is optional, selective, and non-blocking.
+- If migration happens later, only migrated units appear in the AddOne app.
+- Planned migration shape remains:
+  - bridge firmware first
+  - final AddOne firmware second
+
+## Current Implementation Status
+- Expo app scaffold exists in this repo.
+- Board-first home screen exists.
+- The active device `name` is now the visible habit name above the board.
+- Device settings are separated from account/session info.
+- History correction now uses `Draft + Save`; the currently surfaced flow is the inline board editor opened from device settings, while the older dedicated `/history` route still exists in code.
+- Onboarding exists as a real AP + claim flow, and recovery reuses that contract as a real `Rejoin Wi-Fi` flow.
+- Onboarding and Wi-Fi recovery now present as guided step flows rather than long conditional pages.
+- Onboarding now has a real cloud-side claim-session flow.
+- The app now builds the exact AP provisioning payload, probes the configured local AP endpoints, and can send the provisioning payload to firmware.
+- Settings are now grouped around the current device and use `Draft + Apply`.
+- Real Supabase auth now exists with `demo mode` fallback.
+- Initial Supabase schema and migration foundation now exist locally under [supabase/migrations/20260308113000_init_addone_schema.sql](../supabase/migrations/20260308113000_init_addone_schema.sql).
+- Real device/account data reads and onboarding-session queries now exist against staging.
+- Cloud mode now drives the main board from live device/account data, while demo mode remains as a deliberate mock fallback.
+- The app now invalidates live board/share queries from Supabase realtime changes so firmware-originated updates can surface without manual refresh.
+- `device_runtime_snapshots` are now in Supabase realtime publication, with only a light self-heal refetch kept in the app as backup.
+- `People` shows other people's boards read-only (see above). The released app (1.0.x) still uses share codes.
+- Device cloud sync RPCs for claim redemption, heartbeat, command pull/ack, runtime snapshot upload, runtime refresh request, history draft apply, and live settings apply now exist in staging schema.
+- The app now applies optimistic board/history updates immediately for cloud-backed actions.
+- The current rebuild direction is `device-authoritative runtime state`: app requests live intents or drafts, and the cloud mirror catches up from device-confirmed apply or runtime snapshots.
+- Operational lesson now locked:
+  - runtime feels reliable only when the app reads from the latest device-confirmed snapshot, not from mixed command status, derived rows, and local shadow state at the same time
+- The app runtime board now reads from `device_runtime_snapshots`; `device_day_states` remains derived compatibility data only.
+- Wi-Fi recovery is now a real AP reprovisioning flow from the app, not just a placeholder screen.
+- A clean `firmware v2` workspace now exists in this repo; the prototype firmware is now reference-only.
+- Firmware v2 now exposes the AP provisioning endpoint layer and persists pending onboarding claim context locally.
+- Firmware v2 now includes claim redemption, heartbeat, command pull/ack, runtime revision tracking, and snapshot-based cloud healing against the AddOne cloud RPC contract.
+- Firmware v2 now includes the first real AddOne behavior layer: single-button local toggling, 21-week board persistence, RTC/NTP-backed time service, and LED board rendering.
+- Firmware v2 now includes minimal settings sync application, palette preset handling, and ambient-light-driven brightness.
+- Firmware v2 now runs network sync in a background task so local button handling and board rendering stay off the blocking cloud path.
+- Firmware v2 now persists a `ready for tracking` marker so previously provisioned devices can boot directly into offline tracking.
+- Firmware v2 now distinguishes `SetupRecovery` from `TimeInvalid` so broken time does not silently mutate history.
+- Firmware v2 now performs background Wi-Fi reconnect with capped retries instead of automatically stealing the board with AP mode.
+- A dedicated MQTT-based realtime transport contract and gateway scaffold now exist for low-latency online device delivery, with polling retained only as fallback.
+- The realtime gateway now handles both directions:
+  - `Supabase queued commands -> MQTT`
+  - `MQTT ack / presence / day-state / runtime snapshots -> Supabase RPCs`
+- The runtime cleanup pass removed the old user-facing `queued` state, command-row polling waits, and `device_day_states` live invalidation from the app runtime path.
+- The app runtime board now projects stale snapshots onto the current logical day and guards today toggles so a stale post-reset snapshot cannot clear yesterday by mistake.
+
+## Known Gaps
+- App navigation still needs a first-user beta cleanup pass:
+  - reconcile the leftover dedicated `/history` route with the currently surfaced inline board editor so the shipped UX and docs match
+- Onboarding and recovery now use the device-side Wi-Fi scan list with hidden-network manual fallback, but they still need continued polish against real devices and real routers.
+- Nearby AP maintenance currently covers setup and Wi-Fi recovery only, which is the intended first-user v1 scope.
+- Auth is still staging-grade `email OTP`; branded mail, production redirect configuration, and optional Google/password login remain future work.
+- Production broker hardening and release deployment shape are not finished; the current broker/gateway path is still staging/development oriented.
+- The app shell still exposes placeholder non-final surfaces, especially the visible `Friends` tab, and those should be turned into real product flow before first-user beta ships.
+- Rewards and reminders are still out of scope for first-user v1 unless we explicitly bring them in. Several boards per account (up to 5) are in scope since 2026-12-13.
+
+## Canonical Next Steps
+1. Lock the first-user beta surface:
+   - define the first-user beta `Friends` / sharing scope
+   - replace the current `Friends` placeholder UI with the intended product flow
+   - keep the first-beta social layer intentionally narrow and explicitly defer activity feed, reactions, comments, push, and shared-goal challenges unless reprioritized
+   - choose one history-editing entry path and remove the stale alternative from the shipped surface
+   - keep rewards and reminders hidden unless explicitly brought into scope (several boards per account is in scope since 2026-12-13)
+2. Revalidate the current runtime path on real hardware as a locked baseline:
+   - board parity
+   - local button reliability
+   - app today toggle latency
+   - history `Draft + Save`
+   - settings `Draft + Apply`
+   - offline/reconnect snapshot healing
+3. Polish onboarding and recovery against real devices and real routers:
+   - calmer copy
+   - stronger pending/error states
+   - real-world Wi-Fi validation
+4. Promote the current staging stack into a production-ready beta shape:
+   - hosted broker + gateway validation
+   - branded auth email
+   - beta deployment hardening
+   - release hardening

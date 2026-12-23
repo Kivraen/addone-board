@@ -1,0 +1,4 @@
+{
+  "supabaseUrl": "https://your-project-id.supabase.co",
+  "supabaseAnonKey": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsInJlZiI6InlvdXItcHJvamVjdC1pZCJ9.replace-with-your-anon-key"
+}

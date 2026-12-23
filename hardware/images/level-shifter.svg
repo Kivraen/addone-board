@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 600" font-family="Helvetica, Arial, sans-serif" font-size="17">
+  <title>AddOne level shifter</title>
+  <rect width="900" height="600" fill="#ffffff"/>
+  <style>
+    .box { fill: #f4f4f1; stroke: #333; stroke-width: 2 }
+    .name { font-size: 20px; font-weight: bold; fill: #111 }
+    .small { font-size: 15px; fill: #444 }
+    .w { fill: none; stroke-width: 4; stroke-linejoin: round }
+    .v5 { stroke: #d1332e } .gnd { stroke: #222 } .v3 { stroke: #e08a00 }
+    .data { stroke: #2a8a3e } .btn { stroke: #7a3fb0 } .light { stroke: #1f6fc4 } .sda { stroke: #0f8f8f } .scl { stroke: #b0568a }
+  </style>
+  <text x="450" y="40" class="name" text-anchor="middle">Level shifter 74AHCT125, seen from above</text>
+  <rect x="370" y="70" width="160" height="430" rx="8" fill="#2b2b2b"/><path d="M425 70 a25 25 0 0 0 50 0 z" fill="#ffffff"/>
+  <text fill="#fff" x="450" y="130" text-anchor="middle">notch</text>
+  <text x="382" y="166" fill="#fff" text-anchor="start">1</text>
+  <path class="w gnd" d="M370 160 h-50"/>
+  <text x="310" y="166" text-anchor="end">GND</text>
+  <text x="518" y="166" fill="#fff" text-anchor="end">14</text>
+  <path class="w v5" d="M530 160 h50"/>
+  <text x="590" y="166">5V</text>
+  <text x="382" y="216" fill="#fff" text-anchor="start">2</text>
+  <path class="w data" d="M370 210 h-50"/>
+  <text x="310" y="216" text-anchor="end">IN, from ESP32 GPIO 5</text>
+  <text x="518" y="216" fill="#fff" text-anchor="end">13</text>
+  <path class="w v5" d="M530 210 h50"/>
+  <text x="590" y="216">5V</text>
+  <text x="382" y="266" fill="#fff" text-anchor="start">3</text>
+  <path class="w data" d="M370 260 h-50"/>
+  <text x="310" y="266" text-anchor="end">330 ohm resistor, then OUT to DIN</text>
+  <text x="518" y="266" fill="#fff" text-anchor="end">12</text>
+  <path class="w gnd" d="M530 260 h50"/>
+  <text x="590" y="266">GND</text>
+  <text x="382" y="316" fill="#fff" text-anchor="start">4</text>
+  <path class="w v5" d="M370 310 h-50"/>
+  <text x="310" y="316" text-anchor="end">5V</text>
+  <text x="518" y="316" fill="#fff" text-anchor="end">11</text>
+  <path d="M530 310 h20" stroke="#999" stroke-width="4"/>
+  <text x="590" y="316" class="small">leave empty</text>
+  <text x="382" y="366" fill="#fff" text-anchor="start">5</text>
+  <path class="w gnd" d="M370 360 h-50"/>
+  <text x="310" y="366" text-anchor="end">GND</text>
+  <text x="518" y="366" fill="#fff" text-anchor="end">10</text>
+  <path class="w v5" d="M530 360 h50"/>
+  <text x="590" y="366">5V</text>
+  <text x="382" y="416" fill="#fff" text-anchor="start">6</text>
+  <path d="M370 410 h-20" stroke="#999" stroke-width="4"/>
+  <text x="310" y="416" class="small" text-anchor="end">leave empty</text>
+  <text x="518" y="416" fill="#fff" text-anchor="end">9</text>
+  <path class="w gnd" d="M530 410 h50"/>
+  <text x="590" y="416">GND</text>
+  <text x="382" y="466" fill="#fff" text-anchor="start">7</text>
+  <path class="w gnd" d="M370 460 h-50"/>
+  <text x="310" y="466" text-anchor="end">GND</text>
+  <text x="518" y="466" fill="#fff" text-anchor="end">8</text>
+  <path d="M530 460 h20" stroke="#999" stroke-width="4"/>
+  <text x="590" y="466" class="small">leave empty</text>
+  <text x="40" y="540" class="small">0.1 µF ceramic capacitor: between pins 14 and 7, close to the chip. Either way round.</text>
+</svg>

@@ -1,0 +1,95 @@
+import { useIsFocused } from "@react-navigation/native";
+import { useRouter } from "expo-router";
+import { useEffect } from "react";
+import { Alert } from "react-native";
+
+import { useAuth } from "@/hooks/use-auth";
+import { useDevices } from "@/hooks/use-devices";
+import { isDeviceControlReady, isDeviceRecovering, listReplacementRestoreCandidates } from "@/lib/device-recovery";
+import { deviceRecoveryPath, deviceRestorePath } from "@/lib/device-routes";
+
+const OFFERED_KEY = "addone.move-habit-offered";
+const sentToRecovery = new Set<string>();
+const asked = new Set<string>();
+
+function offeredBoards(): string[] {
+  try {
+    const stored: unknown = JSON.parse(window.localStorage.getItem(OFFERED_KEY) ?? "[]");
+    return Array.isArray(stored) ? stored.filter((id): id is string => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** This board's setup, or the question below, already asked whether to bring an earlier habit over. */
+export function markMoveHabitOffered(deviceId: string) {
+  try {
+    window.localStorage.setItem(OFFERED_KEY, JSON.stringify([...offeredBoards().filter((id) => id !== deviceId), deviceId]));
+  } catch {
+    // Private windows may refuse storage; the offer then shows again next time.
+  }
+}
+
+/**
+ * Browser setup happens on the USB page, which leaves two of the phone's setup steps to the app:
+ * giving a factory-reset board its days back, and offering an earlier board's habit to a new one.
+ */
+export function SetupFollowUp() {
+  const router = useRouter();
+  const focused = useIsFocused();
+  const { mode } = useAuth();
+  const { devices, isLoading } = useDevices();
+
+  useEffect(() => {
+    if (!focused || isLoading || mode === "demo") {
+      return;
+    }
+
+    const reset = devices.find(
+      (device) =>
+        isDeviceRecovering(device) &&
+        device.isLive &&
+        // The setup page is still asking which days to keep.
+        !device.pendingOnboardingFinalization &&
+        !sentToRecovery.has(device.id),
+    );
+    if (reset) {
+      sentToRecovery.add(reset.id);
+      router.push(deviceRecoveryPath(reset.id));
+      return;
+    }
+
+    const offered = offeredBoards();
+    const fresh = devices.find(
+      (device) =>
+        !device.pendingOnboardingFinalization &&
+        !asked.has(device.id) &&
+        !offered.includes(device.id) &&
+        isDeviceControlReady(device) &&
+        device.recordedDaysTotal === 0 &&
+        listReplacementRestoreCandidates(devices, device.id).length > 0,
+    );
+    if (!fresh) {
+      return;
+    }
+
+    // Remembered only once answered: a reload before that asks again.
+    asked.add(fresh.id);
+    Alert.alert(
+      `Does ${fresh.name} replace another board?`,
+      "You can bring the old board’s habit and days to it, or keep both.",
+      [
+        { onPress: () => markMoveHabitOffered(fresh.id), style: "cancel", text: "Keep both" },
+        {
+          onPress: () => {
+            markMoveHabitOffered(fresh.id);
+            router.push(deviceRestorePath(fresh.id));
+          },
+          text: "Choose board",
+        },
+      ],
+    );
+  }, [devices, focused, isLoading, mode, router]);
+
+  return null;
+}

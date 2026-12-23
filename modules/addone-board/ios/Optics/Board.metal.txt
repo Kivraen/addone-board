@@ -1,0 +1,183 @@
+#include <metal_stdlib>
+using namespace metal;
+
+// Model units are 100 mm. Calibrated against the Blender 116 mm camera.
+constant float3 eye0 = float3(0,-9.9,1.995);
+constant float3 target0 = float3(0,-0.293,0.515);
+constant float focal = 116.0/36.0;
+constant float3 upAxis = float3(0,0,1);
+constexpr sampler linearSampler(coord::normalized, address::clamp_to_edge, filter::linear);
+
+struct Surface {
+    float4 clip [[position]];
+    float3 point;
+    uint part [[flat]];
+};
+
+float3 camera(float2 tilt) {
+    // Keep X within the front shell so the cropped side mesh stays hidden.
+    return eye0 + float3(1.20*tilt.x,0,.88*tilt.y);
+}
+
+vertex Surface projectBoard(uint id [[vertex_id]], const device float4 *vertices [[buffer(0)]],
+                            constant float4 &state [[buffer(1)]]) {
+    float3 eye = camera(state.xy);
+    float3 target = target0 - float3(0.088*state.x,0,0.062*state.y);
+    float3 f = normalize(target-eye);
+    float3 right = normalize(cross(f,upAxis));
+    float3 up = cross(right,f);
+    float4 v=vertices[id];
+    float3 p=v.xyz-eye;
+    float d=dot(p,f);
+    // Metal clip depth from 1 to 24. Perspective interpolation keeps the
+    // same glass, bevel and button features in registration at every pose.
+    Surface out;
+    // Frame the product more tightly without changing the reference UVs.
+    float framing = 1.055 * focal;
+    out.clip=float4(2*framing*dot(right,p),2*framing*dot(up,p)/0.75,24.0/23.0*(d-1),d);
+    out.point=v.xyz;
+    out.part=uint(v.w);
+    return out;
+}
+
+float2 photo(float3 p) {
+    float3 dir=normalize(target0-eye0);
+    float3 v=p-eye0;
+    return 0.5 + float2(v.x, -dot(v,float3(0,-dir.z,dir.y))/0.75)*focal/dot(v,dir);
+}
+
+// Words 0...20 contain the day bits and the two independent result flags.
+// Resolve the palette from the live board, including intentionally black LEDs.
+float3 tint(uint rgb) {
+    return float3((rgb>>16)&255u,(rgb>>8)&255u,rgb&255u)/255.0;
+}
+float3 led(int col,int row,constant uint *weeks) {
+    if(col<0 || col>=21 || row<0 || row>7) return 0;
+    uint w=weeks[col];
+    if(row==7) return (w&128u) ? tint(weeks[22]) : (w&256u) ? tint(weeks[23]) : float3(0);
+    return (w & (1u<<row)) ? tint(weeks[21]) : float3(0);
+}
+
+float3 panel(float3 p, float3 eye, constant uint *weeks, float pulse) {
+    // Refract the ray through the 3 mm acrylic to reach the diffuser plane.
+    float3 ray=refract(normalize(p-eye),float3(0,-1,0),1.49);
+    float3 point=p+ray*((-.263-p.y)/ray.y);
+    float2 grid=float2(10+point.x*10,3.5-(point.z-.515)*10);
+    int2 cell=int2(round(grid));
+    float2 local=grid-float2(cell);
+    float size=(cell.y>=0 && cell.y<7 && cell.x*7+cell.y==int(weeks[24])) ? 1.0+0.33*pulse : 1.0;
+    float2 q=abs(local/size)-.25;
+    float sdf=length(max(q,0.0))+min(max(q.x,q.y),0.0)-.10;
+    float edge=max(fwidth(sdf),.005);
+    float coverage=1-smoothstep(-edge*.55,edge*.55,sdf);
+    float3 color=led(cell.x,cell.y,weeks);
+    float3 halo=0;
+    for(int i=-1;i<=1;i++) {
+        for(int j=-1;j<=1;j++) {
+            float2 delta=local-float2(i,j);
+            halo+=led(cell.x+i,cell.y+j,weeks)*(.22*exp(-5.7*dot(delta,delta)));
+        }
+    }
+    if(cell.x<0 || cell.x>=21 || cell.y<0 || cell.y>7) return halo;
+    if(all(color==0)) return halo+.014*coverage;
+    float fade=smoothstep(.025,.54,length(local)/size);
+    float3 core=color*(.83-.36*fade);
+    core+=(cell.y==7 ? .12 : .046)*(1.0-smoothstep(-.075,-.04,sdf));
+    return halo+coverage*core;
+}
+
+// The scrim is seen only in the glossy acrylic. Its virtual image shifts
+// relative to the LED grid. At rest the reference image already contains it.
+float scrim(float3 eye,float3 p) {
+    float3 r=reflect(normalize(p-eye),float3(0,-1,0));
+    float3 hit=p+r*((-3.45-p.y)/r.y);
+    float strip=hit.x-.64*hit.z;
+    float soft=1.0-smoothstep(-2.3,-.37,strip);
+    float edge=exp(-22.0*powr(abs(strip+.79),2.0));
+    return .135*soft+.036*edge;
+}
+float3 scatter(int col,constant uint *weeks) {
+    if(col<0 || col>=21) return 0;
+    uint w=weeks[col];
+    float amount=(w&64u ? .74 : 0)+(w&32u ? .18 : 0)+.016*popcount(w&31u);
+    return amount*tint(weeks[21]);
+}
+float3 spill(int col,constant uint *weeks) {
+    if(col<0 || col>=21) return 0;
+    return led(col,7,weeks);
+}
+
+fragment float4 illuminate(Surface in [[stage_in]],constant float4 &state [[buffer(0)]],
+                           constant uint *weeks [[buffer(1)]],
+                           texture2d<float> shell [[texture(0)]],texture2d<float> setPlate [[texture(1)]],
+                           texture2d<float> weekly [[texture(2)]],texture2d<float> daily [[texture(3)]]) {
+    float3 p=in.point;
+    float3 eye=camera(state.xy);
+    float2 uv=photo(p);
+    float3 rgb;
+    if(in.part<=2) {
+        rgb=shell.sample(linearSampler,uv).rgb;
+        // The neutral plate also saw the cap. Reconstruct the stone beneath
+        // it from the same latitude so the rim has only one silhouette.
+        if(in.part==0 && p.z>1.027 && abs(p.x-.85)<.15 && p.y>-.15) {
+            float2 offset=p.xy-float2(.85,0);
+            float mask=(1-smoothstep(.115,.15,abs(offset.x)))*smoothstep(-.15,-.105,p.y);
+            float contact=.32*(1-smoothstep(.10,.126,length(offset)));
+            float3 stone=shell.sample(linearSampler,uv-float2(.099,0)).rgb;
+            rgb=mix(rgb,stone*(1-contact),mask);
+        }
+        if(in.part==1 && p.y<-.29) {
+            float highlight=scrim(eye,p)-scrim(eye0,p);
+            // A second, narrow softbox travels across the front glass.
+            float band = p.x-.48*p.z+.42+.99*state.x-.34*state.y;
+            highlight+=.10*length(state.xy)*exp(-9.0*band*band);
+            rgb+=highlight*float3(.96,.987,1.0);
+            rgb+=state.z*panel(p,eye,weeks,state.w);
+        }
+        if(in.part==2) {
+            float x=p.x-.85;
+            rgb+=.18*(exp(-480*powr(abs(x-.073*state.x),2.0))-exp(-480*x*x));
+        }
+    } else {
+        rgb=setPlate.sample(linearSampler,0.5+(uv-.5)/1.4).rgb;
+        if(in.part==3 && p.z>-.012 && p.y<-.285) {
+            // Reflect the viewing ray off the tabletop and project it onto
+            // the virtual LED plane. The slate grain stays on the real plane.
+            float3 virtualLED=eye+(p-eye)*((-.298-eye.y)/(p.y-eye.y));
+            float2 coord=photo(virtualLED);
+            coord.y=(coord.y-.68)/.32;
+            float index=(virtualLED.x*10)+10;
+            int c=int(floor(index));
+            float t=fract(index);
+            float3 tint=mix(spill(c,weeks),spill(c+1,weeks),t)*(1-.235*sin(t*3.14159265));
+            float3 white=mix(scatter(c,weeks),scatter(c+1,weeks),t);
+            float attenuation=smoothstep(.04,.19,coord.y)*(1.0-smoothstep(.21,.71,coord.y));
+            rgb+=state.z*attenuation*.66*(.94*weekly.sample(linearSampler,coord).rgb*tint+
+                                      .49*daily.sample(linearSampler,coord).rgb*white);
+        }
+        // The broad key strikes the back wall from camera left. Keep the
+        // upper edge of the stone in shadow as it turns away from the lens.
+        {
+            // Place the soft light deeper than the backdrop. Fade the extra
+            // travel out above the contact plane to keep the floor registered.
+            float depth = 1.0 - smoothstep(.36,.62,uv.y);
+            float2 beamUV = uv - depth * float2(.075*state.x,-.055*state.y);
+            float2 u = beamUV - float2(.16,.202);
+            float beam = (u.y-.65*u.x);
+            float light = exp(-52*beam*beam-5.5*u.x*u.x);
+            float falloff = smoothstep(.01,.23,uv.y)*(1.-smoothstep(.46,.66,uv.y));
+            float floorLight = smoothstep(.48,.72,uv.y)*(1.-smoothstep(.76,.94,uv.y));
+            rgb *= .64 + floorLight*(.95-.86*uv.x);
+            rgb += float3(.22,.226,.235)*light*falloff;
+        }
+        // Keep the contact shadow and short reflections. Let the near edge
+        // of the continuous slate floor recede into the page at every tilt.
+        float3 ground = float3(9,10,11);
+        {
+            float x=uv.x-.29;
+            ground+=float3(25,26,29)*exp(-3.3*x*x);
+        }
+        rgb=mix(rgb,ground/255.0,smoothstep(.765,.963,uv.y));
+    }
+    return float4(saturate(rgb),1);
+}

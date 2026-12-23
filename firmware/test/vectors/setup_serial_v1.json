@@ -1,0 +1,32 @@
+{
+  "scheme": "addone-setup-serial-v1",
+  "note": "Lines as lib/setup/serial-protocol.ts encodeCommand writes them (hex, no newline). tx: the check the line carries over its bytes before ,\"tx\":. rx: what the board echoes for the whole line. Checked by tests/setup-serial-protocol.test.mjs and firmware/test/host/provisioning_host_tests.cpp.",
+  "commands": [
+    {
+      "cmd": "setup_info",
+      "id": "1",
+      "fields": {},
+      "line_hex": "7b22636d64223a2273657475705f696e666f222c226964223a2231222c227478223a7b226c656e223a32382c226372633332223a223530306166376535227d7d",
+      "tx_len": 28,
+      "tx_crc32": "500af7e5",
+      "rx_len": 64,
+      "rx_crc32": "c3c28f6b"
+    },
+    {
+      "cmd": "setup_provision",
+      "id": "r-1",
+      "fields": {
+        "schema_version": 1,
+        "claim_token": "tok \"x\"\\",
+        "onboarding_session_id": "11111111-2222-4333-8444-555555555555",
+        "wifi_ssid": "Café ☕",
+        "wifi_password": "pässwörd1"
+      },
+      "line_hex": "7b22636d64223a2273657475705f70726f766973696f6e222c226964223a22722d31222c22736368656d615f76657273696f6e223a312c22636c61696d5f746f6b656e223a22746f6b205c22785c225c5c222c226f6e626f617264696e675f73657373696f6e5f6964223a2231313131313131312d323232322d343333332d383434342d353535353535353535353535222c22776966695f73736964223a22436166c3a920e29895222c22776966695f70617373776f7264223a2270c3a4737377c3b6726431222c227478223a7b226c656e223a3139392c226372633332223a223431663237366536227d7d",
+      "tx_len": 199,
+      "tx_crc32": "41f276e6",
+      "rx_len": 236,
+      "rx_crc32": "47896f98"
+    }
+  ]
+}

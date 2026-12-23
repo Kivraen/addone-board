@@ -1,0 +1,59 @@
+name: Supabase Migrations
+
+on:
+  pull_request:
+    paths:
+      - "supabase/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/supabase-migrations.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "supabase/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/supabase-migrations.yml"
+
+jobs:
+  reset-and-lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      # The CLI's default, public.ecr.aws, limits anonymous downloads per address, and
+      # GitHub's runners share addresses, so runs failed with "Data limit exceeded".
+      SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Reserve the Supabase ports
+        # They lie in the range Linux gives to outgoing connections, so a download could
+        # hold one and the start failed with "address already in use".
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Start the local database
+        # Only the database: the checks below need nothing else. With the whole stack, the
+        # reset sometimes failed after the last migration, while storage was restarting.
+        run: npx supabase db start
+
+      - name: Reset local database from migrations
+        run: npx supabase db reset --local --no-seed
+
+      - name: Lint local database
+        run: npx supabase db lint --local --fail-on error --schema public
+
+      - name: Stop Supabase local stack
+        if: always()
+        run: npx supabase stop --no-backup
