@@ -77,6 +77,7 @@ One test board, the full build that the setup page installs, code `77ce1037`:
 
 - Set up from empty in the browser: it joined the account, its days came back, and it then ran for 15 minutes without a restart.
 - The release file is the same code, built by GitHub (`firmware.bin`, SHA-256 `4ff8c270...`). It was installed over USB on the same board with Wi-Fi, account and days kept, ran for 15 minutes without a restart, and came back online after a reset. With this exact file, a setup from empty and a button press were not repeated.
+- A second original board was erased, got the same code over USB (`64152442...`), and was then set up as a new board from the iPhone app (test version of 2.0.1), over its own Wi-Fi and without a cable, on 2026-12-24. It joined the home Wi-Fi and an account. Six changes from the app were applied in about a second each. One day was marked on the board itself, most likely with the button.
 - Not tried with this version: running for days, an update from it to a later one, and a board built from the guide.
 
 ## 2.1.0 to 2.1.2, simulated boards (2026-12-23)
@@ -93,7 +94,7 @@ One test board, the full build that the setup page installs, code `77ce1037`:
 - Running for days or weeks. The final version ran only for a short test.
 - A board built from the build guide, start to finish. A board without the light sensor.
 - Edge, Firefox and Android phones.
-- With a self-built board: the iPhone app, friends, and changing its Wi-Fi from the iPhone app. Friends and the app's messages passed on a simulated board.
+- With a board built from the guide: the iPhone app, friends, and changing its Wi-Fi from the iPhone app. Friends and the app's messages passed on a simulated board.
 - Power lost during an update over the internet, before the board has confirmed the new version. One try came too late: the board had confirmed already. On a simulated board the old version came back.
 - A change made in the app while the board is off: it was not seen arriving on a real board, because the next change replaced it after 14 seconds.
 

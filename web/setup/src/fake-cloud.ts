@@ -188,6 +188,7 @@ export function createPracticeCloud(options: { hardwareUid: string; latencyMs?: 
   }
 
   const uuid = (n: number) => `5e550000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
+  let email = "you@example.com";
   const issue = () => {
     tokenCounter += 1;
     access = `practice-access-${tokenCounter}`;
@@ -198,7 +199,7 @@ export function createPracticeCloud(options: { hardwareUid: string; latencyMs?: 
       expires_in: 3600,
       refresh_token: refreshToken,
       token_type: "bearer",
-      user: { email: "you@example.com" },
+      user: { email },
     };
   };
   const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
@@ -426,6 +427,7 @@ export function createPracticeCloud(options: { hardwareUid: string; latencyMs?: 
       if ((scenario === "wrong_code" && verifyCalls <= 2) || body.token !== PRACTICE_CODE) {
         return json(403, { code: 403, error_code: "otp_expired", msg: "Token has expired or is invalid" });
       }
+      if (typeof body.email === "string") email = body.email;
       return json(200, issue());
     }
     if (path === "/auth/v1/token") {
@@ -443,7 +445,7 @@ export function createPracticeCloud(options: { hardwareUid: string; latencyMs?: 
     if (!access || headers.get("Authorization") !== `Bearer ${access}`) {
       return json(401, { code: "PGRST301", details: null, hint: null, message: "JWT expired" });
     }
-    if (path === "/auth/v1/user") return json(200, { email: "you@example.com", id: PRACTICE_USER_ID });
+    if (path === "/auth/v1/user") return json(200, { email, id: PRACTICE_USER_ID });
     if (path === "/rest/v1/profiles") {
       // A friend's row comes along when the call does not name its own.
       const own = url.searchParams.get("user_id") === `eq.${PRACTICE_USER_ID}`;

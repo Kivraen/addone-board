@@ -307,6 +307,7 @@ test("a page built without sign-in may reach no other host", async () => {
   const outDir = await mkdtemp(path.join(os.tmpdir(), "addone-setup-none-"));
   try {
     assert.equal(buildPage(outDir, { config: readSetupConfig("none") }).origin, null);
+    assert.doesNotMatch(await readFile(path.join(outDir, "index.html"), "utf8"), /data-practice/, "the real page is never marked as practice");
     assert.equal(await readFile(path.join(outDir, "config.json"), "utf8"), "{}\n");
     assert.match(await readFile(path.join(outDir, "index.html"), "utf8"), /connect-src 'self';/);
   } finally {

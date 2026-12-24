@@ -65,6 +65,10 @@ createServer((request, response) => {
   }
   response.writeHead(200, { ...HEADERS, "Cache-Control": "no-cache", "Content-Type": TYPES[path.extname(file)] ?? "application/octet-stream" });
   createReadStream(file).pipe(response);
+}).on("error", (error) => {
+  if (error.code !== "EADDRINUSE") throw error;
+  console.error(`Port ${PORT} is taken. Perhaps this page still runs in another window: press Ctrl+C there, or choose another port: node web/setup/serve.mjs 5175`);
+  process.exit(1);
 }).listen(PORT, "127.0.0.1", () => {
   console.log(`setup page on http://127.0.0.1:${PORT}/  (practice board: http://127.0.0.1:${PORT}/?fake=board)`);
 });

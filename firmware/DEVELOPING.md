@@ -25,6 +25,8 @@ All in `include/config.h`.
 | Clock chip DS3231, I2C | SDA 21, SCL 22 |
 | Light sensor TEMT6000, optional, off on a new board | GPIO 34 |
 
+**The button's timings that are already taken:** a press shorter than 5 seconds marks or unmarks today. Holding it for 5 seconds opens the board's own Wi-Fi. While power comes on, holding it for 10 to 15 seconds clears the habit, the days, the settings and the Wi-Fi, and longer starts a full wipe that asks for another hold. During setup, a press only confirms the code. The numbers are in `include/config.h`.
+
 Another panel size takes the board out of the core, and is more than `kPanelRows` and `kPanelCols`: the layout in `src/board_layout.*`, the storage in `src/habit_core.*` and the app all assume 21 weeks of 7 days plus a status row.
 
 ## How it works
@@ -59,11 +61,13 @@ pio run -e addone-esp32dev-public -t upload          # build and install over US
 pio device monitor -b 115200                         # what the board says
 ```
 
+This is the way to put your own build on any board. [How to go back to the original](README.md#go-back-to-the-original)
+
 `-t upload` keeps the days and settings on a board that already runs 2.0.0. If an upload breaks off, try another cable or port first.
 
 Power, on a board that is already wired: pull the 5 V supply out of the wall first, and only then plug in USB. When you are done, USB out first, then the supply back in. A finished board keeps its other plugs on; the lights then get their power over USB. Don't run a finished board from a computer's USB port at full brightness. If the board keeps restarting, or the computer warns about USB power, take the panel's 5V and GPIO 5 plugs off while USB is in. A board you are still building keeps those two off until its first power-on.
 
-Give your version a higher number in `platformio.ini` (`ADDONE_FIRMWARE_VERSION`). A board refuses an older one over its own Wi-Fi.
+Give your version a higher number in `platformio.ini` (`ADDONE_FIRMWARE_VERSION`, the one under `[env:addone-esp32dev-public]`). A board refuses an older one over its own Wi-Fi.
 
 ## Test it
 
@@ -91,10 +95,10 @@ You can also talk to the test build yourself in the monitor: `{"bench":"press","
 
 ## Adding something: an example
 
-Say you want a new colour set called "forest".
+Say you want a new colour set called "forest". (Only want other colours on your own board? In an account, the app can change each colour, with no new firmware.)
 
-1. Find where an existing one is used: `grep -rn '"rose"' firmware/src`. You find the check in `device_settings.cpp` (`isSupportedPalette`) and the colours in `board_renderer.cpp` (`paletteForPreset_`).
-2. Add yours in both. Keep every colour bright: at the low default brightness, a value under about 25 disappears.
+1. Find where an existing one is used: `grep -rn '"rose"' firmware/src`. You find the check in `device_settings.cpp` (`isSupportedPalette`) and the colours in `board_renderer.cpp` (`paletteForPreset_`). The board's own page has them too, in `PALETTES` in `home_page_html.h`, and the app in `constants/palettes.ts`.
+2. Add yours in all of them. Keep every colour bright: at the low default brightness, a value under about 25 disappears.
 3. Give a way to choose it: a field in the `setup_local` command (`src/local_setup.*`) and on the page (`src/board_page_html.h`), or simply make it your default in `src/device_settings.h`. `local_setup` is not core. A board that joins the community reports one of the four known names plus your colours: [Docs/CORE.md](../Docs/CORE.md), "Settings".
 4. Run the tests, try it on the simulator, then on a board, and look at it through the front.
 

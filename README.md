@@ -8,13 +8,22 @@
 <p align="center"><strong>One habit. One button. A light for every day you did it.</strong></p>
 
 <p align="center">
-  <a href="hardware/README.md">Build one</a> ·
+  <a href="https://justadd.one/">Website</a> ·
+  <a href="hardware/README.md">Build guide</a> ·
   <a href="https://kivraen.github.io/addone-board/addone-assembly.mp4">See it come together</a> ·
   <a href="#what-works-and-what-doesnt">What works</a> ·
-  <a href="#change-it-with-claude-or-codex">Change it with Claude or Codex</a>
+  <a href="#change-it-with-claude-or-codex">Change it</a> ·
+  <a href="SUPPORT.md">Get help</a>
 </p>
 
 AddOne is a habit tracker you build yourself. It sits on a shelf or a desk with a grid of 8 by 21 lights and one big button. Do your habit, press the button, and today's light comes on. Five months of days stay in view, so you see how it is going every time you walk past.
+
+| You want to | Start here |
+| --- | --- |
+| **Look before you build** | [Try the setup with a pretend board](https://kivraen.github.io/addone-board/try/), in your browser. Nothing to buy, no account |
+| **Build one** | [The build guide](hardware/README.md): parts for about $75 to $105, a 3D printer, no soldering |
+| **Change it** | [Open it in Claude or Codex](#change-it-with-claude-or-codex), or make [your first change by hand](CONTRIBUTING.md#your-first-change) |
+| **Help the next builder** | [Small things that need doing](https://github.com/Kivraen/addone-board/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22), most of them without code |
 
 **It works with the AddOne app.** Your board joins your account by itself during setup. Then you see it and change it from [the iPhone app](https://apps.apple.com/us/app/addone-habit-board/id6762540115) or from [the same app in a browser](https://app.justadd.one), on Android and on a computer too. You can follow the boards of friends, or of anyone else who shows theirs. It is all free.
 
@@ -53,6 +62,30 @@ Kivraen
   <sub>3D render, not a photo. Print the case in any colour. These boards show weekly goals.</sub>
 </p>
 
+## Build one
+
+You need a 3D printer with a 256 mm bed (for the acrylic front it must also change filament by itself, because the light grid has two colours), a multimeter, a USB cable, and a computer with Chrome or Edge. No soldering with the parts we list.
+
+1. **Order the parts.** The [build guide](hardware/README.md) has the list. Check the parts when they arrive: you cannot return the LED panel after you cut it. The same steps with pictures and short clips are on [the website](https://justadd.one/).
+2. **Print the case.** The print files are in [`hardware/`](hardware/README.md#2-print-the-case), also as a Bambu Studio project. Try your parts in the small test pieces first.
+3. **Assemble it.** Cut the LED panel to 21 columns before anything is connected, then put the parts together and connect the wires. The case stays open, with the front half beside it, and the three wires from the panel to the ESP32 stay off until setup is done.
+4. **Connect it to a computer.** Take the 5 V supply out of the wall first, then plug a USB cable into the ESP32. The guide shows [which line to choose](hardware/README.md#choose-your-board-in-the-small-window) when the browser asks for your board.
+5. **Set it up.** Open [the setup page](https://app.justadd.one/setup/) in Chrome or Edge. It installs the software, so you install nothing on your computer. Sign in with your email, pick your home Wi-Fi and name your habit. The board joins your account by itself, and there it is in the app. You can also choose to set it up without an account. Then unplug USB, follow the guide's [first power-on](hardware/README.md#first-power-on), test the board and close it.
+6. **Use it.** Press the button once a day.
+
+To plug USB into a finished board later, unplug its 5 V supply first. The other plugs stay on. Don't run a finished board from a computer's USB port at full brightness. The guide explains [how](hardware/README.md#if-you-ever-need-usb-again).
+
+<p align="center">
+  <img src="hardware/images/exploded.png" alt="Drawing of the parts from the 3D model: front, light grid, LED panel, tray with wire clips, case and button" width="760"><br>
+  <sub>The parts, front to back, from the 3D model. The electronics are not shown.</sub>
+</p>
+
+The main parts are a classic ESP32 board (4 MB flash), 168 addressable LEDs, a push button, a clock module, a 5 V supply, about 350 g of PETG and a front of transparent gray acrylic, 237 x 91 x 3 mm. The guide has a template for cutting it.
+
+About $75 to $105 for the special parts, if you have the basics at home: filament, tools, wire, tape, glue and small screws. US prices, December 2026, before tax and shipping. An acrylic front is extra. Count on about $190 if you have none of the small things.
+
+Built one, or stuck halfway? Post it in [Discussions](../../discussions). Different colours, sizes and cases are very welcome.
+
 ## What works and what doesn't
 
 | Part | Where it stands |
@@ -67,8 +100,8 @@ Kivraen
 | **Joining an account, and the app** | Worked on a real board on 23 December 2026. It joined an account from the setup page by itself. A press on the button showed in the app, and a change in the app reached the board, each within about a second. That was one board, on one evening |
 | **Updates over the internet** | One of the first boards went from version 1.0.0 to 2.0.0 this way and kept its habit, settings and days. It got a smaller build, made for those boards. In 2.0.0 an update can get stuck: tap Install once, unplug the board and plug it in again. This is fixed since 2.1.3, but no board has updated from 2.1.3 to a later version yet. Nobody has pulled the plug on a real board during an update |
 | **The app in a browser** | Tried in Chrome on a Mac. Android phones, Safari and Firefox are not tried |
-| **The iPhone app** | The App Store version shows and controls a board that is in your account. It cannot add a board you built: do that once on the setup page. Nobody has built the app from this copy yet |
-| **Following people** | New, and nobody has used it for long yet. It is in the browser app. The iPhone app gets it with its next version |
+| **The iPhone app** | The App Store version shows and controls a board that is in your account. Version 2.0.1 also added a board: one of the first boards, erased and with the firmware from here, joined a home Wi-Fi and an account from an iPhone. That was one board, once, with the test version of 2.0.1. The firmware itself goes on over USB, with the setup page. Nobody has built the app from this copy yet |
+| **Following people** | New, and nobody has used it for long yet. It is in the browser app, and in the iPhone app since version 2.0.1 |
 | **Your own server** | [The guide](Docs/SELF_HOSTING.md) was never followed from start to finish |
 
 ## Change it with Claude or Codex
@@ -76,7 +109,7 @@ Kivraen
 I built this with AI, and you can change it the same way. Clone the repository, open it in Claude Code or Codex, and say what you want:
 
 ```sh
-git clone https://github.com/Kivraen/addone-board.git
+git clone --depth 1 https://github.com/Kivraen/addone-board.git
 cd addone-board
 claude      # or: codex
 ```
@@ -95,30 +128,6 @@ New screens, colours, animations, sensors, cases: do whatever you want. The 3D m
 ## Yours to keep
 
 Everything a board needs is in this repository and in each [release](../../releases). The release has a zip with the firmware and a setup page in a single file. Open that file in Chrome or Edge and it installs a board with no internet, no website and no account. Save a copy and you can still build and repair boards years from now. The app and the server are here too, so you can [run your own](Docs/SELF_HOSTING.md).
-
-## Build one
-
-You need a 3D printer with a 256 mm bed, a multimeter, a USB cable, and a computer with Chrome or Edge. No soldering with the parts we list.
-
-1. **Order the parts.** The [build guide](hardware/README.md) has the list. Check the parts when they arrive: you cannot return the LED panel after you cut it.
-2. **Print the case.** The print files are in [`hardware/`](hardware/README.md#2-print-the-case), also as a Bambu Studio project. Try your parts in the small test pieces first.
-3. **Assemble it.** Cut the LED panel to 21 columns before anything is connected, then put the parts together and connect the wires. The case stays open, with the front half beside it, and the three wires from the panel to the ESP32 stay off until setup is done.
-4. **Connect it to a computer.** Take the 5 V supply out of the wall first, then plug a USB cable into the ESP32. The guide shows [which line to choose](hardware/README.md#choose-your-board-in-the-small-window) when the browser asks for your board.
-5. **Set it up.** Open [the setup page](https://app.justadd.one/setup/) in Chrome or Edge. It installs the software, so you install nothing on your computer. Sign in with your email, pick your home Wi-Fi and name your habit. The board joins your account by itself, and there it is in the app. You can also choose to set it up without an account. Then unplug USB, follow the guide's [first power-on](hardware/README.md#first-power-on), test the board and close it.
-6. **Use it.** Press the button once a day.
-
-To plug USB into a finished board later, unplug its 5 V supply first. The other plugs stay on. Don't run a finished board from a computer's USB port at full brightness. The guide explains [how](hardware/README.md#if-you-ever-need-usb-again).
-
-<p align="center">
-  <img src="hardware/images/exploded.png" alt="Drawing of the parts from the 3D model: front, light grid, LED panel, tray with wire clips, case and button" width="760"><br>
-  <sub>The parts, front to back, from the 3D model. The electronics are not shown.</sub>
-</p>
-
-The main parts are a classic ESP32 board (4 MB flash), 168 addressable LEDs, a push button, a clock module, a 5 V supply, about 350 g of PETG and a front of transparent gray acrylic, 237 x 91 x 3 mm. The guide has a template for cutting it.
-
-About $75 to $105 for the special parts, if you have the basics at home: filament, tools, wire, tape, glue and small screws. US prices, December 2026, before tax and shipping. An acrylic front is extra.
-
-Built one, or stuck halfway? Post it in [Discussions](../../discussions). Different colours, sizes and cases are very welcome.
 
 ## What is in this repository
 
@@ -142,8 +151,8 @@ The board is always right about its own days. The server keeps a copy of what th
 You need Node 22.
 
 ```sh
-npm ci
-node --test tests/*.test.mjs     # app, setup page and gateway
+npm ci                           # it lists known problems in packages; you can go on
+npm test                         # app, setup page and gateway, about a minute
 npm run typecheck
 firmware/test/host/run.sh        # firmware logic on your computer, needs a C++ compiler
 tools/run-security-sql-tests.sh  # database rules, needs Docker
@@ -159,6 +168,12 @@ ADDONE_SETUP_CONFIG=none node web/setup/build.mjs && node web/setup/serve.mjs
 Build the firmware with PlatformIO: `pio run -e addone-esp32dev-public` in `firmware/`. That is the build people install. It talks to the AddOne server only if you add the board to an account.
 
 `npm run web` starts the app with sample data when no server is configured.
+
+[CONTRIBUTING.md](CONTRIBUTING.md) walks you through a first change.
+
+## Help, and what to expect
+
+One person made this, in their free time, and is not working on it every day any more. Questions may wait, and some will not get an answer. So the guide, the tests and [AGENTS.md](AGENTS.md) are written to get you through without me, and other builders in [Discussions](../../discussions) may know more than I do. You can always make your own copy and take it further. [SUPPORT.md](SUPPORT.md) says where to ask, and what happens if our server is ever switched off.
 
 ## Licence
 

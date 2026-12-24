@@ -8,35 +8,75 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same pull request stops the older run.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   app-and-setup-page:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: node --test tests/*.test.mjs
+      - run: npm test
+      - run: node tools/check-links.mjs
       - run: npm run typecheck
+      # The app has to start from this copy alone: a missing picture shows only here.
+      - run: npx expo export --platform web --output-dir "$RUNNER_TEMP/web"
+        env:
+          CI: "1"
+          EXPO_NO_TELEMETRY: "1"
+      - run: node web/setup/build.mjs --practice
 
   firmware-logic:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: sudo apt-get update && sudo apt-get install -y libssl-dev
       - run: firmware/test/host/run.sh
       - run: firmware/test/host/run_pairing.sh
+
+  # The build people install. It needs no board and no secret.
+  firmware-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Did the firmware change?
+        id: changed
+        run: |
+          # A pull request is checked as a merge, so HEAD^1 is main. On main it always builds.
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- firmware .github/workflows/tests.yml; then
+            echo "::notice::Nothing in firmware/ changed, so there is nothing to build."
+          else
+            echo "yes=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.changed.outputs.yes
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - if: steps.changed.outputs.yes
+        run: python -m pip install platformio==6.1.18
+      - if: steps.changed.outputs.yes
+        run: pio run -e addone-esp32dev-public
+        working-directory: firmware
 
   # This repository is public: no key, password or token may enter it.
   secrets:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false

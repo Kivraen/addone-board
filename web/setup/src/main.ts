@@ -57,6 +57,8 @@ import {
   SIGN_IN_EXPIRED,
   START,
   SCAN,
+  PRACTICE,
+  REPOSITORY_URL,
   WIRED_AFTER,
   newBoardShown,
   SHOWING,
@@ -84,6 +86,7 @@ import {
   maySayShowing,
   perSignIn,
   shownOutcome,
+  isPracticeCopy,
   practiceRequested,
   rescanWaitMs,
   signalWords,
@@ -95,6 +98,7 @@ import {
   wifiErrorPlace,
   withoutAccount,
 } from "./page-rules";
+import { practicePixels } from "./practice";
 import { qrSquares } from "./qr";
 import type { BoardPixel, NetworkRow, SignalLevel, StepLabel } from "./page-rules";
 import { loadRelease } from "./release";
@@ -222,16 +226,16 @@ function signInStore(appSignIn: boolean, supabaseUrl: string): SessionStore {
 
 async function createContext(): Promise<PageContext> {
   const params = new URLSearchParams(location.search);
-  // The practice board is loaded only on a local development host: the
-  // public page never fetches it.
-  const fake = practiceRequested(location.search, location.hostname);
+  // The practice board is loaded only on a local development host and on the
+  // practice copy: the real setup page never fetches it.
+  const fake = practiceRequested(location.search, location.hostname, document);
   const nav = navigator as Navigator & NavigatorSerial;
 
   if (fake) {
     const { createFakeBoard, FAKE_SCENARIOS, FAKE_UID, isFakeScenario } = await import("./fake-board");
     const { createPracticeCloud, PRACTICE_ANON_KEY, PRACTICE_CODE, PRACTICE_URL } = await import("./fake-cloud");
     const requested = params.get("scenario");
-    const scenario: FakeScenario = isFakeScenario(requested) ? requested : "fresh";
+    const scenario: FakeScenario = isFakeScenario(requested) ? requested : isPracticeCopy(document) ? "new_board" : "fresh";
     const practice = createPracticeCloud({ hardwareUid: FAKE_UID, scenario });
     const board = await createFakeBoard({ cloud: practice, scenario });
     const device = createUsbSetup({
@@ -423,6 +427,14 @@ function intro(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
       ],
       key: "intro:unfinished",
       title: "Finish setting up your board",
+    };
+  }
+  if (isPracticeCopy(document)) {
+    Object.assign(practiceDays, { history: false, pressed: false });
+    return {
+      body: [para(PRACTICE.intro), para(PRACTICE.real, "note"), h("div", { class: "actions" }, button("Connect board", () => runner.start()))],
+      key: "intro:practice",
+      title: "Set up your AddOne",
     };
   }
   const notes = startNotes({ android: ctx.verdict === "ok_android", cancelled: cancelledShown });
@@ -716,7 +728,7 @@ function signInScreen(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
       "form",
       { "aria-labelledby": "code-title", class: "choice", novalidate: true },
       heading,
-      para(`We sent a code to ${lastEmail}. It can take a minute to arrive.`),
+      para(isPracticeCopy(document) ? PRACTICE.code : `We sent a code to ${lastEmail}. It can take a minute to arrive.`),
       ctx.practiceCode ? para(`Practice code: ${ctx.practiceCode}`, "note practice-code") : null,
       field("code", "Code from the email", input),
       error ? alertText(error) : null,
@@ -1754,7 +1766,33 @@ function wiredAfter(): HTMLElement {
   return h("div", { class: "note" }, h("strong", {}, WIRED_AFTER.title), h("ol", { class: "next" }, ...WIRED_AFTER.steps.map((step) => h("li", {}, step))));
 }
 
+// The end of the practice copy: the pretend button, and what a board looks like after a while.
+const practiceDays = { history: false, pressed: false };
+let practiceChanged = () => {};
+
+function practiceDoneScreen(ctx: PageContext): Screen {
+  const change = (next: Partial<typeof practiceDays>) => {
+    Object.assign(practiceDays, next);
+    practiceChanged();
+  };
+  return {
+    body: [
+      para(PRACTICE.body),
+      h(
+        "div",
+        { class: "actions" },
+        button(PRACTICE.press, () => change({ pressed: !practiceDays.pressed })),
+        button(PRACTICE.history, () => change({ history: true }), "secondary"),
+      ),
+      h("div", { class: "actions" }, link(PRACTICE.build, REPOSITORY_URL, "secondary"), button(PRACTICE.again, () => ctx.runner.cancel(), "quiet")),
+    ],
+    key: "done:practice",
+    title: PRACTICE.title,
+  };
+}
+
 function doneScreen(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
+  if (isPracticeCopy(document)) return practiceDoneScreen(ctx);
   const { flow, habit } = snapshot.state.ctx;
   const { local, localAck } = snapshot.state.ctx;
   if (local && localAck) {
@@ -2075,7 +2113,16 @@ function mount(ctx: PageContext) {
     else ctx.runner.send({ expired: change === "expired", type: "SIGNED_OUT" });
   });
 
-  if (ctx.fakeScenario) {
+  if (isPracticeCopy(document)) {
+    bench.before(
+      h(
+        "div",
+        { class: "practice", role: "note" },
+        h("span", {}, PRACTICE.note),
+        h("a", { class: "link", href: REPOSITORY_URL, rel: "noopener noreferrer", target: "_blank" }, PRACTICE.build),
+      ),
+    );
+  } else if (ctx.fakeScenario) {
     const select = h("select", { id: "scenario" });
     for (const scenario of ctx.fakeScenarios) {
       const option = h("option", { value: scenario }, scenario.replace(/_/g, " "));
@@ -2143,12 +2190,24 @@ function mount(ctx: PageContext) {
       usbUnavailable: stateCtx.usbUnavailable,
       wifiSent: stateCtx.provisionSent,
     });
+    if (name === "done" && isPracticeCopy(document)) {
+      const weeklyTarget = saved?.weeklyTarget ?? null;
+      board.draw({ by: "board", caption: "days", pixels: practicePixels({ ...practiceDays, weekday: (new Date().getDay() + 6) % 7, weeklyTarget }) });
+      const words = practiceDays.history ? `${PRACTICE.days}${weeklyTarget === null ? "" : ` ${PRACTICE.goalLight}`}` : practiceDays.pressed ? PRACTICE.today : PRACTICE.dark;
+      if (caption.dataset.caption !== words) {
+        caption.dataset.caption = words;
+        caption.replaceChildren(h("span", {}, words));
+        if (practiceDays.pressed || practiceDays.history) announce(words);
+      }
+      return;
+    }
     board.draw(picture);
     if (caption.dataset.caption === picture.caption) return;
     caption.dataset.caption = picture.caption;
     caption.replaceChildren(h("span", {}, BOARD_CAPTIONS[picture.caption]));
   };
   habitPicked = drawBoard;
+  practiceChanged = drawBoard;
 
   ctx.runner.subscribe((snapshot) => {
     const { name } = snapshot.state;

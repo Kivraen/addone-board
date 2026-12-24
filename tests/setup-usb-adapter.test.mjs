@@ -132,11 +132,11 @@ test("installing writes the four parts, resets the board and it answers on the n
   const progress = [];
   await device.flasher.flash(flashPlan, { erase: true }, (fraction) => progress.push(fraction));
   assert.equal(board.world.erased, 1);
-  assert.equal(board.world.firmwareVersion, "1.1.0");
+  assert.equal(board.world.firmwareVersion, "2.1.3");
   assert.equal(progress.at(-1), 1);
   assert.ok(progress.every((value, index) => index === 0 || value >= progress[index - 1]), "progress never goes back");
   const info = await device.link.open();
-  assert.equal(info.firmware_version, "1.1.0");
+  assert.equal(info.firmware_version, "2.1.3");
   assert.equal(info.identity_state, "ready");
 });
 
@@ -148,7 +148,7 @@ test("an update without erase keeps the board's storage", async () => {
   assert.equal(board.world.erased, 0);
   const afterProbe = await device.flasher.probe();
   assert.deepEqual(afterProbe.storage, before.storage);
-  assert.equal(afterProbe.info.firmware_version, "1.1.0");
+  assert.equal(afterProbe.info.firmware_version, "2.1.3");
 });
 
 test("the port closing mid-flash is reported as a disconnect, and the board recovers on reconnect", async () => {
@@ -164,7 +164,7 @@ test("the port closing mid-flash is reported as a disconnect, and the board reco
   await device.connect();
   const again = plan.planFirmware(await device.flasher.probe(), board.release);
   await device.flasher.flash(again, { erase: true }, () => undefined);
-  assert.equal((await device.link.open()).firmware_version, "1.1.0");
+  assert.equal((await device.link.open()).firmware_version, "2.1.3");
 });
 
 test("firmware files are checked before the board is touched", async () => {

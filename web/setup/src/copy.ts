@@ -69,6 +69,24 @@ export const START = {
   building: "Building a new board? Leave the panel's 5V and GPIO 5 plugs off for now. The guide says when they go on.",
 } as const;
 
+// The practice copy (build.mjs --practice): for somebody who has no board.
+export const PRACTICE = {
+  again: "Start over",
+  body: "On a real board, this is the moment you put it on a shelf. From now on you press its button on the days you do your habit.",
+  build: "Build a real one",
+  code: "A real setup sends a code to your email. Here it is on the page.",
+  dark: "The board is dark, because it has no days yet.",
+  days: "Five months of made-up days. Every light is a day.",
+  goalLight: "The bottom light is for the week: green when you reach your goal, red-orange when you don't.",
+  history: "Show five months",
+  intro: "This is what setting up a new board looks like, from the first cable to the first light. It takes about two minutes here.",
+  note: "This is a practice page with a pretend board. Nothing is installed or sent. Any made-up email and Wi-Fi password will do.",
+  press: "Press the button",
+  real: "With a real board, you now plug in a USB cable, and the browser asks which board to use.",
+  title: "That was the whole setup",
+  today: "Today's light is on. Press again to take it back.",
+} as const;
+
 // Said on the last screen of a setup over USB.
 // name: what others see. Empty when it could not be read.
 export function newBoardShown(name: string): string {
@@ -449,6 +467,7 @@ export const CHOICE_ERRORS: Record<string, string> = {
 // Where the board is used after setup. Each is set at build time here; an
 // empty string hides its button on the done screen.
 // The AddOne iPhone app (App Store record 6762540115, "AddOne — Habit Board").
+export const REPOSITORY_URL = "https://github.com/Kivraen/addone-board";
 export const IPHONE_APP_URL = "https://apps.apple.com/app/id6762540115";
 // The AddOne web app.
 export const WEB_APP_URL = "https://app.justadd.one/";
@@ -456,7 +475,7 @@ export const WEB_APP_URL = "https://app.justadd.one/";
 // The two modes (board recipes, "Words on screen": Simple and Goal).
 export const HABIT_MODES = {
   goal: { hint: "Pick how many days count as a good week.", label: "Goal" },
-  simple: { hint: "One pixel for every day you do it.", label: "Simple" },
+  simple: { hint: "One light for every day you do it.", label: "Simple" },
 } as const;
 
 // The habit step's opening line: it follows the mode picked on the form, and

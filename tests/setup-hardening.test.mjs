@@ -421,7 +421,7 @@ test("no token, code, Wi-Fi password or claim token reaches the run log or the c
 
 // --- Page rules ----------------------------------------------------------------------------
 
-test("practice mode loads only on a local host", () => {
+test("practice mode loads only on a local host, or on the marked practice copy", () => {
   const { assertPracticeHost, practiceRequested } = m.pageRules;
   for (const host of ["localhost", "127.0.0.1", "[::1]"]) assert.equal(practiceRequested("?fake=board", host), true);
   for (const host of ["setup.addone.app", "example.com", "localhost.example.com", "127.0.0.2", ""]) {
@@ -431,6 +431,14 @@ test("practice mode loads only on a local host", () => {
   assert.equal(practiceRequested("?fake=other", "localhost"), false);
   assert.doesNotThrow(() => assertPracticeHost({ location: { hostname: "127.0.0.1" } }));
   assert.doesNotThrow(() => assertPracticeHost({}));
+
+  // The build marks the practice copy; an unmarked page stays closed whatever its address says.
+  const copy = { documentElement: { dataset: { practice: "yes" } } };
+  const plain = { documentElement: { dataset: {} } };
+  assert.equal(practiceRequested("", "example.com", copy), true);
+  assert.equal(practiceRequested("?fake=board&practice=yes", "example.com", plain), false);
+  assert.doesNotThrow(() => assertPracticeHost({ document: copy, location: { hostname: "example.com" } }));
+  assert.throws(() => assertPracticeHost({ document: plain, location: { hostname: "example.com" } }), /local development host/);
 
   // The practice modules check by themselves too.
   const had = Object.getOwnPropertyDescriptor(globalThis, "location");

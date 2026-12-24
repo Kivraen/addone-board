@@ -9,6 +9,8 @@ on:
     paths:
       - "web/setup/**"
       - "lib/**"
+      - "constants/**"
+      - "assets/board/**"
       - "tools/firmware-release/**"
       - "package-lock.json"
       - ".github/pages/**"
@@ -44,8 +46,8 @@ jobs:
     outputs:
       tag: ${{ steps.release.outputs.tag }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -71,6 +73,7 @@ jobs:
           ADDONE_SETUP_CONFIG: none
         run: |
           node web/setup/build.mjs
+          node web/setup/build.mjs --practice
           mkdir -p "$RUNNER_TEMP/site"
           cp .github/pages/index.html "$RUNNER_TEMP/site/"
           # GitHub does not play videos of this size inside a repository, so the pages link to these copies.
@@ -78,6 +81,7 @@ jobs:
             if [ -f "$film" ]; then cp "$film" "$RUNNER_TEMP/site/"; fi
           done
           cp -r web/setup/dist "$RUNNER_TEMP/site/setup"
+          cp -r web/setup/dist-practice "$RUNNER_TEMP/site/try"
           cp -r "$RUNNER_TEMP/firmware" "$RUNNER_TEMP/site/setup/firmware"
           # Checks the copy that goes online, file by file.
           node --input-type=module -e '

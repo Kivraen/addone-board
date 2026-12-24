@@ -18,6 +18,8 @@ Ask the person what they want to do, and whether they have a board in front of t
 
 | They want to | Work in | Read first |
 | --- | --- | --- |
+| Look around before they build | nothing, show them | https://kivraen.github.io/addone-board/try/, the setup with a pretend board |
+| Make a first small change | see the steps | `CONTRIBUTING.md`, "Your first change" |
 | Build a board | nothing, guide them | `hardware/README.md` |
 | Change the lights, button or counting | `firmware/` | `firmware/DEVELOPING.md` |
 | Use another ESP32, panel or pins | `firmware/include/config.h`, then `hardware/` | `firmware/DEVELOPING.md`, `hardware/CHANGE-THE-MODEL.md` |
@@ -49,7 +51,7 @@ Node 22. The firmware also needs [PlatformIO](https://platformio.org/install/cli
 
 ```sh
 npm ci
-node --test tests/*.test.mjs        # app, setup page, server helpers; under a minute
+npm test                            # app, setup page, server helpers; about a minute
 npm run typecheck
 firmware/test/host/run.sh           # firmware logic, no board needed
 firmware/test/host/run_pairing.sh   # Wi-Fi setup and pairing, needs the OpenSSL headers
@@ -61,7 +63,7 @@ npm run web                         # the app with sample data
 tools/run-security-sql-tests.sh     # database rules, needs Docker
 ```
 
-A pass looks like this: the Node tests end with `# fail 0`, the type check prints no error, the firmware tests end with `0 failures`, the core check says `unchanged`, and PlatformIO says `SUCCESS`. If something fails before you changed anything, say so before you go on.
+A pass looks like this: the Node tests end with `# fail 0`, the type check prints no error, the last line of `run.sh` is `board animation host tests passed`, the core check says `unchanged`, and PlatformIO says `SUCCESS`. If something fails before you changed anything, say so before you go on.
 
 `firmware/README.md` shows how to put your own build on a board. `firmware/test/sim/README.md` runs the real firmware on a simulated ESP32.
 
@@ -77,12 +79,16 @@ You cannot see the wiring. Go one step at a time, ask what the multimeter shows,
 - **Do not raise the power limit or the brightness** in `firmware/include/config.h` without working out the supply, the wires and the heat again. All lights at full power need about 10 A.
 - Nobody has measured the heat of a full board in a closed case. Keep the guide's warning about not leaving it alone.
 
+## Sending a change back
+
+Only if the person wants to. Read `CONTRIBUTING.md` and fill in the pull request template honestly, above all what was not tried. Say that an agent wrote it. One small change per pull request: the maintainer has little time, and may not answer. Do not open issues or pull requests by yourself, and do not post in the person's name without asking them.
+
 ## Rules for changes
 
 - **Ask the person before you install on, or erase, a board that is plugged in.** Do not erase a board in use, and do not flash one merged image over it. That deletes its days. Offer to save the flash first: `esptool.py read_flash 0 0x400000 backup.bin`.
 - Warn people not to hold the button while they plug the board in: from 10 seconds on, that clears the habit and all days.
-- Give your own firmware a higher version number that carries `-mine`, such as `2.1.4-mine.1`. Boards refuse older files over their own Wi-Fi, and `-mine` keeps our updates from replacing it. A board in an account takes firmware only over USB or from our server.
-- Pure logic lives in files that also compile on a computer (`*_core`, `board_recipe`, `time_zone`). Put new logic there and add a test in `firmware/test/host/`.
+- Give your own firmware a higher version number that carries `-mine`, such as `2.1.4-mine.1`. Boards refuse older files over their own Wi-Fi, and `-mine` keeps our updates over the internet from replacing it. Put it on a board with `pio run -e addone-esp32dev-public -t upload`, which keeps the days. `firmware/README.md` also says how to go back to the original. A board in an account takes firmware only over USB or from our server.
+- Pure logic lives in files that also compile on a computer (`*_core`, `board_recipe`, `time_zone`). Put new logic there and add a test in `firmware/test/host/`. A new test file also needs its lines in `run.sh`, which names each one.
 - Some examples are shared between firmware, app and database, for example in `tests/fixtures/`. Change all sides together.
 - The firmware talks to the project's live server, which real people use. Do not send it test traffic or made-up boards. Test with the pretend board, the simulator or your own server.
 - Database changes go in a new file in `supabase/migrations/`. Do not edit an existing one.
@@ -92,9 +98,9 @@ You cannot see the wiring. Go one step at a time, ask what the multimeter shows,
 
 ## Good first things to try
 
-Each one is small enough for an evening. Tests exist for the logic, so you see at once if something broke.
+Each one is small enough for an evening. The tests cover the logic, but not how something looks on the lights.
 
-1. **Your own colours.** The colours are in `paletteForPreset_` and the lines around it in `firmware/src/board_renderer.cpp`, and in `constants/palettes.ts` for the app.
+1. **Your own colours.** The colours are in `paletteForPreset_` and the lines around it in `firmware/src/board_renderer.cpp`, in `PALETTES` in `firmware/src/home_page_html.h` for the board's own page, and in `constants/palettes.ts` for the app. Change all three. For one board in an account you need no code: the app's board settings can change each colour.
 2. **A small show for a full week.** `firmware/src/reward_engine.*` decides when the board celebrates, `board_renderer.*` draws it. Add your own.
 3. **A name on the setup page**, so a family with two boards can tell them apart.
 4. **Another ESP32 or other pins.** Start with the pins in `firmware/include/config.h`. Another grid size is possible too, but it changes the core.

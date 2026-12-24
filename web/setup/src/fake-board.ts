@@ -22,6 +22,7 @@ import type { FirmwarePart, FirmwareRelease } from "../../../lib/setup/types";
 
 export const FAKE_SCENARIOS = [
   "fresh", // bare, erased chip: install, erase pre-ticked
+  "new_board", // the same with today's firmware: every step, with or without an account (the practice copy starts here)
   "update", // AddOne board on an older version: update without erase
   "same", // already on this version: nothing to write, reinstall offered
   "newer", // board newer than the page: refused unless Start fresh
@@ -122,7 +123,7 @@ const ON_RELEASE: ReadonlySet<string> = new Set([
   "no_account_storage_failed",
   "no_account_wrong_password",
 ]);
-const NO_ACCOUNT: ReadonlySet<string> = new Set(["no_account", "no_account_again", "no_account_date_check", "no_account_no_clock", "no_account_storage_failed", "no_account_wrong_password"]);
+const NO_ACCOUNT: ReadonlySet<string> = new Set(["new_board", "no_account", "no_account_again", "no_account_date_check", "no_account_no_clock", "no_account_storage_failed", "no_account_wrong_password"]);
 // Boards that are set up (an owner, an operating token, a saved network).
 const SET_UP: ReadonlySet<string> = new Set(["update", "same", "other_account", "wrong_password_saved", "unfinished", "unfinished_days"]);
 
@@ -187,9 +188,9 @@ export interface FakeBoardOptions {
   random?: () => number;
 }
 
-export const FAKE_RELEASE_VERSION = "1.1.0";
+export const FAKE_RELEASE_VERSION = "2.1.3";
 const OLDER_VERSION = "1.0.2";
-const NEWER_VERSION = "1.2.0";
+const NEWER_VERSION = "2.2.0";
 export const FAKE_UID = "AK_FAKE0123456789ABCDEF01";
 
 const encoder = new TextEncoder();
@@ -320,6 +321,7 @@ export async function createFakeBoard(options: FakeBoardOptions = {}): Promise<F
   };
   switch (scenario) {
     case "fresh":
+    case "new_board":
     case "no_port":
     case "blocked":
     case "port_busy":
@@ -584,7 +586,7 @@ export async function createFakeBoard(options: FakeBoardOptions = {}): Promise<F
     { auth_mode: "wpa2", rssi: -71, secure: true, ssid: "Home Wi-Fi" },
     { auth_mode: "wpa2_wpa3", rssi: -63, secure: true, ssid: "Flat 4B" },
     { auth_mode: "open", rssi: -70, secure: false, ssid: "Corner Café" },
-    { auth_mode: "wpa2", rssi: -82, secure: true, ssid: "<b>Neighbour</b> & \"Co\"" },
+    { auth_mode: "wpa2", rssi: -82, secure: true, ssid: scenario === "new_board" ? "Neighbour" : "<b>Neighbour</b> & \"Co\"" },
     { auth_mode: "wpa", rssi: -88, secure: true, ssid: "Printer-Setup" },
   ];
   let lastScan: { at: number; networks: typeof NEARBY } | null = null;

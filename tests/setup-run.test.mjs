@@ -85,7 +85,7 @@ test("a bare board: connect, check, install with erase, firmware installed", asy
   assert.deepEqual(seen, ["choose_path", "connecting", "probing", "plan_ready", "flashing", "reading_board", "signing_in"]);
   assert.equal(done.state.ctx.flashed, true);
   assert.equal(done.state.ctx.flashProgress, 1);
-  assert.equal(done.state.ctx.info.firmware_version, "1.1.0");
+  assert.equal(done.state.ctx.info.firmware_version, "2.1.3");
   assert.equal(done.state.ctx.hardwareUid, "AK_FAKE0123456789ABCDEF01");
   assert.equal(board.world.erased, 1);
   runner.dispose();
@@ -357,7 +357,7 @@ test("a stray Try again or Connect while writing does not freeze the progress", 
     runner[stray]();
     const end = await until(runner, inState("signing_in"), 8000);
     assert.equal(end.state.ctx.flashProgress, 1, stray);
-    assert.equal(board.world.firmwareVersion, "1.1.0", stray);
+    assert.equal(board.world.firmwareVersion, "2.1.3", stray);
     runner.dispose();
   }
 });

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Stuck on your build, or an idea
+    url: https://github.com/Kivraen/addone-board/discussions
+    about: Ask other builders. Add a photo and say what you tried.
+  - name: Security problem
+    url: https://github.com/Kivraen/addone-board/security/advisories/new
+    about: Report it privately, not in an issue.

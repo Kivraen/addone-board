@@ -21,7 +21,7 @@ The parts, from front to back:
 | | |
 |---|---|
 | Finished size | 249 x 103 x 63 mm |
-| Printer needed | A bed of 256 x 256 mm or larger |
+| Printer needed | A bed of 256 x 256 mm or larger. For the acrylic front, it must also **change filament by itself**, such as a Bambu Lab printer with an AMS, because the light grid is printed in two colours. The [printed front](#printed) works without that |
 | Filament | About 350 g of PETG, or 400 g with a printed front. [PLA also works](#petg-or-pla) |
 | Print time | About 12 hours on a Bambu Lab P1S |
 | Skills | Stripping and joining small wires, using a multimeter. [No soldering](#joining-the-wires) with the parts listed here |
@@ -96,14 +96,16 @@ Print it face down, with 0.2 mm layers and no supports. The face takes over the 
 
 ### The parts list
 
-Prices were checked on 21 and 22 December 2026, in US dollars, and are for the whole pack. Links are examples, not endorsements, and we earn nothing from them. Where no price is shown, we could not check it. Any part that matches the "must have" column works. The same list is a [spreadsheet](addone-parts.xlsx) with more choices. **Original** means the maker used it in the original boards.
+Prices were checked on 21 and 22 December 2026, in US dollars, and are for the whole pack. Links are examples, not endorsements, and we earn nothing from them. Where no price is shown, we could not check it. Any part that matches the "must have" column works. The same list is a [spreadsheet](addone-parts.xlsx), with a second page of other choices. **Original** means the maker used it in the original boards.
 
 **What it costs: about $75 to $105 for the special parts.** That is the LED panel, ESP32 set, clock, button, power socket, long M3 screws, lever connectors and the supply. We assume you have the basics at home: a printer and filament, tools, wire, tape, glue, small screws, stick-on feet and a coin battery.
 
 - **About $75:** you already have a 5 V 3 A supply that fits, and buy [two clocks for $8.99](https://www.amazon.com/dp/B07Q7NZTQS) instead of five. Compare their holes with [the tray](#put-the-parts-together) first.
 - **About $105:** you buy the supply too, and the original clock pack.
 
-An acrylic front, tax and shipping are extra. A printed front needs only filament. Many packs hold parts for more than one board, so a second board costs much less.
+**About $190 if you have none of the small things.** That adds the battery, thin wires, small screws, feet, two spools of filament and about $15 for an acrylic front. Silicone, polyimide tape, 22 AWG wires and tools come on top, because we could not check their prices or they depend on what you have.
+
+Tax and shipping are extra. A printed front needs only filament. Many packs hold parts for more than one board, so a second board costs much less.
 
 | Part | Qty | Must have | Example |
 |---|---|---|---|
@@ -125,7 +127,16 @@ An acrylic front, tax and shipping are extra. A printed front needs only filamen
 | Plug wires, 22 AWG | 3 | **22 AWG**, with a single female 2.54 mm push-on plug on one end or both, 30 cm or longer. They take 5V, GND and the data from the panel to the expansion board | [22 AWG with plugs](https://www.amazon.com/dp/B0CCV1LF31). Choose 1P and 30 cm or longer |
 | Signal wires | 6 | Female plug on both ends, 2.54 mm single plugs, 30 cm long. Four for the clock, two for the button | [ELEGOO set](https://www.amazon.com/dp/B01EV70C78), $6.98. Check the length |
 
-**Tools:** multimeter, wire stripper for 28 to 22 AWG, screwdrivers for the M2 and M3 screws and the screws on the button, scissors, and pliers or spanners for the nuts. For case B also a [drill](https://www.homedepot.com/p/BLACK-DECKER-20V-MAX-Lithium-Ion-Cordless-3-8-in-Drill-Driver-with-Battery-1-5Ah-and-Charger-LDX120C/203124591) and a [step drill up to 32 mm](https://www.amazon.com/dp/B0D69RW66Y), $32.95. A step drill is a cone-shaped bit that makes one hole wider step by step. Any drill that its shank fits will do.
+**Tools:** multimeter, wire stripper for 28 to 22 AWG, a 2.5 mm hex key for the M3 screws, a small screwdriver for the M2 screws (a small Torx for the ones in the list) and one for the screws on the button, scissors, and pliers or spanners for the nuts. For case B also a [drill](https://www.homedepot.com/p/BLACK-DECKER-20V-MAX-Lithium-Ion-Cordless-3-8-in-Drill-Driver-with-Battery-1-5Ah-and-Charger-LDX120C/203124591) and a [step drill up to 32 mm](https://www.amazon.com/dp/B0D69RW66Y), $32.95. A step drill is a cone-shaped bit that makes one hole wider step by step. Any drill that its shank fits will do.
+
+<details><summary><b>How to use a multimeter</b></summary>
+
+You need two settings. Put the black lead in the socket marked **COM** and the red lead in the one marked **V** or **VΩ**. Never use the socket marked **A** here.
+
+- **Beep test: are two points connected?** Do this only with **no power** on the board. Turn the dial to the sound symbol. Touch the two tips together, and it beeps. Now touch the two points. A steady beep means they are connected.
+- **Voltage: how many volts, and which wire is +?** Turn the dial to **DC volts**, a V with a straight line. If it has numbers, choose 20. Hold the red tip on one wire and the black tip on the other, and do not let the tips touch each other. The supply should read about 5. **A minus in front of the number** means that the red tip is on the − wire.
+
+</details>
 
 ### Joining the wires
 
@@ -330,7 +341,7 @@ The case is 249 mm long. Keep it in the middle of the plate and leave its brim o
 
 #### The nuts go in during the print
 
-The light grid's print **stops by itself at 7.5 mm**. Do not take the print off the bed.
+The light grid's print **stops by itself** after the 7.5 mm layer, before the 7.6 mm one. Do not take the print off the bed.
 
 1. Lay one M3 nut flat in each of the four corner pockets.
 2. Check that each nut sits below the top of the print, so the nozzle cannot hit it.
@@ -384,7 +395,7 @@ The Bambu Studio project has these filled in:
 - **Layers:** 0.2 mm for the case, 0.16 mm for the tray and clips. The light grid has a first layer of 0.2 mm and then 0.1 mm.
 - **Strength:** 3 walls, 5 top and 3 bottom layers, 15% infill. 0.4 mm nozzle.
 - **Supports:** normal, snug style. Only the case and the clips need them.
-- **Nuts in the light grid:** in another slicer, add a pause at 7.5 mm and [put the nuts in there](#the-nuts-go-in-during-the-print).
+- **Nuts in the light grid:** in another slicer, add a pause after the 7.5 mm layer, before the 7.6 mm one, and [put the nuts in there](#the-nuts-go-in-during-the-print).
 
 These settings are a starting point. All six plates slice without errors, but this version has not been printed yet.
 
@@ -398,7 +409,7 @@ The project is set up for PLA. To print it in PETG, in Bambu Studio:
 2. Do the same for the second filament, such as **Bambu PETG Translucent**. Change both, never only one.
 3. Keep the **textured PEI plate**. The presets set the temperatures, 245 °C for the nozzle and 70 °C for the plate with these two. Leave layers, walls, supports and the pause as they are.
 4. If it warns that the plate is warm for this filament, open the printer's door and lift its lid while printing.
-5. Slice again. Check that plate 5 still pauses at 7.5 mm for the nuts.
+5. Slice again. Check that plate 5 still pauses for the nuts, after the 7.5 mm layer, before the 7.6 mm one.
 6. Dry the filament first, or you get strings. Bambu says 8 hours at 70 °C.
 
 Print the [small test pieces](#try-the-fit-first) in the same filament, because PETG can come out slightly different. Its supports can also hold on more tightly.
@@ -447,7 +458,7 @@ The numbers are the ones in [the wiring table](#connect-the-wires).
 
 1. **Set up the expansion board.** Plug the ESP32 into it, and check that each pin name matches on both boards. Put its yellow jumper on **3V3**. Never plug anything into its own USB or round power sockets.
 
-   **Find the 5V pin with the multimeter, with nothing powered.** It is in the [separate block of eight pins](#the-esp32-and-its-expansion-board) next to the D13 row, on the side of the ESP32. Use the pin nearest to D13. The right pin beeps with the ESP32's own **VIN** leg, and does **not** beep with its **3V3** leg. The pin beside it, at the edge of the board, is GND and beeps with the ESP32's GND leg. **If you hear anything else, stop and do not connect 5V.** Mark both pins with paint or a pen.
+   **Find the 5V pin with the multimeter, with nothing powered.** It is in the [separate block of eight pins](#the-esp32-and-its-expansion-board) next to the D13 row, on the side of the ESP32. Use the pin nearest to D13. The right pin beeps with the ESP32's own **VIN** leg, and does **not** beep with its **3V3** leg. The pin beside it, at the edge of the board, is GND and beeps with the ESP32's GND leg. **If you hear anything else, stop and do not connect 5V.** Look for the right pin again, or build it [without this expansion board](#without-an-expansion-board). Mark both pins with paint or a pen.
 
    **Then cover the other three pins of the inner row**, one 5V and two 3.3V, with empty push-on plugs or tape. Now the red plug fits on only one pin of that row.
 
@@ -456,7 +467,7 @@ The numbers are the ones in [the wiring table](#connect-the-wires).
    **The same row of pins also has 3.3V.** 5 V on a 3.3V pin destroys the ESP32. The yellow jumper does not protect you: it only sets the power pins (V) beside the signal pins.
 2. **Cut the plug wires.** Take the three 22 AWG wires and cut the plug off one end, if they have two. Do the same with two signal wires for the button. Each now has a plug on one end and a bare end.
 3. **Learn the lever connectors.** Strip 11 mm of the wire. Lift the lever, push the wire all the way in, and close the lever. Put one wire in each opening, and pull it gently to check. **The panel plug's 5V and GND wires must be 22 AWG or thicker**, because they carry the power for the whole board. The size is often printed on the wire or named in the listing. If they are thinner, or you cannot find out, get a plug with 22 AWG wires.
-4. **Add the plugs to the panel's wires.** Join a plug wire to each of these: the middle pair's 5V in connector **C** (wire 6), the middle pair's GND in **D** (wire 7), and the DIN wire in **E** (wire 5). Go by the letters printed on the panel.
+4. **Add the plugs to the panel's wires.** Join a plug wire to each of these: the middle pair's 5V in connector **C** (wire 6), the middle pair's GND in **D** (wire 7), and the DIN wire in **E** (wire 5). **C and D belong on the pair in the middle of the panel, not on the plug at the DIN end.** Go by the letters printed on the panel.
 5. **Make the wires long enough.** You must be able to lay the open grid beside the case later, so plan 30 cm for the button and for the power socket. The socket's wires have bare ends for connectors A and B. If they are too short, add a piece of 22 AWG wire with a spare lever connector, after they are through the hole and the nut.
 6. **Cover the panel's unused wires.** The DOUT plug is gone with the piece you cut off, but some panels have more pairs of 5V and GND. All are joined inside the panel, so **unused pairs are live when the board is on**. Put every unused 5V, GND and DOUT end **alone** in a spare lever connector.
 7. **Connect the button.** With the multimeter, find the two contacts that beep **only while you press**. They are often marked C and NO. Leave any others empty. Strip 15 mm of each button wire, twist it, fold it double, and clamp it under the screw of one contact. No loose strand may touch the other screw. Pull gently.
@@ -500,9 +511,9 @@ A loose or thin power wire can get hot. Please do all of these:
 
 5. **ESP32 and clock.**
    1. Screw the expansion board to the four middle posts of the tray with M2 screws. The ESP32 stays plugged in, unless it covers a screw. If you take it out, check the pin names again when you put it back.
-   2. Screw the clock to the three small posts at the end beside the panel's DIN plug.
+   2. Put the battery in the clock now, with its + side where the holder shows a +. Then screw the clock to the three small posts at the end beside the panel's DIN plug.
 
-   3. Fix lever connectors C, D and E to the bars of the tray with a dot of silicone each, away from the two boards. The levers must be free to open. There is about 40 mm of room behind the tray.
+   3. Fix lever connectors C, D and E to the bars of the tray with a dot of silicone each, away from the two boards. The levers must be free to open. Let the silicone set before you pull on the wires. There is about 40 mm of room behind the tray.
 
    ![The tray with the boards and the wire clips](images/tray-with-boards.png)
 
@@ -556,7 +567,7 @@ Your wires can have other colours, so go by the names and numbers. The button's 
 
 **Power goes through the panel.** Panels usually have a plug with DIN, 5V and GND at the input end, and a second pair of 5V and GND wires near the middle. The supply goes to the plug that also has DIN. The ESP32 gets its power from the second pair, called the middle pair here. On the cut panel, that pair is closer to the cut edge. Colours differ between panels, so go by the letters printed next to the solder points. On the original, GND is white at the DIN end and black in the middle pair.
 
-**Keep the plug on the panel's DIN end.** Use the plug with loose wires that came with the panel. If none came with it, or its wires are too thin, buy a matching 3-pin plug. Its DIN wire goes to GPIO 5, and its 5V and GND wires go to the supply. Check with the multimeter which loose wire belongs to which letter on the panel, because plugs from another seller can have the wires in a different order.
+**Keep the plug on the panel's DIN end.** Use the plug with loose wires that came with the panel. If none came with it, or its wires are too thin, buy a matching 3-pin plug. Its DIN wire goes to GPIO 5, and its 5V and GND wires go to the supply. **The loose wires have no letters, so check them.** With nothing plugged into the wall or USB, wire 3 must beep with the panel's 5V and wire 4 with its GND. If they do not, the wires of your plug are in another order: find the right ones the same way. The wrong way round can burn the panel.
 
 The same connections as a schematic:
 
@@ -626,7 +637,9 @@ These are drawings, so the window can look a little different. The name depends 
    **You do not want an account?** Press **Set up without an account** and go on with [these steps](#set-up-without-an-account).
 3. **Choose your home Wi-Fi.** The ESP32 sees only **2.4 GHz** networks. Wi-Fi with a sign-in page, as in hotels and many offices, does not work.
 4. **Name your habit.** The page starts with the name "Main habit" and a [goal](#good-to-know) of 3 days a week, and you can change both.
-5. **Open the app** with the same email. Use [the iPhone app](https://apps.apple.com/us/app/addone-habit-board/id6762540115), or [the same app in a browser](https://app.justadd.one) on Android or a computer. Your board is there. The iPhone app cannot add a new board you built, so do that on the setup page.
+5. **Open the app** with the same email. Use [the iPhone app](https://apps.apple.com/us/app/addone-habit-board/id6762540115), or [the same app in a browser](https://app.justadd.one) on Android or a computer. Your board is there.
+
+   Once the software is on the board, the iPhone app (version 2.0.1 or newer) can also do steps 2 to 4, over the board's own Wi-Fi: **Profile**, then **Add a board**. That was tried once, so the page is the surer way.
 6. **Unplug USB.** Then go on with [First power-on](#first-power-on).
 
 ### Set up without an account
@@ -713,10 +726,10 @@ You can [change the habit and the settings](#change-settings-or-update) without 
 
 Open [the iPhone app](https://apps.apple.com/us/app/addone-habit-board/id6762540115) or [the same app in a browser](https://app.justadd.one). There you change the habit, the goal, the colours and the brightness, and add a day you forgot. **The rest of this section, up to the button, is for boards without an account.** A board in an account has no page of its own at home and takes no changes on its own Wi-Fi.
 
-- **New router or Wi-Fi password:** the sure way is [USB](#if-you-ever-need-usb-again), which means opening the case. The iPhone app may save you that: open the board's settings, choose **Recovery** and follow the steps. You hold the button for 5 seconds on the way. Until then the board keeps counting.
+- **New router or Wi-Fi password:** the sure way is [USB](#if-you-ever-need-usb-again), which means opening the case. The iPhone app may save you that: open the board's settings, choose **Wi‑Fi and recovery** and follow the steps. You hold the button for 5 seconds on the way. Until then the board keeps counting.
 - **No internet, or our server is gone:** the days are on the board, so the button and the lights keep working. Only the app cannot reach it.
 - **Updates:** a board in an account can get our updates over the internet. None is planned right now. Firmware you changed yourself goes on over [USB](#if-you-ever-need-usb-again). Put `-mine` in its version, such as `2.0.1-mine.1`, and the board refuses our updates.
-- **Leave the account:** choose **Factory reset and remove** in the board's settings while the board is online. **This clears your days on the board.** The board then opens its own Wi-Fi, and you can [save a habit there](#change-the-habit-or-set-the-clock) without an account.
+- **Leave the account:** choose **Reset and remove this board** in the board's settings while the board is online. **This clears your days on the board.** The board then opens its own Wi-Fi, and you can [save a habit there](#change-the-habit-or-set-the-clock) without an account.
 
 > **⚠ Not tested yet.** These points are read from the software. Nobody has tried them with a board they built. [What was tried](../firmware/TESTED.md).
 
@@ -796,7 +809,7 @@ If you are already holding it, let go before 10 seconds.
 
 ### Start over with a new habit
 
-**In an account**, choose **Start new habit** in the app's board settings instead. These steps are for a board without one.
+**In an account**, choose **Start new habit** in the app's board settings instead. These steps are for a board without one, or a board that somebody gave you.
 
 This **clears your habit, all your days, your settings, the home Wi-Fi and the connected phones for good**. The software and the clock's time stay. You can do it with the case closed.
 
@@ -871,8 +884,9 @@ You choose one of two ways to show your days, in the setup page, the app or the 
 | I have no Wi-Fi, or I skip it? | [Set it up without an account](#set-up-without-an-account). It counts your days all the same. |
 | My Wi-Fi works, but the internet is down? | The board keeps counting, and the app catches up later. If the orange mark shows on a board without an account, save your habit on its page to set the time. |
 | I lost a phone, or a guest was connected? | Without an account: on the page at home, open **This board** and press **Disconnect the other browsers**. |
-| I give the board away? | Clear it first, because the board stores your Wi-Fi password. In an account, choose **Factory reset and remove** in the app's board settings. Without one, [start over](#start-over-with-a-new-habit). |
-| Does it send my days anywhere? | **In an account, yes:** to our server, so the app and the friends you accept can see them ([privacy policy](https://justadd.one/privacy)). **Without an account, no.** With home Wi-Fi it then asks public time servers for the time, and nothing else. Without Wi-Fi it never goes online. |
+| I give the board away? | Clear it first, because the board stores your Wi-Fi password. In an account, choose **Reset and remove this board** in the app's board settings while the board is online. Without one, [start over](#start-over-with-a-new-habit). |
+| Somebody gave me a board, and it is still in their account? | Ask them to remove it in the app. This also works when the board is offline, but then it is not cleared. So [clear it yourself](#start-over-with-a-new-habit) with the 12-second hold. After that you can use it without an account, or add it to yours over [USB](#if-you-ever-need-usb-again). **The hold alone does not take it out of their account.** If you cannot reach them, connect USB and choose **Start fresh** on the setup page. That erases everything and makes it a new board. It worked once on a real board. The way with the hold is read from the software. |
+| Does it send my days anywhere? | **In an account, yes:** to our server, so the app can show them. Your first board is shown to everyone who is signed in to AddOne, once it has its first lit day. The setup says so and asks for your name. Leave the name empty, and the board stays hidden ([privacy policy](https://justadd.one/privacy)). **Without an account, no.** With home Wi-Fi it then asks public time servers for the time, and nothing else. Without Wi-Fi it never goes online. |
 | I go to bed after midnight? | Set **A new day starts at** to a later time, such as 03:00. A press at 1:00 then still counts for the evening before. |
 | I hold the button while plugging in? | Don't: it can [clear all your days](#do-not-hold-the-button-while-you-plug-it-in). |
 | The power goes out? | Your days stay. The clock should keep running on its battery, so the board knows the date when the power is back. A real board came back with the right time after about ten seconds without power. **Longer has not been tried.** If the orange mark shows, it goes away by itself on home Wi-Fi. Without Wi-Fi, [set the clock](#change-the-habit-or-set-the-clock). |
@@ -925,7 +939,7 @@ This list is about the parts and the build. The software has [its own list](../f
 **Not tried by anyone**
 
 - Opening the published Fusion file. If it fails, use the STEP file.
-- Using the iPhone app, changing the Wi-Fi or leaving an account with a board someone built.
+- Changing the Wi-Fi or leaving an account with a board someone built. The iPhone app added one original board that was erased and set up as new, not one built from this guide.
 - Building a board from this guide, from start to end. That includes the lever connectors, the button's wires under its screws, the power socket and the steps for cutting the panel.
 - Printing in PETG with these files.
 - Holding the front with silicone.

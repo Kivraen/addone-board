@@ -9,7 +9,9 @@ The AddOne model is parametric: you change a number, and the parts that depend o
 | [source/build_print_files.py](source/build_print_files.py) | Turns a STEP file into the STL, 3MF and DXF files | Making print files after a change |
 | [print/addone-bambu-studio.3mf](print/addone-bambu-studio.3mf) | The print project | Printing. It does **not** follow changes in the model |
 
-**The STEP file is the safe choice for now.**
+**Which one is the master?** The Fusion file. It is the only one with the parameters, and the STEP file was exported from it. The script makes the STL, 3MF and front files from the STEP file, so change one of those two and never the STL. The print project is separate: replace its parts by hand.
+
+**To start from, the STEP file is the safe choice for now.**
 
 > **⚠ Not tested yet.** We removed a private folder name from the Fusion file before publishing, and nobody has opened the edited file in Fusion since. **If it does not open, use [cad/addone.step](cad/addone.step).** It has the same parts, but without the parameters.
 
@@ -29,13 +31,16 @@ The model has seven groups: 01 Enclosure, 02 Display, 03 Carrier and clips, 04 C
 
 | You want | Change | These must follow | Print this first |
 |---|---|---|---|
-| Another button | `SwitchBarrel`, or `ButtonPocketDia` and `ButtonSkin` | Case only | `button-hole` or `button-drill` |
+| A smaller button | **Nothing.** [Drill case B to its size](#another-button) | Nothing | `button-drill` |
+| A larger button | `SwitchBarrel`, or `ButtonPocketDia` and `ButtonSkin` | Case only | `button-hole` or `button-drill` |
 | Another power socket | `PortDia`, `PortRecessDia`, `PortRecessDepth` | Case only | `power-hole` |
 | Looser or tighter clips | `ClipFit` | Clips only | One clip and `clip-slot-and-post` |
 | Other nuts | `NutFlats`, `NutHeight` | Light grid, and the pause in the slicer | `nut-slot` |
-| Another ESP32 or clock board | The post sizes [below](#another-esp32-or-clock-board) | Tray, and the wiring | The tray, one hour |
+| Another ESP32 or clock board | **Nothing, if it fits the [module plate](#another-esp32-or-clock-board).** Otherwise the post sizes | The wiring, and the tray if you move posts | The module plate, or the tray, one hour |
 | Other rubber feet | `FootSize`, `FootThickness` | Case only | Nothing small. Measure your feet |
 | A deeper case | `CaseDepth` | Case and the length of the four screws | Nothing small. Check a section on the screen |
+| Thicker walls | [`RimWidth`](#thicker-walls) | Case only. The outside grows | Nothing small. Check a section on the screen |
+| Text or a logo | [Engrave the back](#a-name-or-logo) | Case only | A small piece of the back |
 | A thicker front | `FaceStock` | Case, and the acrylic you order | A corner of the case |
 | Another number of lights | `Columns`, `Rows` | Everything, **also the software, the supply and the wires** | Better not. The firmware and the app expect 21 x 8 |
 
@@ -52,6 +57,10 @@ The test pieces are in [print/fit-test](print/fit-test). The script below makes 
 ## Common changes
 
 ### Another button
+
+**A smaller button needs no change in the model.** Print case B (`case-drill`). The plastic at the button is only 2.4 mm thick there, so drill the hole to the size of your button, starting at the small dent. The nut goes into the pocket behind it, so it must be narrower than 25 mm, measured over its corners. The rim must cover the hole. Try it first in the `button-drill` test piece.
+
+For a larger button, or another pocket:
 
 | Parameter | Now | Meaning |
 |---|---|---|
@@ -89,7 +98,9 @@ If every part is off by the same amount, correct your printer or filament settin
 
 ### Another ESP32 or clock board
 
-The tray has seven posts. Their centres are measured from the middle of the board, as you look at the front:
+**Try the module plate first.** It screws onto the tray as it is, and holds a classic ESP32 board up to 55 x 28 mm and a clock up to 38 x 22 mm, without posts that must match. [The guide shows how](README.md#without-an-expansion-board). The ESP32 must still be a type that the firmware runs on.
+
+If your board needs its own posts, move them. The tray has seven. Their centres are measured from the middle of the board, as you look at the front:
 
 | Posts | Set by | Now |
 |---|---|---|
@@ -97,11 +108,30 @@ The tray has seven posts. Their centres are measured from the middle of the boar
 | Expansion board, right pair | `AuxX`, `AuxTop`, `AuxPitch` | 34.2 right of the middle, 27.2 apart |
 | Clock | `BoardLeft`, `HeaderOffset`, `HeaderDrop` | 69 and 95 left of the middle |
 
-`BoardLeft` moves the clock's posts and the left pair together. `PostHeight` (8) is the room for solder and wires behind the board. Keep `PostBlend` (3.5) below `PostHeight - CarrierDepth`, which is 4.
+`BoardLeft` moves the clock's posts and the left pair together. **A moved post needs plastic under it.** The tray has large openings, and a post over one of them hangs in the air. Look at the tray from behind after every move, and add a bar in the sketch if there is nothing under a post. Keep one opening free for the panel's wires.
+
+`PostHeight` (8) is the room for solder and wires behind the board. Keep `PostBlend` (3.5) below `PostHeight - CarrierDepth`, which is 4.
 
 ### A deeper or thinner case
 
 Change `CaseDepth` (63). **The four screws must change with it:** 5 mm more depth needs screws 5 mm longer. `BoltLength` only changes the drawing of the screw. Keep `BackWall` above 5, because a 5 mm deep channel runs inside it.
+
+### Thicker walls
+
+Change `RimWidth` (6). It is the plastic outside the front opening, so the case grows by twice the change: `RimWidth` 7 makes it 251 x 105 mm. The opening, the light grid and the acrylic stay the same.
+
+- **A 256 mm bed leaves little room.** With 3 mm to spare on each side, 6.5 is the most you can use.
+- **The wall at the button gets thicker by the same amount**, 10.4 mm now. Check your button's thread, or use case B.
+- `ButtonRight`, `PortLeft` and `PortBottom` are measured from the outside. Raise each by the same amount to keep the button and the socket where they are now.
+- The back is a separate number, `BackWall` (7).
+
+Nobody has printed this change.
+
+### A name or logo
+
+The middle of the back is the best place. It is flat and 7 mm thick. Stay within 33 mm above and below its middle line, because the plastic is only 2 mm thick along the two long edges. Stay clear of the power socket and the screws.
+
+Cut the text **0.4 to 0.6 mm deep**, which is two or three layers of 0.2 mm. Draw it on the outside of the back, so that it reads correctly from behind. The back lies on the bed, so use bold letters with lines of at least 1 mm. A small test piece shows if the edges come out clean. This size is our suggestion. Nobody has printed it.
 
 ### Another number of lights
 
@@ -120,7 +150,7 @@ This changes nearly everything. Set `Columns` and `Rows` to whole numbers, and `
 - The posts, the six clips and the eight tabs do not move when the grid grows. `TabSpan` (170) sets the distance from the first to the last tab. A long case needs more tabs, or a wider span.
 - `PixelSize` (7) must stay well below `PixelPitch`, because the walls between the squares keep the light apart.
 - **The small opening for a part between the first two lights** (`DetailX`, `DetailZ`, `DetailWidth`, `DetailHeight`) fits the original panel. Compare it with yours.
-- Order the acrylic from a new drawing.
+- Order the acrylic from a new drawing. The script makes it. If the front is too long for Letter or A4 paper, the PDF gets a larger page and the script says so.
 - **The software must change too.** `kPanelCols`, `kPanelRows` and `kWeeks` are in [config.h](../firmware/include/config.h). One column is one week in Goal mode, so also search the firmware and the setup page for 21 and 168.
 - **More lights need more current.** Work out the supply, the fuse and the wires again before you turn it on. The figures in the guide are for 168 lights.
 
@@ -151,7 +181,7 @@ Parameters whose comment says *Calculated from* follow the others. Change the on
 **In the slicer**
 
 - [ ] Each part lies the right way down, as in the [table in the guide](README.md#with-another-slicer).
-- [ ] The light grid pauses at the last moment before the nut pockets close. This is at 7.5 mm now, `PlateDepth + NutHeight`.
+- [ ] The light grid pauses at the last moment before the nut pockets close. Now that is after the 7.5 mm layer, before the 7.6 mm one: the pockets end at 7.5 mm, `PlateDepth + NutHeight`.
 - [ ] The squares are `PixelFilm` (0.4) thick, a whole number of layers.
 
 **With a ruler or caliper, on the print**

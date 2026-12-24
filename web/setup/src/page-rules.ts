@@ -12,15 +12,24 @@ export function isLocalHost(hostname: string): boolean {
   return LOCAL_HOSTS.has(hostname);
 }
 
-// The practice board and cloud load only on a local development host, and
-// only when asked for: the public page never fetches them.
-export function practiceRequested(search: string, hostname: string): boolean {
-  return new URLSearchParams(search).get("fake") === "board" && isLocalHost(hostname);
+type PageLike = { documentElement?: { dataset?: { practice?: string } } };
+
+// The practice copy (build.mjs --practice) is a page of its own that only ever
+// shows the practice board. The build marks it; no address can.
+export function isPracticeCopy(page: PageLike | undefined): boolean {
+  return page?.documentElement?.dataset?.practice === "yes";
+}
+
+// Everywhere else the practice board and cloud load only on a local development
+// host, and only when asked for: the real setup page never fetches them.
+export function practiceRequested(search: string, hostname: string, page?: PageLike): boolean {
+  return isPracticeCopy(page) || (new URLSearchParams(search).get("fake") === "board" && isLocalHost(hostname));
 }
 
 // The practice modules call this first: in a browser off a local host they
-// refuse to run at all (node tests have no location and pass).
-export function assertPracticeHost(where: { location?: { hostname?: string } } = globalThis as never): void {
+// refuse to run on any page but the practice copy (node tests have no location and pass).
+export function assertPracticeHost(where: { document?: PageLike; location?: { hostname?: string } } = globalThis as never): void {
+  if (isPracticeCopy(where.document)) return;
   const hostname = where.location?.hostname;
   if (typeof hostname === "string" && !isLocalHost(hostname)) {
     throw new Error("The practice board runs only on a local development host.");

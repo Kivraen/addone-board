@@ -65,7 +65,7 @@ test("the habit rules: the app's name normaliser and limit, the contract's defau
   assert.deepEqual(habit.DEFAULT_SETUP_HABIT, { name: "Main habit", weeklyTarget: 3 }, "a new board is suggested a Goal");
   assert.equal(m.copy.HABIT_MODES.simple.label, "Simple");
   assert.equal(m.copy.HABIT_MODES.goal.label, "Goal");
-  assert.equal(m.copy.HABIT_MODES.simple.hint, "One pixel for every day you do it.");
+  assert.equal(m.copy.HABIT_MODES.simple.hint, "One light for every day you do it.");
   assert.equal(m.copy.HABIT_MODES.goal.hint, "Pick how many days count as a good week.");
 
   const appNormalize = (value) => (value ?? "").replace(/\s+/g, " ").trim();

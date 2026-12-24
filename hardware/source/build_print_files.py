@@ -325,9 +325,14 @@ def write_front_dxf(path, w, h, window=None):
 
 
 def write_front_pdf(path, w, h, window=None):
-    """The same outline as a drawing at real size. The page fits Letter and A4 paper, both sideways."""
-    page_w, page_h = 279.4, 210.0
-    x0, y0, r = (page_w - w) / 2, 75.0, FRONT_R
+    """The same outline as a drawing at real size. The page fits Letter and A4 paper, both sideways,
+    and grows when the front is too large for them."""
+    y0, r = 75.0, FRONT_R
+    page_w, page_h = max(279.4, w + 40), max(210.0, y0 + h + 28)
+    if (page_w, page_h) != (279.4, 210.0):
+        print(f"{path.name}: too large for Letter or A4 paper, so its page is {page_w:.0f} x {page_h:.0f} mm. "
+              "Print it at a copy shop, or cut from the DXF.")
+    x0 = (page_w - w) / 2
     c = r * 0.5522848  # makes a Bezier curve follow a quarter circle
 
     def text(x, y, size, words):

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Builds the setup page into web/setup/dist/ as plain static files.
 //
-//   node web/setup/build.mjs
+//   node web/setup/build.mjs              the setup page
+//   node web/setup/build.mjs --practice   a copy with a pretend board, in dist-practice/
 //
 // No bundler: each TypeScript file reachable from src/main.ts (the page's own
 // files and the pure lib/setup modules it shares with the app) is transpiled on
@@ -98,7 +99,9 @@ const CSP_META = /(<meta\s+http-equiv="Content-Security-Policy"\s+content=")([^"
 // appSignIn: the copy the web app serves at /setup/ on its own address (web/app/build.mjs).
 // It uses the app's sign-in, so a signed-in person is not asked again.
 // measureId: the Google Analytics ID of the site this copy belongs to (web/measure), or null for no analytics.
-export function buildPage(outDir = path.join(HERE, "dist"), { appSignIn = false, config = readSetupConfig(), measureId = null } = {}) {
+// practice: a copy that only shows the practice board, for people who want to look before they build.
+// It has no server, no firmware and no analytics.
+export function buildPage(outDir = path.join(HERE, "dist"), { appSignIn = false, practice = false, config = practice ? null : readSetupConfig(), measureId = null } = {}) {
   checkVendoredEsptool();
   rmSync(outDir, { force: true, recursive: true });
   mkdirSync(outDir, { recursive: true });
@@ -118,7 +121,13 @@ export function buildPage(outDir = path.join(HERE, "dist"), { appSignIn = false,
   const source = (name) => readFileSync(path.join(HERE, "src", name), "utf8");
   const measure = measureId && measureScript({ area: "setup", id: measureId, words: labelsIn([source("main.ts")], { wordLists: [source("copy.ts")] }) });
   if (measure) writeFileSync(path.join(outDir, measure.name), measure.code, "utf8");
-  const page = html
+  const marked = practice
+    ? html
+        .replace('<html lang="en">', '<html lang="en" data-practice="yes">')
+        .replace(/<title>[^<]*<\/title>/, "<title>Try the AddOne setup</title>")
+    : html;
+  if (practice && marked === html) throw new Error("index.html must start with <html lang=\"en\">.");
+  const page = marked
     .replace(`src="${MAIN_SCRIPT}"`, `src="./${appDir}/web/setup/src/main.js"`)
     .replace("</head>", measure ? `  <script src="./${measure.name}" defer></script>\n  </head>` : "</head>")
     .replace(CSP_META, (_, lead, _old, tail) => `${lead}${setupCsp(config?.origin ?? null, { measure: Boolean(measure) })}${tail}`);
@@ -138,6 +147,8 @@ export function buildPage(outDir = path.join(HERE, "dist"), { appSignIn = false,
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
-  const { appDir, modules, origin } = buildPage();
-  console.log(`setup page built: ${modules.length} modules in ${appDir}, esptool-js ${ESPTOOL_VERSION}, ${origin ? `cloud ${origin}` : "no sign-in"} -> ${path.relative(process.cwd(), path.join(HERE, "dist"))}`);
+  const practice = process.argv[2] === "--practice";
+  const outDir = path.join(HERE, practice ? "dist-practice" : "dist");
+  const { appDir, modules, origin } = buildPage(outDir, { practice });
+  console.log(`${practice ? "practice" : "setup"} page built: ${modules.length} modules in ${appDir}, esptool-js ${ESPTOOL_VERSION}, ${origin ? `cloud ${origin}` : "no sign-in"} -> ${path.relative(process.cwd(), outDir)}`);
 }

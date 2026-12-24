@@ -1,10 +1,11 @@
 # Setup page
 
-Browser and USB setup (`Docs/plans/r5-browser-setup-design.md`, section 5).
+The page that installs the firmware over USB and sets a board up. Names such as "design 7.2", "S3" or "B1" below come from the maintainers' own design notes, which are not public; this file says what matters from them.
 
 - Build: `node web/setup/build.mjs` (writes `web/setup/dist/`)
 - Serve locally: `node web/setup/serve.mjs`, then open `http://127.0.0.1:5174/?fake=board`
-- Practice board: `?fake=board&scenario=<name>`; the names are in `src/fake-board.ts` (it reports the firmware's own state names, `SetupRecovery` or `Tracking`). It loads only on localhost, 127.0.0.1 or [::1]. With it comes a practice cloud (`src/fake-cloud.ts`): the sign-in code is shown on the page, nothing leaves the browser.
+- Practice board: `?fake=board&scenario=<name>`; the names are in `src/fake-board.ts` (it reports the firmware's own state names, `SetupRecovery` or `Tracking`). It loads only on localhost, 127.0.0.1 or [::1], and on the practice copy. With it comes a practice cloud (`src/fake-cloud.ts`): the sign-in code is shown on the page, nothing leaves the browser.
+- Practice copy: `node web/setup/build.mjs --practice` (writes `web/setup/dist-practice/`) makes a page of its own that only shows the pretend board, on any address. It is online at https://kivraen.github.io/addone-board/try/, for people who want to look before they build.
 
 ## Setup without an account
 
@@ -51,7 +52,7 @@ What it does, and what the tests check without a board:
 - Leaving the page while it writes asks first.
 - Module paths carry a content hash (`dist/app-<hash>/`); the bundle sits at `dist/vendor/esptool-js-<version>/`. The build stops if `bundle.js` differs from its recorded sha256.
 
-Not proven until it runs on real boards (design 7.2):
+Listed for a check on real boards (firmware/TESTED.md says what has been done since):
 
 - B1: what opening the port does to the board, in Chrome, Edge and Firefox, on a CP2102 and a CH340 board.
 - B2: probe and fresh install on an erased chip, including the switch to 460800 and the reset into the app.
@@ -88,8 +89,10 @@ Left for later:
 - Two tabs of the page (a duplicated tab copies `sessionStorage`) share one refresh token; the first to renew it signs the other out.
 - New-style `sb_publishable_` keys: `config.mjs` accepts only the JWT anon key for now.
 
-Not proven until it runs on a real board against the dev backend: the board's `setup_provision` answers and events (firmware S3), its `setup_scan` answers (firmware S5), a real code email, the claim itself, the habit step's two RPCs and the claimed-session read under real RLS, the board picking up the queued name and mode, the modes SQL (`20261216103000`, not applied anywhere yet) taking `recipe_id` and `p_weekly_target` null, and the CSP against the real host.
+A setup with an account ran on real boards on 23 and 24 December 2026: `firmware/TESTED.md`.
 
 ## Hosting
 
-Not hosted yet. What to publish (`dist/` plus a `firmware/` folder from the public build; `firmware/latest.json` comes from `make-web-release.mjs point-latest`), the headers, caching, the production build and rollback: `Docs/ops/setup-page-hosting.md`. Release order: `Docs/ops/r5-rollout-plan.md`.
+Live at https://app.justadd.one/setup/ (with accounts, built into the web app by `web/app/build.mjs`) and https://justadd.one/setup/ (without). https://kivraen.github.io/addone-board/setup/ is a copy without accounts that GitHub builds from the newest release (`.github/workflows/pages.yml` in the public repository).
+
+To host your own: publish `dist/` with a `firmware/` folder next to it, as `make-web-release.mjs` makes it (`firmware/latest.json` comes from `make-web-release.mjs point-latest`). It needs `https`, because browsers allow USB only there.

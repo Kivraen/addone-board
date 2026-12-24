@@ -1,18 +1,24 @@
 name: Something does not work
 description: A problem with the board, the setup page, the app or the build guide
+labels: [bug]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        One person looks after AddOne in their free time, so an answer can take weeks. [If something is wrong](https://github.com/Kivraen/addone-board/blob/main/hardware/README.md#if-something-is-wrong) may help you sooner.
+        Everyone can read this. Please leave out your email, Wi-Fi name, board ID and address, also in photos.
   - type: dropdown
     id: where
     attributes:
       label: Where is the problem?
-      options: [Board, Setup page, App, Build guide or print files, Server]
+      options: [Board, Setup page, App, Build guide or print files, Server, Code or tests]
     validations:
       required: true
   - type: textarea
     id: what
     attributes:
       label: What happened, and what did you expect?
-      description: Include the steps to see it. Photos help. Leave out your email, Wi-Fi name and board ID.
+      description: Include the steps to see it. Photos help.
     validations:
       required: true
   - type: input
@@ -20,3 +26,7 @@ body:
     attributes:
       label: Firmware or app version
       description: The setup page shows the firmware version when a board is plugged in.
+  - type: input
+    id: with
+    attributes:
+      label: Computer or phone, and browser

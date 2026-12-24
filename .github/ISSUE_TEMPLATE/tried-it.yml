@@ -1,0 +1,34 @@
+name: I tried it
+description: You built, printed or tried something. Tell us if it worked, so the next person knows
+title: "Tried: "
+labels: [documentation]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Good news counts as much as a problem. [What was tested](https://github.com/Kivraen/addone-board/blob/main/firmware/TESTED.md) shows what nobody has tried yet.
+        Everyone can read this. Please leave out your email, Wi-Fi name, board ID and address, also in photos.
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you try, and with what?
+      description: For example the printer and filament, the ESP32 board, the computer and browser, or the phone.
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Did it work?
+      options: ["Yes", "Yes, after I changed something", "Partly", "No"]
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: What should the next person know?
+      description: What you changed, where the guide was unclear, how long it took. Photos are welcome.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The firmware version from the setup page, or the release you took the files from. Leave it empty if you don't know.

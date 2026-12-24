@@ -15,7 +15,7 @@ ADDONE_WEB_FIRMWARE_DIR=<firmware folder> node web/app/build.mjs
 node web/app/serve.mjs            # http://localhost:8090, setup page at /setup/
 ```
 
-The firmware folder is the one the setup page installs from (`Docs/ops/setup-page-hosting.md`); without it, setup works only on boards that already run AddOne.
+The firmware folder is the one the setup page installs from (`web/setup/README.md`, "Hosting"); without it, setup works only on boards that already run AddOne.
 
 Chrome allows USB on `localhost`, so a board can be set up from there. A phone on the same Wi-Fi can open the app at the address the command prints; USB setup works only on the computer itself. It uses the dev project unless the setup config says otherwise.
 
