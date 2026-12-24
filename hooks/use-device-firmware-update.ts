@@ -36,7 +36,7 @@ export function isFirmwareUpdateRunning(state: string | null | undefined) {
 const FIRMWARE_COMMAND_SETTLE_MS = 2_400;
 const FIRMWARE_COMMAND_POLL_MS = 400;
 const DEMO_RELEASE_ID = "fw-beta-20260327-05";
-const DEMO_RELEASE_VERSION = "2.0.0-beta.3";
+const DEMO_RELEASE_VERSION = "2.2.0";
 
 function appVersion() {
   return Constants.expoConfig?.version?.trim() || null;
@@ -105,13 +105,13 @@ function demoFirmwareSummary(
         firmwareVersion: DEMO_RELEASE_VERSION,
         installPolicy: "user_triggered",
         minimumAppVersion: null,
-        minimumConfirmedFirmwareVersion: "2.0.0-beta.1",
+        minimumConfirmedFirmwareVersion: "2.1.3",
         releaseId: DEMO_RELEASE_ID,
       },
       canRequestUpdate: true,
       confirmedReleaseId: "fw-beta-20260326-01",
-      currentFirmwareVersion: "2.0.0-beta.1",
-      reportedFirmwareVersion: "2.0.0-beta.1",
+      currentFirmwareVersion: "2.1.3",
+      reportedFirmwareVersion: "2.1.3",
       updateAvailable: true,
     };
   }
@@ -124,15 +124,15 @@ function demoFirmwareSummary(
         firmwareVersion: DEMO_RELEASE_VERSION,
         installPolicy: "user_triggered",
         minimumAppVersion: null,
-        minimumConfirmedFirmwareVersion: "2.0.0-beta.1",
+        minimumConfirmedFirmwareVersion: "2.1.3",
         releaseId: DEMO_RELEASE_ID,
       },
       confirmedReleaseId: "fw-beta-20260326-01",
-      currentFirmwareVersion: "2.0.0-beta.1",
+      currentFirmwareVersion: "2.1.3",
       currentState: "verifying",
       lastRequestedAt: currentTimestamp,
       otaStartedAt: currentTimestamp,
-      reportedFirmwareVersion: "2.0.0-beta.1",
+      reportedFirmwareVersion: "2.1.3",
       targetReleaseId: DEMO_RELEASE_ID,
       updateAvailable: false,
     };
@@ -146,12 +146,12 @@ function demoFirmwareSummary(
         firmwareVersion: DEMO_RELEASE_VERSION,
         installPolicy: "user_triggered",
         minimumAppVersion: null,
-        minimumConfirmedFirmwareVersion: "2.0.0-beta.1",
+        minimumConfirmedFirmwareVersion: "2.1.3",
         releaseId: DEMO_RELEASE_ID,
       },
       canRequestUpdate: true,
       confirmedReleaseId: "fw-beta-20260326-01",
-      currentFirmwareVersion: "2.0.0-beta.1",
+      currentFirmwareVersion: "2.1.3",
       currentState: "failed_download",
       lastFailureCode: "network_timeout",
       lastFailureDetail: "The board dropped off Wi-Fi before the download finished. Reconnect it, then try again.",
@@ -159,7 +159,7 @@ function demoFirmwareSummary(
       lastRequestedAt: currentTimestamp,
       otaCompletedAt: currentTimestamp,
       otaStartedAt: currentTimestamp,
-      reportedFirmwareVersion: "2.0.0-beta.1",
+      reportedFirmwareVersion: "2.1.3",
       targetReleaseId: DEMO_RELEASE_ID,
       updateAvailable: true,
     };
@@ -211,6 +211,7 @@ export function useDeviceFirmwareUpdate(
   });
 
   const startUpdateMutation = useMutation({
+    networkMode: "always",
     mutationFn: async () => {
       const summary = summaryQuery.data;
       const releaseId = summary?.availableRelease?.releaseId;

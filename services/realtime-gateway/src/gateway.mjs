@@ -452,6 +452,11 @@ export function createGateway({
       return false;
     }
 
+    // While the broker is away mqtt.js would keep every repeat and send them all later. Replay sends it once.
+    if (mqtt.connected === false) {
+      return false;
+    }
+
     if (!shouldRepublish(commandId)) {
       return false;
     }

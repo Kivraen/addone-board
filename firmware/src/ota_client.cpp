@@ -7,9 +7,11 @@
 #include <WiFiClientSecure.h>
 #include <esp_err.h>
 #include <esp_ota_ops.h>
+#include <esp_partition.h>
 #include <esp_system.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#include <mbedtls/ecdsa.h>
 #include <mbedtls/sha256.h>
 
 #include "cloud_config.h"
@@ -19,6 +21,8 @@
 #include "firmware_version.h"
 #include "led_reboot_guard.h"
 #include "ota_layout.h"
+#include "ota_signature.h"
+#include "release_keys.h"
 
 namespace {
 constexpr const char* kOtaPrefsNamespace = "ao_ota";
@@ -73,12 +77,55 @@ String formatEspError(esp_err_t error) {
   return String(buffer);
 }
 
+constexpr const char* kReleaseKeys[] = {ADDONE_RELEASE_KEY, ADDONE_RELEASE_SPARE_KEY};
+
+bool signatureRequired() {
+  return kReleaseKeys[0][0] != '\0' || kReleaseKeys[1][0] != '\0';
+}
+
+bool signedWith(const char* keyHex, const uint8_t digest[32], const uint8_t* signature, size_t length) {
+  uint8_t point[65];
+  if (!OtaSignature::keyFromHex(keyHex, point)) {
+    return false;
+  }
+  mbedtls_ecdsa_context key;
+  mbedtls_ecdsa_init(&key);
+  const bool valid = mbedtls_ecp_group_load(&key.grp, MBEDTLS_ECP_DP_SECP256R1) == 0 &&
+                     mbedtls_ecp_point_read_binary(&key.grp, &key.Q, point, sizeof(point)) == 0 &&
+                     mbedtls_ecp_check_pubkey(&key.grp, &key.Q) == 0 &&
+                     mbedtls_ecdsa_read_signature(&key, digest, 32, signature, length) == 0;
+  mbedtls_ecdsa_free(&key);
+  return valid;
+}
+
+bool signedByUs(const uint8_t digest[32], const uint8_t trailer[OtaSignature::kTrailerBytes]) {
+  const uint8_t* signature = nullptr;
+  size_t length = 0;
+  if (!OtaSignature::parse(trailer, signature, length)) {
+    return false;
+  }
+  return signedWith(kReleaseKeys[0], digest, signature, length) || signedWith(kReleaseKeys[1], digest, signature, length);
+}
+
+// Ends an update that failed after writing began. Aborting only frees the
+// handle: a complete file would stay startable in the other slot, for the day
+// the bootloader falls back to it. Without its first sector it never starts.
+void dropStagedFile(esp_ota_handle_t handle, const esp_partition_t* slot) {
+  if (handle != 0) {
+    esp_ota_abort(handle);
+  }
+  if (slot != esp_ota_get_running_partition() && esp_partition_erase_range(slot, 0, 4096) != ESP_OK) {
+    Serial.println("OTA: could not clear the refused file.");
+  }
+}
+
 const char* failureStateForCode(const String& failureCode) {
   if (failureCode == "artifact_too_large" || failureCode.startsWith("download_")) {
     return "failed_download";
   }
 
   if (failureCode == "sha256_mismatch" ||
+      failureCode == "signature_invalid" ||
       failureCode == "image_invalid" ||
       failureCode == "hardware_profile_mismatch" ||
       failureCode == "partition_layout_mismatch" ||
@@ -314,7 +361,8 @@ void OtaClient::service(FirmwareState state,
                         bool bootReadyForTracking,
                         bool recoveryRequested,
                         bool pendingFactoryReset,
-                        bool wifiConnected) {
+                        bool wifiConnected,
+                        bool loopRuns) {
   if (!identity_ || !cloudClient_) {
     return;
   }
@@ -329,7 +377,8 @@ void OtaClient::service(FirmwareState state,
     return;
   }
 
-  if (handlePendingConfirmation_(state, bootReadyForTracking, recoveryRequested, pendingFactoryReset, wifiConnected)) {
+  if (handlePendingConfirmation_(state, bootReadyForTracking, recoveryRequested, pendingFactoryReset, wifiConnected,
+                                 loopRuns)) {
     return;
   }
 
@@ -374,7 +423,7 @@ void OtaClient::clearSession_() {
   sessionPhase_ = "";
   sessionTargetReleaseId_ = "";
   pendingConfirmStartedAtMs_ = 0;
-  pendingConfirmReported_ = false;
+  pendingConfirmReport_ = BoardHealth::Report::None;
 }
 
 bool OtaClient::downloadAndStageRelease_(const CloudClient::OtaReleaseEnvelope& release,
@@ -455,6 +504,11 @@ bool OtaClient::downloadAndStageRelease_(const CloudClient::OtaReleaseEnvelope& 
   mbedtls_sha256_context shaContext;
   mbedtls_sha256_init(&shaContext);
   mbedtls_sha256_starts_ret(&shaContext, 0);
+  // The signed part of the file, without the signature at its end.
+  mbedtls_sha256_context signedContext;
+  mbedtls_sha256_init(&signedContext);
+  mbedtls_sha256_starts_ret(&signedContext, 0);
+  uint8_t trailer[OtaSignature::kTrailerBytes] = {};
 
   size_t totalRead = 0;
   unsigned long lastReadAtMs = millis();
@@ -462,60 +516,37 @@ bool OtaClient::downloadAndStageRelease_(const CloudClient::OtaReleaseEnvelope& 
 
   while (totalRead < release.artifact.sizeBytes) {
     const size_t available = stream->available();
-    if (available == 0) {
-      if (!http.connected()) {
-        success = false;
-        failureCode = "download_stream_closed";
-        failureDetail = String("OTA artifact stream closed after ") + String(totalRead) + "/" +
-                        String(release.artifact.sizeBytes) + " bytes.";
-        break;
-      }
-
-      if (millis() - lastReadAtMs > kDownloadIdleTimeoutMs) {
-        success = false;
-        failureCode = "download_idle_timeout";
-        failureDetail = String("OTA artifact download stalled after ") + String(totalRead) + "/" +
-                        String(release.artifact.sizeBytes) + " bytes with a " +
-                        String(kDownloadIdleTimeoutMs) + " ms idle timeout.";
-        break;
-      } else {
-        // Yield to other FreeRTOS tasks instead of forcing a 1ms tick wait —
-        // saves ~ms*chunks of total wall time at no observability cost.
-        taskYIELD();
-        continue;
-      }
-    }
-
     const size_t remaining = release.artifact.sizeBytes - totalRead;
     size_t targetRead = available < kDownloadBufferSize ? available : kDownloadBufferSize;
     if (targetRead > remaining) {
       targetRead = remaining;
     }
 
-    const size_t bytesRead = stream->readBytes(reinterpret_cast<char*>(gOtaDownloadBuffer), targetRead);
+    const size_t bytesRead =
+        targetRead == 0 ? 0 : stream->readBytes(reinterpret_cast<char*>(gOtaDownloadBuffer), targetRead);
     if (bytesRead == 0) {
-      if (!http.connected()) {
+      const bool closed = !http.connected();
+      if (closed || millis() - lastReadAtMs > kDownloadIdleTimeoutMs) {
         success = false;
-        failureCode = "download_stream_closed";
-        failureDetail = String("OTA artifact stream closed after ") + String(totalRead) + "/" +
-                        String(release.artifact.sizeBytes) + " bytes.";
+        failureCode = closed ? "download_stream_closed" : "download_idle_timeout";
+        failureDetail = String(closed ? "OTA artifact stream closed after " : "OTA artifact download stalled after ") +
+                        String(totalRead) + "/" + String(release.artifact.sizeBytes) + " bytes.";
         break;
       }
 
-      if (millis() - lastReadAtMs > kDownloadIdleTimeoutMs) {
-        success = false;
-        failureCode = "download_idle_timeout";
-        failureDetail = String("OTA artifact download stalled after ") + String(totalRead) + "/" +
-                        String(release.artifact.sizeBytes) + " bytes with a " +
-                        String(kDownloadIdleTimeoutMs) + " ms idle timeout.";
-        break;
-      }
-
-      taskYIELD();
+      // A real wait: a yield never lets the idle task run, whose watchdog would
+      // restart the board in the middle of a slow download.
+      vTaskDelay(1);
       continue;
     }
 
     lastReadAtMs = millis();
+    const size_t signedPart = OtaSignature::signedPart(totalRead, bytesRead, release.artifact.sizeBytes);
+    mbedtls_sha256_update_ret(&signedContext, gOtaDownloadBuffer, signedPart);
+    if (signedPart < bytesRead && release.artifact.sizeBytes > OtaSignature::kTrailerBytes) {
+      memcpy(trailer + (totalRead + signedPart - OtaSignature::signedBytes(release.artifact.sizeBytes)),
+             gOtaDownloadBuffer + signedPart, bytesRead - signedPart);
+    }
     totalRead += bytesRead;
     mbedtls_sha256_update_ret(&shaContext, gOtaDownloadBuffer, bytesRead);
 
@@ -533,16 +564,19 @@ bool OtaClient::downloadAndStageRelease_(const CloudClient::OtaReleaseEnvelope& 
   unsigned char digest[32];
   mbedtls_sha256_finish_ret(&shaContext, digest);
   mbedtls_sha256_free(&shaContext);
+  unsigned char signedDigest[32];
+  mbedtls_sha256_finish_ret(&signedContext, signedDigest);
+  mbedtls_sha256_free(&signedContext);
   http.end();
   client.stop();  // its memory is needed for the reports below
 
   if (!success) {
-    esp_ota_abort(otaHandle);
+    dropStagedFile(otaHandle, updatePartition);
     return false;
   }
 
   if (totalRead != release.artifact.sizeBytes) {
-    esp_ota_abort(otaHandle);
+    dropStagedFile(otaHandle, updatePartition);
     failureCode = "download_incomplete";
     failureDetail = "OTA artifact byte count did not match the release envelope.";
     return false;
@@ -556,14 +590,24 @@ bool OtaClient::downloadAndStageRelease_(const CloudClient::OtaReleaseEnvelope& 
 
   const String digestHex = sha256ToHex(digest);
   if (!equalsIgnoreCase(digestHex, release.artifact.sha256)) {
-    esp_ota_abort(otaHandle);
+    dropStagedFile(otaHandle, updatePartition);
     failureCode = "sha256_mismatch";
     failureDetail = "OTA artifact SHA256 does not match the release envelope.";
     return false;
   }
 
+  // The SHA-256 above comes from the server, like the file. The signature
+  // doesn't: its key is never there.
+  if (signatureRequired() && !signedByUs(signedDigest, trailer)) {
+    dropStagedFile(otaHandle, updatePartition);
+    failureCode = "signature_invalid";
+    failureDetail = "OTA artifact is not signed with a release key.";
+    return false;
+  }
+
   const esp_err_t endError = esp_ota_end(otaHandle);
   if (endError != ESP_OK) {
+    dropStagedFile(0, updatePartition);  // the handle is gone already
     failureCode = "image_invalid";
     failureDetail = String("esp_ota_end rejected the staged image: ") + formatEspError(endError);
     return false;
@@ -574,6 +618,7 @@ bool OtaClient::downloadAndStageRelease_(const CloudClient::OtaReleaseEnvelope& 
 
   const esp_err_t bootPartitionError = esp_ota_set_boot_partition(updatePartition);
   if (bootPartitionError != ESP_OK) {
+    dropStagedFile(0, updatePartition);  // the handle is gone already
     failureCode = "slot_write_failed";
     failureDetail = String("esp_ota_set_boot_partition failed: ") + formatEspError(bootPartitionError);
     return false;
@@ -600,10 +645,11 @@ bool OtaClient::handlePendingConfirmation_(FirmwareState state,
                                            bool bootReadyForTracking,
                                            bool recoveryRequested,
                                            bool pendingFactoryReset,
-                                           bool wifiConnected) {
+                                           bool wifiConnected,
+                                           bool loopRuns) {
   if (!isRunningPendingVerify_()) {
     pendingConfirmStartedAtMs_ = 0;
-    pendingConfirmReported_ = false;
+    pendingConfirmReport_ = BoardHealth::Report::None;
     return false;
   }
 
@@ -615,10 +661,9 @@ bool OtaClient::handlePendingConfirmation_(FirmwareState state,
     persistSession_(kPhasePendingConfirm, sessionTargetReleaseId_);
   }
 
-  if (wifiConnected && !pendingConfirmReported_ && !sessionTargetReleaseId_.isEmpty()) {
-    if (reportProgressBestEffort_(sessionTargetReleaseId_, "pending_confirm")) {
-      pendingConfirmReported_ = true;
-    }
+  if (wifiConnected && pendingConfirmReport_ != BoardHealth::Report::Accepted && !sessionTargetReleaseId_.isEmpty() &&
+      reportRetry_.due(millis())) {
+    pendingConfirmReport_ = judgeReport_(reportWaiting_(sessionTargetReleaseId_, "pending_confirm"));
   }
 
   // A reward or a friend's flash only starts from Tracking: a press right after
@@ -637,8 +682,20 @@ bool OtaClient::handlePendingConfirmation_(FirmwareState state,
     return true;
   }
 
-  if (millis() - pendingConfirmStartedAtMs_ < Config::kOtaConfirmWindowMs) {
-    return true;
+  switch (BoardHealth::trial(millis() - pendingConfirmStartedAtMs_, Config::kOtaConfirmWindowMs, loopRuns, wifiConnected,
+                             pendingConfirmReport_)) {
+    case BoardHealth::Trial::Wait:
+      return true;
+    case BoardHealth::Trial::GoBack:
+      // The last answer can be minutes old: ask once more.
+      if (judgeReport_(reportProgressBestEffort_(sessionTargetReleaseId_, "pending_confirm")) ==
+          BoardHealth::Report::OurFault) {
+        failPendingBoot_("server_refused", "", false);
+        return true;
+      }
+      break;
+    case BoardHealth::Trial::Keep:
+      break;
   }
 
   const esp_err_t confirmError = esp_ota_mark_app_valid_cancel_rollback();
@@ -655,6 +712,26 @@ bool OtaClient::handlePendingConfirmation_(FirmwareState state,
     clearSession_();
   }
   return true;
+}
+
+// The server's plain http door sends everyone to https at the same name. The
+// login page of a guest network sends them to itself, and without internet
+// nothing answers. Our key is not sent.
+bool OtaClient::serverIsThere_() const {
+  const String url = CloudConfig::kSupabaseProjectUrl;
+  const String host = url.substring(8);
+  WiFiClient door;
+  door.setTimeout(CloudTiming::kTcpConnectTimeoutMs / 1000UL);  // seconds
+  if (!door.connect(host.c_str(), 80)) {
+    return false;
+  }
+  door.print(String("GET / HTTP/1.0\r\nHost: ") + host + "\r\n\r\n");
+  return door.find(("Location: " + url).c_str());
+}
+
+BoardHealth::Report OtaClient::judgeReport_(bool accepted) const {
+  return BoardHealth::judge(accepted, cloudClient_->lastHttpCode() == HTTPC_ERROR_CONNECTION_REFUSED,
+                            cloudClient_->keyRefused(), [this] { return serverIsThere_(); });
 }
 
 bool OtaClient::handleRollbackRecovery_(bool wifiConnected) {

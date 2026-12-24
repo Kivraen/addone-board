@@ -4,6 +4,7 @@ import { Pressable, Text, View } from "react-native";
 import { AddOneLogoWordmark } from "@/components/branding/addone-logo";
 import { Icon } from "@/components/ui/icon";
 import { theme } from "@/constants/theme";
+import { useAccent } from "@/hooks/use-accent";
 import { usePeopleBadge } from "@/hooks/use-people-badge";
 import { SIDE_RAIL_WIDTH, sideNavTab } from "@/lib/web-layout";
 
@@ -17,6 +18,7 @@ const ITEMS = [
 export function WebNav({ pathname }: { pathname: string }) {
   const router = useRouter();
   const requests = usePeopleBadge();
+  const accent = useAccent();
   const current = sideNavTab(pathname);
   return (
     <View
@@ -30,7 +32,7 @@ export function WebNav({ pathname }: { pathname: string }) {
       {ITEMS.map((item) => {
         const selected = current === item.href;
         const badge = item.href === "/friends" ? requests : 0;
-        const color = selected ? theme.colors.accentSuccess : theme.colors.textSecondary;
+        const color = selected ? accent : theme.colors.textSecondary;
         return (
           <Pressable
             key={item.href}

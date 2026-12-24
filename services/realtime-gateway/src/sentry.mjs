@@ -2,6 +2,20 @@ import * as Sentry from "@sentry/node";
 
 let initialized = false;
 
+export const NOTHING_PERSONAL = {
+  cookies: false,
+  databaseQueryData: false,
+  genAI: { inputs: false, outputs: false },
+  graphQL: { document: false, variables: false },
+  httpBodies: [],
+  httpHeaders: false,
+  mcp: { inputs: false, outputs: false },
+  queues: false,
+  stackFrameVariables: false,
+  urlQueryParams: false,
+  userInfo: false,
+};
+
 export function initSentry() {
   const dsn = process.env.SENTRY_DSN?.trim();
   if (!dsn) {
@@ -15,7 +29,9 @@ export function initSentry() {
     release: process.env.SENTRY_RELEASE?.trim() || undefined,
     serverName: process.env.HOSTNAME?.trim() || undefined,
     tracesSampleRate: 0,
-    sendDefaultPii: false,
+    // Since v11 the SDK sends request data, bodies and local variables unless each is
+    // turned off, and ignores sendDefaultPii. Variables here hold habits and board IDs.
+    dataCollection: NOTHING_PERSONAL,
   });
 
   Sentry.setTag("service", "realtime-gateway");
@@ -31,7 +47,7 @@ export function initSentry() {
   // We MUST exit so docker compose's `restart: unless-stopped` self-heals
   // the process — otherwise the gateway lingers in a half-torn-down state
   // (MQTT/Supabase channels invalidated, timers leaked) with no alert signal.
-  // Per @sentry/node v9 defaults, the built-in onUncaughtExceptionIntegration
+  // By default the built-in onUncaughtExceptionIntegration
   // also skips its own logAndExitProcess when it sees our untagged listener,
   // so we cannot rely on it to do the exit for us.
   async function captureAndExit(error) {

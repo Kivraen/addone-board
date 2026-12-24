@@ -4,30 +4,7 @@ import { appRuntimeMode, runtimeConfig } from "@/lib/env";
 
 import { scrubBreadcrumb, scrubEvent } from "./privacy-core";
 import { createCrashReporter, type CrashCaptureContext, type CrashReporterClient } from "./crash-reporter-core";
-
-type SentryScope = {
-  setExtras(extra: Record<string, boolean | null | number | string>): void;
-  setTag(key: string, value: string): void;
-};
-
-type SentryApi = {
-  captureException(error: unknown): string | null;
-  init(options: {
-    beforeBreadcrumb: typeof scrubBreadcrumb;
-    beforeSend: typeof scrubEvent;
-    debug: boolean;
-    dsn?: string;
-    enabled: boolean;
-    environment: string;
-    sendDefaultPii: boolean;
-  }): void;
-  setTags(tags: Record<string, string>): void;
-  setUser(user: { id: string } | null): void;
-  withScope(callback: (scope: SentryScope) => void): void;
-  wrap<TComponent>(component: TComponent): TComponent;
-};
-
-const Sentry = require("@sentry/react-native") as SentryApi;
+import { Sentry } from "./sentry-sdk";
 
 let didInitializeSentry = false;
 
@@ -66,6 +43,8 @@ export function initializeCrashReporting() {
     beforeSend: (event) => scrubEvent(event),
     debug: runtimeConfig.observabilityDebugEnabled,
     dsn: runtimeConfig.sentryDsn || undefined,
+    // On by default, and it would count each time the app is opened. The privacy page says we don't.
+    enableAutoSessionTracking: false,
     enabled: runtimeConfig.isSentryConfigured,
     // A browser build has no variant: only a published one is told where to send errors.
     environment: process.env.EXPO_OS === "web" ? "browser" : `${resolveAppVariant()}-${appRuntimeMode}`,

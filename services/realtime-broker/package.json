@@ -8,6 +8,9 @@
     "start": "node src/index.mjs"
   },
   "dependencies": {
-    "aedes": "^0.51.3"
+    "aedes": "^2.2.0"
+  },
+  "engines": {
+    "node": ">=22.19"
   }
 }

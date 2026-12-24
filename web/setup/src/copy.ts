@@ -17,11 +17,30 @@ export const ERASE_EXPLAINED =
   "The board comes back as a new board. If it was in your account, the old entry stays until you remove it. " +
   "Your history in the cloud is not deleted.";
 
-export const DRIVER_HINT =
-  "On Windows, install the driver for your board's USB chip: CP210x (Silicon Labs) or CH340/CH9102 (WCH).";
+// Text with links in it.
+export type RichText = readonly (string | { readonly href: string; readonly text: string })[];
+
+const GUIDE_URL = "https://github.com/Kivraen/addone-board/blob/main/hardware/README.md";
+
+// The parts list's board has the CH340, so it comes first. The makers' own pages.
+export const DRIVER_HINT: RichText = [
+  "On Windows, the board may need a driver. The board in our parts list needs the ",
+  { href: "https://www.wch-ic.com/downloads/CH341SER_EXE.html", text: "CH340 driver" },
+  ". Some others need the ",
+  { href: "https://www.silabs.com/developers/usb-to-uart-bridge-vcp-drivers", text: "CP210x driver" },
+  ". Then plug the board in again.",
+];
+
+const ASK_FOR_HELP: RichText = [
+  "Still nothing? Ask in ",
+  { href: "https://github.com/Kivraen/addone-board/discussions", text: "Discussions" },
+  " and say which step you are at.",
+];
 
 export interface Message {
   body: string;
+  // A second paragraph, with links.
+  more?: RichText;
   // The button the message points to; "Try again" when not set.
   primary?: "start_over";
   // Trying again cannot help (the answer will be the same): no Try again.
@@ -82,7 +101,7 @@ export const PRACTICE = {
   intro: "This is what setting up a new board looks like, from the first cable to the first light. It takes about two minutes here.",
   note: "This is a practice page with a pretend board. Nothing is installed or sent. Any made-up email and Wi-Fi password will do.",
   press: "Press the button",
-  real: "With a real board, you now plug in a USB cable, and the browser asks which board to use.",
+  real: "With a real board, you now unplug its 5 V supply and plug in a USB cable, and the browser asks which board to use.",
   title: "That was the whole setup",
   today: "Today's light is on. Press again to take it back.",
 } as const;
@@ -103,15 +122,21 @@ export const SHOWING = {
   tooMany: "Too many tries for now, so your board is still hidden. Try again in an hour, in the app.",
 } as const;
 
-export const WIRED_AFTER = {
+export const WIRED_AFTER: { readonly steps: readonly RichText[]; readonly title: string } = {
   steps: [
-    "Unplug USB.",
+    ["Unplug USB."],
     // Before the supply: people follow the list from the top.
-    "First build? Leave the 5 V supply out and go on with \"First power-on\" in the guide. It measures the supply before the panel's plugs go on.",
-    "Finished board? Plug in its 5 V supply.",
+    [
+      "First build? Leave the 5 V supply out and go on with ",
+      { href: "https://justadd.one/#power", text: "Connect the last three wires" },
+      " on the website, or ",
+      { href: `${GUIDE_URL}#first-power-on`, text: "First power-on" },
+      " in the full guide. Both measure the supply before the panel's plugs go on.",
+    ],
+    ["Finished board? Plug in its 5 V supply."],
   ],
   title: "What comes next",
-} as const;
+};
 
 // The board needs 9 to 10 seconds. A lost answer on the cable is asked for again after 15.
 export const SCAN = {
@@ -167,12 +192,22 @@ export const TEST_ID_NOTE = "This board has a test ID. Installing gives it a new
 // Failure title and next step, by machine failure code and, where it helps,
 // the adapter's fault.
 // `flow`: a new board or a Wi-Fi change, where the words differ.
-export function failureMessage(code: string, fault: string | null, detail: string | null, flow: SetupFlowKind = "onboarding"): Message {
+// `seen`: what was tried already, so the page doesn't say the same twice.
+export function failureMessage(
+  code: string,
+  fault: string | null,
+  detail: string | null,
+  flow: SetupFlowKind = "onboarding",
+  seen: { again?: boolean; everyPort?: boolean; linux?: boolean } = {},
+): Message {
   const reason = fault ?? detail;
   switch (code) {
     case "no_port":
       return {
-        body: `Plug the board in with a data cable (some cables only charge), then try again. In the small window, click the line that says USB, then Connect. Not there? Click \"Show every port\". ${DRIVER_HINT}`,
+        body: seen.everyPort
+          ? "The window now lists every port of this computer. Your board is still not there? Try another USB cable, because some only charge, and another USB port. Then try again."
+          : "Plug the board in with a data cable (some cables only charge), then try again. In the small window, click the line that says USB, then Connect. Not there? Click \"Show every port\".",
+        more: DRIVER_HINT,
         title: "No board was chosen",
       };
     case "serial_blocked":
@@ -182,8 +217,10 @@ export function failureMessage(code: string, fault: string | null, detail: strin
       };
     case "port_busy":
       return {
-        body: "Close other programs that use the board (Arduino IDE, PlatformIO monitor, the bench tool), then try again. Picked a different device by mistake? Click Start over and pick again.",
-        title: "Another program is using the board",
+        body:
+          "Close other programs and tabs that use the board, such as Arduino IDE or a serial monitor. Then unplug the board, plug it in again, best into another USB port, and try again. Picked a different device by mistake? Click Start over and pick again." +
+          (seen.linux ? " On Linux, your user also needs the right to use serial ports, often by joining the group \"dialout\" (\"uucp\" on Arch) and signing in again." : ""),
+        title: "The USB port did not open",
       };
     case "disconnected":
       // detail: the step the cable came out in (the machine's state name).
@@ -199,7 +236,7 @@ export function failureMessage(code: string, fault: string | null, detail: strin
       if (reason === "wrong_chip") return WRONG_CHIP;
       if (reason === "unknown_flash") return UNKNOWN_FLASH;
       if (reason === "flasher_missing") return FLASHER_MISSING;
-      return { body: "Nothing was changed on the board. Try again.", title: "We could not read the board" };
+      return { body: "Nothing was changed on the board. Try again. If it stops here again, use another cable or another USB port.", title: "We could not read the board" };
     case "flash_failed":
       if (reason === "no_bootloader") return BOOT_BUTTON;
       if (reason === "wrong_chip") return WRONG_CHIP;
@@ -211,13 +248,20 @@ export function failureMessage(code: string, fault: string | null, detail: strin
       if (reason === "firmware_corrupt") {
         return { body: "Nothing was written. Reload this page and try again.", title: "The firmware files are damaged" };
       }
-      return { body: "Try again. Writing again is safe.", title: "Writing the firmware failed" };
+      return { body: "Try again. Writing again is safe. If it stops here again, use another cable or another USB port.", title: "Writing the firmware failed" };
     case "no_info":
       if (reason === "unreliable_link") {
         return { body: "Try another cable or another USB port, then try again.", title: "The connection is unreliable" };
       }
+      if (seen.again) {
+        return {
+          body: "Try another USB cable and another USB port. If that doesn't help, click Start over and install again.",
+          more: ASK_FOR_HELP,
+          title: "The board still does not answer",
+        };
+      }
       return {
-        body: "Unplug the USB cable, plug it back in, then try again.",
+        body: "Unplug the USB cable, plug it back in, then try again. If it stays silent, use another cable or another USB port.",
         title: "The board did not answer",
       };
     case "identity_damaged":
@@ -289,8 +333,13 @@ export function failureMessage(code: string, fault: string | null, detail: strin
   }
 }
 
+/** Under every fault: Try again can lead to the same fault, and then this is the way on. */
+export const HELP = { before: "Still stuck? Write to ", email: "support@justadd.one", after: " and say what this page shows." };
+
+export const helpMail = (title: string) => `mailto:${HELP.email}?subject=${encodeURIComponent(`Board setup: ${title}`)}`;
+
 const BOOT_BUTTON: Message = {
-  body: "Hold the BOOT button on the board, click Try again, and let go after a few seconds, once the page moves on. Picked a different device by mistake? Click Start over and pick again.",
+  body: "Hold the tiny BOOT button on the ESP32 itself (not the big button on top of the case), click Try again, and let go after a few seconds, once the page moves on. Picked a different device by mistake? Click Start over and pick again.",
   title: "The board did not let us in",
 };
 
@@ -433,7 +482,7 @@ export function waitingLine(event: BoardEvent | null, ssid: string): string {
   const network = ssid ? `"${ssid}"` : "your Wi-Fi";
   switch (event?.event) {
     case "wifi_failed":
-      return `Not on ${network} yet. Your board tries again every minute, for up to 15 minutes.`;
+      return `Not on ${network} yet. Your board tries again every minute.`;
     case "wifi_connected":
       return `Your board is on ${network}. Adding it to your account.`;
     case "claim_retry":
@@ -635,8 +684,8 @@ export const BOARD_CAPTIONS: Record<BoardCaption, string> = {
   keeps_days: "Your board keeps its days.",
   no_days: "Your board is dark because it has no days yet. That's normal.",
   not_connected: "Not connected yet.",
-  press: "Your board is dark now. Press its button, and today's light comes on.",
-  setup: "Blue: your board is ready for setup.",
+  press: "Your board is dark now. Press its button, and today's light comes on. Panel not plugged in yet? It stays dark.",
+  setup: "Blue: your board is ready for setup. Panel not plugged in yet? It stays dark.",
   starting: "Your board is starting. These four lights come on first.",
   stopped: "Setup has stopped.",
   time: "The orange mark: your board does not know the time yet.",

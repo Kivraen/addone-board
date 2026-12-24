@@ -148,3 +148,41 @@ test("only the app's copy shares the sign-in; the public copy's config is as bef
   assert.match(main, /store: signInStore\(config\.appSignIn === true,/);
   assert.match(main, /return appSignIn\s*\? appSignInStore\([^\n]*\n\s*: storageStore\(window\.sessionStorage,/);
 });
+
+// Asks as `one`, and lets something happen in the app while the renewal is on its way.
+function renewalWith(meanwhile, answer) {
+  const b = browser(stored(1, undefined, 5));
+  const app = b.host("app").storage;
+  const sent = [];
+  const one = page(b, "one", async (url, init) => {
+    if (!url.includes("grant_type=refresh_token")) return sent.push(init.headers.Authorization), json([]);
+    meanwhile(b, app);
+    return answer();
+  });
+  return { b, one, sent };
+}
+const KEY = "sb-project-auth-token";
+
+test("a sign-out in the app during a renewal stays a sign-out, also when its event comes late", async () => {
+  // Straight into the storage: no event yet.
+  const { b, one, sent } = renewalWith((shared) => shared.values.delete(KEY), () => json(stored(2)));
+  await assert.rejects(one.auth.select("devices", {}), { status: 401 });
+  assert.equal(b.read(), null);
+  assert.equal(one.auth.isSignedIn(), false);
+  assert.deepEqual(one.changes, ["signed_out"]);
+  assert.deepEqual(sent, [], "nothing is asked as nobody");
+});
+
+test("a refusal of the old sign-in doesn't matter when the app already renewed it, with or without its event", async () => {
+  const refusal = () => json({ error_code: "refresh_token_already_used" }, 400);
+  for (const renew of [
+    (_b, app) => app.setItem(KEY, JSON.stringify(stored(2))),
+    (b) => b.values.set(KEY, JSON.stringify(stored(2))),
+  ]) {
+    const { b, one, sent } = renewalWith(renew, refusal);
+    await one.auth.select("devices", {});
+    assert.equal(sent.length, 1);
+    assert.equal(b.read().refresh_token, "test-refresh-2");
+    assert.deepEqual(one.changes, []);
+  }
+});

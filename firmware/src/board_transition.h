@@ -6,7 +6,9 @@
 #include "config.h"
 
 struct BoardFrame {
-  CRGB pixels[Config::kPanelRows][Config::kPanelCols]{};
+  // Not "{}": the compiler writes that out light by light, 1.6 KB of the firmware.
+  BoardFrame() { memset(static_cast<void*>(pixels), 0, sizeof(pixels)); }
+  CRGB pixels[Config::kPanelRows][Config::kPanelCols];
 };
 
 struct BoardTransitionPlan {
@@ -59,12 +61,6 @@ public:
                     unsigned long durationMs,
                     BoardTransitionPhase phase,
                     BoardFrame& outFrame);
-  static void applyColumnWipe(const BoardFrame& fromFrame,
-                              const BoardFrame& toFrame,
-                              unsigned long elapsedMs,
-                              unsigned long durationMs,
-                              BoardTransitionDirection direction,
-                              BoardFrame& outFrame);
   static void applyRandomOverlap(const BoardFrame& fromFrame,
                                  const BoardFrame& toFrame,
                                  const BoardTransitionPlan& plan,

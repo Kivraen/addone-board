@@ -29,7 +29,7 @@ import {
   PRESENCE_BATCH_RPC,
   UNSENDABLE_COMMAND_REASON,
 } from "../services/realtime-gateway/src/gateway.mjs";
-import { createHealthRequestHandler } from "../services/realtime-gateway/src/health.mjs";
+import { createHealthRequestHandler, shouldRestart, statusSince } from "../services/realtime-gateway/src/health.mjs";
 import { createTokenBucketLimiter, createWorkLimiter } from "../services/realtime-gateway/src/limits.mjs";
 import { createGatewayAdminPort } from "../services/realtime-gateway/src/admin-port.mjs";
 
@@ -1708,6 +1708,38 @@ test("health handler keeps its status codes for valid targets", () => {
   const options = fakeResponse();
   healthHandler()({ method: "OPTIONS", url: "/health" }, options);
   assert.equal(options.statusCode, 204);
+});
+
+test("the gateway starts again only after a long break, and never with 0", () => {
+  const up = { mqttConnected: true, mqttDisconnectedSince: 0, realtimeStatus: "SUBSCRIBED", realtimeStatusSince: 0 };
+  assert.equal(shouldRestart(up, 9e9, 600_000), false);
+  for (const broken of [{ ...up, mqttConnected: false }, { ...up, realtimeStatus: "CHANNEL_ERROR" }]) {
+    assert.equal(shouldRestart(broken, 599_999, 600_000), false);
+    assert.equal(shouldRestart(broken, 600_000, 600_000), true);
+    assert.equal(shouldRestart(broken, 9e9, 0), false);
+  }
+});
+
+test("one break counts from its start, however often a new try fails", () => {
+  let since = statusSince({ at: 100, from: "SUBSCRIBED", since: 0, to: "CLOSED" });
+  since = statusSince({ at: 200, from: "CLOSED", since, to: "CHANNEL_ERROR" });
+  since = statusSince({ at: 300, from: "CHANNEL_ERROR", since, to: "CLOSED" });
+  assert.equal(since, 100);
+  assert.equal(statusSince({ at: 400, from: "CLOSED", since, to: "SUBSCRIBED" }), 400);
+});
+
+test("while the broker is away nothing is handed to it, and replay sends once when it is back", async () => {
+  const fleet = accountFleet({ attackerBoards: 1, attackerCommandsPerBoard: 1 });
+  const { clock, gateway, mqtt } = makeGateway({ admin: createFakeAdmin(fleet) });
+  mqtt.connected = false;
+  for (let pass = 0; pass < 5; pass += 1) {
+    await gateway.replayQueuedCommands();
+    clock.advance(30_000);
+  }
+  assert.equal(publishedIds(mqtt).length, 0);
+  mqtt.connected = true;
+  await gateway.replayQueuedCommands();
+  assert.equal(publishedIds(mqtt).filter((id) => id === "y-1").length, 1);
 });
 
 test("health handler reports the broker-login filter state without changing ok", () => {

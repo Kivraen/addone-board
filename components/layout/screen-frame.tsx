@@ -10,8 +10,7 @@ import {
   TextInput,
   View,
   ViewProps,
-  ViewStyle,
-} from "react-native";
+  ViewStyle, type ViewInstance, type ScrollViewInstance } from "react-native";
 import { Edge, SafeAreaView } from "react-native-safe-area-context";
 
 import { theme } from "@/constants/theme";
@@ -71,7 +70,7 @@ function ScreenShell({
   );
 }
 
-function PageWidth({ children, fill, maxWidth = theme.layout.maxContentWidth, ref }: PropsWithChildren<{ fill?: boolean; maxWidth?: number; ref?: Ref<View> }>) {
+function PageWidth({ children, fill, maxWidth = theme.layout.maxContentWidth, ref }: PropsWithChildren<{ fill?: boolean; maxWidth?: number; ref?: Ref<ViewInstance> }>) {
   return (
     <View ref={ref} style={{ width: "100%", maxWidth, alignSelf: "center", flex: fill ? 1 : undefined }}>
       {children}
@@ -154,8 +153,8 @@ const FIELD_ROOM = 44;
  * hint, together with the keyboard, and again when a field of several lines grows.
  */
 function useWholeFieldAboveKeyboard(active: boolean) {
-  const scroll = useRef<ScrollView>(null);
-  const content = useRef<View>(null);
+  const scroll = useRef<ScrollViewInstance>(null);
+  const content = useRef<ViewInstance>(null);
   const offset = useRef(0);
   const keyboardTop = useRef<number | null>(null);
 
@@ -213,7 +212,7 @@ interface ScreenScrollViewProps extends Omit<ScrollViewProps, "contentContainerS
   safeAreaEdges?: Edge[];
 }
 
-export const ScreenScrollView = forwardRef<ScrollView, ScreenScrollViewProps>(function ScreenScrollView(
+export const ScreenScrollView = forwardRef<ScrollViewInstance, ScreenScrollViewProps>(function ScreenScrollView(
   {
     children,
     header,
@@ -244,7 +243,7 @@ export const ScreenScrollView = forwardRef<ScrollView, ScreenScrollViewProps>(fu
   // bottom has to be lifted above it.
   const liftsForKeyboard = Boolean(footer || bottomOverlay);
   const { content, offset, reveal, scroll } = useWholeFieldAboveKeyboard(IS_IOS && keepsFieldVisible && !liftsForKeyboard);
-  useImperativeHandle(ref, () => scroll.current as ScrollView, [scroll]);
+  useImperativeHandle(ref, () => scroll.current as ScrollViewInstance, [scroll]);
   const shellEdges = scrollsUnderHomeIndicator
     ? (safeAreaEdges ?? DEFAULT_SAFE_AREA_EDGES).filter((edge) => edge !== "bottom")
     : safeAreaEdges;

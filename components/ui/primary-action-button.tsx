@@ -43,9 +43,9 @@ const stateStyle: Record<
 > = {
   done: {
     background: withAlpha(theme.colors.bgElevated, 0.98),
-    border: withAlpha(theme.colors.accentAmber, 0.2),
-    iconColor: theme.colors.accentAmber,
-    shadow: withAlpha(theme.colors.accentAmber, 0.34),
+    border: withAlpha(theme.colors.accent, 0.2),
+    iconColor: theme.colors.accent,
+    shadow: withAlpha(theme.colors.accent, 0.34),
   },
   notDone: {
     background: withAlpha(theme.colors.bgElevated, 0.98),
@@ -55,8 +55,8 @@ const stateStyle: Record<
   },
   applying: {
     background: withAlpha(theme.colors.bgElevated, 0.98),
-    border: withAlpha(theme.colors.accentAmber, 0.24),
-    iconColor: theme.colors.accentAmber,
+    border: withAlpha(theme.colors.accent, 0.24),
+    iconColor: theme.colors.accent,
     shadow: "transparent",
   },
   disabled: {
@@ -82,7 +82,7 @@ export function PrimaryActionButton({
   const pulseOpacity = useSharedValue(1);
   const isDisabled = disabled || state === "disabled" || state === "applying";
   const defaultConfig = stateStyle[state];
-  const accent = activeColor ?? theme.colors.accentAmber;
+  const accent = activeColor ?? theme.colors.accent;
   const config =
     state === "done"
       ? {

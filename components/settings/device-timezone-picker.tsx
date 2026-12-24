@@ -5,10 +5,10 @@ import { Segmented } from "@/components/community/community-ui";
 import { SettingsDivider, SettingsChoiceRow, SettingsGroup, SettingsNote, SettingsRow } from "@/components/settings/device-settings-scaffold";
 import { PickerSheet } from "@/components/ui/picker-sheet";
 import { TextField } from "@/components/ui/text-field";
+import { type TimeZoneChoice, timeZonesFor, zoneCheckFor } from "@/lib/board-time-zones";
 import {
   getDeviceTimezoneStatus,
   getSupportedFixedOffsetTimezones,
-  getSupportedRegionalTimezones,
   resolvePhoneTimezoneForDevice,
 } from "@/lib/device-timezone";
 
@@ -20,20 +20,25 @@ function pickerModeForValue(value: string): TimezonePickerMode {
 
 /** The board's time zone as a settings row; the list opens as a sheet. */
 export function DeviceTimezonePicker({
+  board,
   disabled = false,
   errorText,
   onChange,
   phoneTimezone,
   value,
 }: {
+  /** Which zones are offered depends on the board's firmware. */
+  board: { knowsTimeZones?: boolean };
   disabled?: boolean;
   errorText?: string | null;
   onChange: (value: string) => void;
   phoneTimezone: string;
   value: string;
 }) {
-  const currentStatus = useMemo(() => getDeviceTimezoneStatus(value), [value]);
-  const phoneResolution = useMemo(() => resolvePhoneTimezoneForDevice(phoneTimezone), [phoneTimezone]);
+  const zones = timeZonesFor(board);
+  const knows = zoneCheckFor(board);
+  const currentStatus = getDeviceTimezoneStatus(value, { knows });
+  const phoneResolution = resolvePhoneTimezoneForDevice(phoneTimezone, undefined, knows);
   const [isVisible, setIsVisible] = useState(false);
   const [mode, setMode] = useState<TimezonePickerMode>(pickerModeForValue(value));
   const [searchQuery, setSearchQuery] = useState("");
@@ -44,10 +49,10 @@ export function DeviceTimezonePicker({
   }, [value]);
 
   const options = useMemo(() => {
-    const available = mode === "regional" ? getSupportedRegionalTimezones() : getSupportedFixedOffsetTimezones();
+    const available: readonly TimeZoneChoice[] = mode === "regional" ? zones : getSupportedFixedOffsetTimezones();
     const query = searchQuery.trim().toLowerCase();
     return query ? available.filter((option) => option.searchLabel.includes(query) || option.label.toLowerCase().includes(query)) : available;
-  }, [mode, searchQuery]);
+  }, [mode, searchQuery, zones]);
 
   const phoneNote = isWeb ? phoneResolution.note.replace(/^Phone/, "Browser") : phoneResolution.note;
   const matchesPhone = currentStatus.value === phoneResolution.resolvedValue;
@@ -82,14 +87,16 @@ export function DeviceTimezonePicker({
         />
         <SettingsNote>
           {mode === "regional"
-            ? "U.S. zones, Warsaw and Kyiv, with summer time. For anywhere else, use a fixed offset."
+            ? board.knowsTimeZones
+              ? "Search a city or country. Summer time is included."
+              : "U.S. zones, Warsaw and Kyiv, with summer time. Update your board to choose any other place."
             : "Stays the same all year, without summer time."}
         </SettingsNote>
         <TextField autoCapitalize="none" autoCorrect={false} label="" accessibilityLabel="Search" onChangeText={setSearchQuery} placeholder="Search" value={searchQuery} />
 
         <FlatList
           ItemSeparatorComponent={SettingsDivider}
-          ListEmptyComponent={<SettingsNote>No match. Try a fixed offset.</SettingsNote>}
+          ListEmptyComponent={<SettingsNote>No match. Try a big city in the same country.</SettingsNote>}
           contentContainerStyle={{ paddingBottom: 32 }}
           data={options}
           keyExtractor={(item) => item.value}
@@ -104,6 +111,7 @@ export function DeviceTimezonePicker({
                   close();
                 }}
                 selected={selected}
+                detail={item.detail}
                 title={item.label}
               />
             );

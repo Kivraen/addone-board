@@ -1,6 +1,6 @@
 begin;
 
--- Emergency hardening for the post-launch security review.
+-- Tighter rights for internal functions.
 --
 -- finalize_device_account_removal(...) is an internal helper used by
 -- owner/device-authenticated wrapper RPCs. It must not be directly callable

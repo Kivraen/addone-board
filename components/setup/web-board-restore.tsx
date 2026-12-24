@@ -12,13 +12,15 @@ import { theme } from "@/constants/theme";
 import { useDeviceActions, useDevices } from "@/hooks/use-devices";
 import { askFirst } from "@/lib/dialog";
 import { RESTORE_WAITING_MESSAGE } from "@/lib/device-command-messages";
-import { isDeviceRecovering, listReplacementRestoreCandidates } from "@/lib/device-recovery";
+import { listReplacementRestoreCandidates } from "@/lib/device-recovery";
 import { isWideWebLayout, WIDE_PAGE } from "@/lib/web-layout";
 import { AddOneDevice } from "@/types/addone";
 
 // waiting: the days are on their way, and the board hasn't answered yet.
 type RestorePhase = "idle" | "working" | "waiting" | "done";
 const WAITING_REFRESH_MS = 10_000;
+// By then the board may have refused, which nothing here hears of: offer a new try.
+const WAITING_PATIENCE_MS = 60_000;
 
 /**
  * A board of this account that was factory reset and is connected again: its saved days go back on it,
@@ -28,11 +30,13 @@ export function RestoreResetBoardScreen({ device }: { device: AddOneDevice }) {
   const { refreshDevices, restoreRecoveringBoard } = useDeviceActions();
   const [phase, setPhase] = useState<RestorePhase>("idle");
   const [error, setError] = useState<string | null>(null);
+  const [canRetry, setCanRetry] = useState(false);
   const refresh = useRef(refreshDevices);
   refresh.current = refreshDevices;
 
   // The board takes its days whenever it is back, also after the wait here ran out.
-  if (phase === "waiting" && !isDeviceRecovering(device)) {
+  // Only "ready" is done: after a second factory reset the board still has none.
+  if (phase === "waiting" && device.recoveryState === "ready") {
     setPhase("done");
   }
   useEffect(() => {
@@ -42,11 +46,16 @@ export function RestoreResetBoardScreen({ device }: { device: AddOneDevice }) {
     const timer = setInterval(() => {
       refresh.current({ probeDeviceId: device.id }).catch((cause: unknown) => console.warn("[restore] refresh failed", cause));
     }, WAITING_REFRESH_MS);
-    return () => clearInterval(timer);
+    const patience = setTimeout(() => setCanRetry(true), WAITING_PATIENCE_MS);
+    return () => {
+      clearInterval(timer);
+      clearTimeout(patience);
+    };
   }, [device.id, phase]);
 
   async function restore() {
     setPhase("working");
+    setCanRetry(false);
     setError(null);
     try {
       await restoreRecoveringBoard(device.id);
@@ -75,6 +84,7 @@ export function RestoreResetBoardScreen({ device }: { device: AddOneDevice }) {
       </RestoreText>
       <RestoreStatus error={error} working={phase === "working" || phase === "waiting"} />
       {phase === "idle" ? <Button label={error ? "Try again" : "Bring my days back"} onPress={() => void restore()} /> : null}
+      {phase === "waiting" && canRetry ? <Button label="Try again" onPress={() => void restore()} tone="secondary" /> : null}
       {phase === "done" || phase === "waiting" ? <HomeButton /> : null}
     </RestoreLayout>
   );
@@ -147,6 +157,7 @@ export function MoveHabitScreen({ device }: { device: AddOneDevice }) {
           {candidates.map((candidate) => (
             <SettingsChoiceRow
               disabled={phase === "working"}
+              holdsName
               key={candidate.boardId}
               onPress={() => setSelectedBoardId(candidate.boardId)}
               selected={candidate.boardId === selected?.boardId}
@@ -195,7 +206,7 @@ function RestoreStatus({ error, working }: { error: string | null; working: bool
       </Text>
     );
   }
-  return working ? <ActivityIndicator accessibilityLabel="Working" color={theme.colors.accentSuccess} /> : null;
+  return working ? <ActivityIndicator accessibilityLabel="Working" color={theme.colors.accent} /> : null;
 }
 
 function HomeButton() {

@@ -44,7 +44,7 @@ export function ToastHost() {
           paddingVertical: 11,
         }}
       >
-        <Icon color={error ? theme.colors.statusErrorMuted : theme.colors.accentSuccess} name={error ? "alert" : "checkCircle"} size={18} />
+        <Icon color={error ? theme.colors.statusErrorMuted : theme.colors.accent} name={error ? "alert" : "checkCircle"} size={18} />
         <Text style={{ flexShrink: 1, color: theme.colors.textPrimary, fontSize: 15, lineHeight: 20, fontWeight: "500", letterSpacing: -0.2 }}>{toast.text}</Text>
       </Animated.View>
     </View>

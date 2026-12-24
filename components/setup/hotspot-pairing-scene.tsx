@@ -12,7 +12,7 @@
 // 320 pt wide screen.
 
 import { useEffect, useRef } from "react";
-import { AccessibilityInfo, findNodeHandle, Linking, Platform, Text, View } from "react-native";
+import { AccessibilityInfo, findNodeHandle, Linking, Platform, Text, View, type TextInstance } from "react-native";
 
 import {
   SetupActionButton as ActionButton,
@@ -122,7 +122,7 @@ function InstructionLine({
   spoken,
   text,
 }: {
-  focusRef?: React.RefObject<Text | null>;
+  focusRef?: React.RefObject<TextInstance | null>;
   isCaution: boolean;
   // The one thing to do right now reads as brightly as a caution.
   isStrong?: boolean;
@@ -152,7 +152,7 @@ function InstructionLine({
 }
 
 export function HotspotPairingScene({ disableEnter = false, view }: { disableEnter?: boolean; view: HotspotSetupView }) {
-  const firstLineRef = useRef<Text | null>(null);
+  const firstLineRef = useRef<TextInstance | null>(null);
   const spokenText = view.spokenLines.join(" ");
   const lastScreenRef = useRef(view.screen);
   const lastSpokenRef = useRef(spokenText);

@@ -75,6 +75,7 @@ BootGrant Controller::boot(const BootFacts& facts, bool bootsIntoSetup, bool boa
 
 void Controller::enteredSetup(Entry entry) {
   forgetDrawn_();
+  pairingSeen_ = false;  // one from weeks ago must not swallow the press that cancels
   port_.dropTimedReleases();  // a release from before setup never reaches the core
   switch (entry) {
     case Entry::HoldFromTracking:
@@ -116,15 +117,27 @@ void Controller::provisioningAccepted() {
   port_.log("Pairing: a setup attempt was accepted: pair budget spent");
 }
 
-void Controller::setupTick(uint32_t longHoldMs) {
-  // In setup a short press has one meaning: confirm the code on the LEDs.
-  // Counted presses are dropped so none reaches another state later.
+bool Controller::setupTick(uint32_t longHoldMs, uint32_t nowMs) {
+  // In setup a short press confirms the code on the LEDs; without a pairing it
+  // is reported to the caller. Counted presses are dropped so none reaches
+  // another state later.
+  if (core_.hasActivePairing()) {
+    pairingSeen_ = true;
+    pairingSeenAtMs_ = nowMs;
+  }
+  bool freePress = false;
   port_.dropShortPresses();
   uint32_t downMs = 0;
   uint32_t upMs = 0;
   while (port_.takeTimedRelease(downMs, upMs)) {
     if (PairingHttp::classifyRelease(downMs, upMs, longHoldMs) != PairingHttp::Release::Short) {
       continue;  // 1.5 s to the hold: no press; a hold never reaches the core
+    }
+    if (!core_.hasActivePairing() &&
+        (!pairingSeen_ ||
+         static_cast<int32_t>(downMs - pairingSeenAtMs_) >= static_cast<int32_t>(PairingCore::kPressGuardMs))) {
+      freePress = true;
+      continue;
     }
     if (!pressMayReachCore(codeDrawn_, codeDrawnAtMs_, downMs)) {
       port_.log("Pairing: press ignored (the code was not on the LEDs for 2 s)");
@@ -134,6 +147,7 @@ void Controller::setupTick(uint32_t longHoldMs) {
       port_.log("Pairing: confirmed by the button.");
     }
   }
+  return freePress;
 }
 
 Visual Controller::visual(bool failureFlash,

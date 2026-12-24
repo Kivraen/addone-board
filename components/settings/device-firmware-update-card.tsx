@@ -7,9 +7,11 @@ import {
   SettingsRow,
 } from "@/components/settings/device-settings-scaffold";
 import { Button } from "@/components/ui/button";
+import { plainProblem } from "@/lib/device-command-messages";
 import { showDialog } from "@/lib/dialog";
 import { showProblem } from "@/lib/problem-dialog";
 import { theme } from "@/constants/theme";
+import { useAccent } from "@/hooks/use-accent";
 import { useDeviceFirmwareUpdate, isFirmwareUpdateRunning } from "@/hooks/use-device-firmware-update";
 import { withAlpha } from "@/lib/color";
 import { isDevicePendingRemoval } from "@/lib/device-removal";
@@ -188,6 +190,7 @@ function firmwareProgressCaption(state: DeviceFirmwareOtaState | null) {
 }
 
 function FirmwareProgress({ state }: { state: DeviceFirmwareOtaState }) {
+  const accent = useAccent();
   const stageIndex = firmwareProgressStageIndex(state);
   if (stageIndex < 0) {
     return null;
@@ -197,9 +200,7 @@ function FirmwareProgress({ state }: { state: DeviceFirmwareOtaState }) {
   const caption = firmwareProgressCaption(state);
   const accentColor = isFailureState(state)
     ? theme.colors.statusErrorMuted
-    : state === "succeeded"
-      ? theme.colors.accentSuccess
-      : theme.colors.accentAmber;
+    : accent;
 
   return (
     <View style={{ gap: 10 }}>
@@ -465,7 +466,7 @@ export function DeviceFirmwareUpdateCard({
   proofScenario?: DeviceFirmwareProofScenario | null;
 }) {
   const { error, isLoading, isStartingUpdate, startUpdate, summary } = useDeviceFirmwareUpdate(device, proofScenario);
-  const copy = statusCopy(summary, device, isLoading, error instanceof Error ? error.message : null);
+  const copy = statusCopy(summary, device, isLoading, error ? plainProblem(error, "Open this page again to check.") : null);
   const pill = pillState(summary, error instanceof Error, isLoading);
   const currentVersion = summary?.currentFirmwareVersion ?? device.firmwareVersion;
   const targetVersion = summary?.availableRelease?.firmwareVersion ?? summary?.targetReleaseId ?? null;

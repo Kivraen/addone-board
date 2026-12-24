@@ -67,6 +67,12 @@ test("Everyone leaves out who I follow, and keeps someone followed there in plac
   assert.deepEqual(ids(toMeet(again, [])), ["a", "c"]);
 });
 
+test("a newer order from the server doesn't move who is on screen", () => {
+  const list = (...names) => names.map((boardId) => ({ boardId, isFollowing: false }));
+  const ids = (boards) => boards.map((item) => item.boardId);
+  assert.deepEqual(ids(toMeet(list("c", "new", "a"), ["a", "b", "c"])), ["a", "c", "new"]);
+});
+
 test("two people with one first name are told apart by @username", () => {
   const names = ["Sam Rivera", "Sam Hill", "Jo Park"];
   assert.equal(shortName({ name: "Sam Hill", handle: "samhill" }, names), "@samhill");

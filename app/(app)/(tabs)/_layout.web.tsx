@@ -5,6 +5,7 @@ import { useWindowDimensions, View } from "react-native";
 
 import { Dock } from "@/components/app/ios-dock";
 import { theme } from "@/constants/theme";
+import { usePeopleAhead } from "@/hooks/use-people-ahead";
 import { usePeopleBadge } from "@/hooks/use-people-badge";
 import { useTyping } from "@/hooks/use-typing.web";
 import { useSocialProfile } from "@/hooks/use-social-profile";
@@ -25,8 +26,9 @@ function PhoneDock(props: ComponentProps<typeof Dock>) {
 // still reach People and Profile.
 export default function TabsWebLayout() {
   const wide = isWideWebLayout(useWindowDimensions().width);
-  // Loaded ahead, so Profile opens with a name on it.
+  // Loaded ahead, so Profile opens with a name on it and People complete.
   useSocialProfile();
+  usePeopleAhead();
   const peopleBadge = usePeopleBadge();
 
   return (

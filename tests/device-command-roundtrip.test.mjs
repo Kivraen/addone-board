@@ -756,6 +756,62 @@ test("toggle: the board's day changed since the tap -> 'board_date_changed', not
   assert.deepEqual(world.events, ["session-set:applying:true", "session-set:reverting:true", "session-clear"]);
 });
 
+for (const [name, code, moved] of [
+  ["midnight passes", "board_date_changed", { dateGrid: [["2026-04-08"]], logicalToday: "2026-04-08" }],
+  ["another phone starts a new habit", "habit_changed", { historyEraStartedAt: "2026-04-07T09:00:00.000Z" }],
+]) {
+  test(`toggle: ${name} between a refused try and the retry -> '${code}', the new one is left alone`, async () => {
+    const world = createWorld({ board: { revision: 14 }, cloud: { runtimeRevision: 11 } });
+    const { requestSnapshot } = world.ports.commands;
+    let hasMovedOn = false;
+    // The screen and the board move on together, while the app catches up after the conflict.
+    world.ports.commands.requestSnapshot = (...args) => {
+      hasMovedOn = true;
+      return requestSnapshot(...args);
+    };
+    for (const read of ["displayed", "peek"]) {
+      const original = world.ports.devices[read];
+      world.ports.devices[read] = (...args) => (hasMovedOn ? { ...original(...args), ...moved } : original(...args));
+    }
+    const { resolve } = world.ports.devices;
+    world.ports.devices.resolve = async (...args) => ({ ...(await resolve(...args)), ...(hasMovedOn ? moved : {}) });
+    const { value: outcome } = await world.clock.settle(world.toggle());
+
+    assert.equal(outcome.status, "failed");
+    assert.deepEqual(outcome.failure, { code });
+    assert.deepEqual(world.sends.map((sent) => sent.baseRevision), [11]);
+    assert.equal(world.session(), undefined);
+  });
+}
+
+test("toggle: a tap that waited behind another one over midnight isn't sent for the new day", async () => {
+  const world = createWorld();
+  const first = world.toggle();
+  const second = world.toggle();
+  await world.clock.advance(10); // The first one is on its way to the board.
+  const { displayed, resolve } = world.ports.devices;
+  const nextDay = { dateGrid: [["2026-04-08"]], logicalToday: "2026-04-08" };
+  world.ports.devices.displayed = (...args) => ({ ...displayed(...args), ...nextDay });
+  world.ports.devices.resolve = async (...args) => ({ ...(await resolve(...args)), ...nextDay });
+  await world.clock.settle(first);
+  const { value: outcome } = await world.clock.settle(second);
+
+  assert.deepEqual(outcome.failure, { code: "board_date_changed" });
+  assert.equal(world.sends.length, 1);
+});
+
+test("toggle: a board shown from the last time got a new habit meanwhile -> 'habit_changed', nothing sent", async () => {
+  const world = createWorld();
+  const { resolve } = world.ports.devices;
+  world.ports.devices.recent = () => null;
+  world.ports.devices.resolve = async (...args) => ({ ...(await resolve(...args)), historyEraStartedAt: "2026-04-07T09:00:00.000Z" });
+  const { value: outcome } = await world.clock.settle(world.toggle());
+
+  assert.deepEqual(outcome.failure, { code: "habit_changed" });
+  assert.deepEqual(world.sends, []);
+  assert.equal(world.session(), undefined);
+});
+
 test("toggle: command row rejected inside the 1.2s grace window surfaces the board's reason", async () => {
   const world = createWorld({ behaviour: { rejectRowAfterMs: 5_500 } });
   const { elapsedMs, value: outcome } = await world.clock.settle(world.toggle());
@@ -862,6 +918,42 @@ test("a toggle that never settles is abandoned at the lane deadline and cannot c
   assert.deepEqual(world.events, eventsBefore);
 });
 
+test("toggle: a recent answer is sent on at once, without reading the boards first", async () => {
+  const world = createWorld();
+  const order = [];
+  const { resolve } = world.ports.devices;
+  world.ports.devices.recent = () => world.ports.devices.peek(DEVICE_ID);
+  world.ports.devices.resolve = (...args) => {
+    order.push("read");
+    return resolve(...args);
+  };
+  const { value: outcome } = await world.clock.settle(world.toggle());
+
+  assert.equal(outcome.status, "confirmed");
+  assert.equal(world.sends.length, 1);
+  assert.deepEqual(order, []);
+});
+
+test("toggle: a recent answer that turns out old is refused by the board, read again and sent once more", async () => {
+  const world = createWorld({ board: { revision: 14 } });
+  const old = { ...world.ports.devices.peek(DEVICE_ID), runtimeRevision: 11 };
+  world.ports.devices.recent = () => old;
+  const { value: outcome } = await world.clock.settle(world.toggle());
+
+  assert.equal(outcome.status, "confirmed");
+  assert.equal(outcome.attempts, 2);
+  assert.deepEqual(world.sends.map((sent) => sent.baseRevision), [11, 14]);
+});
+
+test("toggle: a board that isn't live by the recent answer is read before anything is sent", async () => {
+  const world = createWorld({ cloud: { isLive: false } });
+  world.ports.devices.recent = () => null;
+  const { value: outcome } = await world.clock.settle(world.toggle());
+
+  assert.equal(outcome.failure.code, "device_offline");
+  assert.equal(world.sends.length, 0);
+});
+
 test("toggle: a stale projection asks the board for a fresh snapshot before sending", async () => {
   const world = createWorld();
   // The projection is stale until a new snapshot lands.
@@ -893,6 +985,26 @@ test("run: confirmed by snapshot clears the mirror and the connectivity / confli
   assert.deepEqual(world.events, ["mirror-clear", "mirror-set", "mirror-clear"]);
   assert.deepEqual(world.overlayState.connectivity, {});
   assert.deepEqual(world.overlayState.conflict, {});
+});
+
+test("run: `unless_recent` sends on a recent answer, and reads the boards when there is none", async () => {
+  for (const hasRecent of [true, false]) {
+    const world = createWorld();
+    const reads = [];
+    const { resolve } = world.ports.devices;
+    world.ports.devices.recent = () => (hasRecent ? world.ports.devices.peek(DEVICE_ID) : null);
+    world.ports.devices.resolve = (id, options) => {
+      reads.push(options);
+      return resolve(id, options);
+    };
+    const command = renameCommand(world, "Chess");
+    const { value: outcome } = await world.clock.settle(
+      world.runner.run({ ...command, target: { ...command.target, fresh: "unless_recent" } }),
+    );
+
+    assert.equal(outcome.status, "confirmed");
+    assert.deepEqual(reads, hasRecent ? [] : [{ fresh: true }]);
+  }
 });
 
 test("run: snapshot-only commands ignore an applied command row and time out as 'unconfirmed'", async () => {
@@ -942,7 +1054,7 @@ test("run: two-signal command where the snapshot wins clears the mirror immediat
 });
 
 test("run: command row fails first, then the snapshot confirms -> confirmed by snapshot as a fallback", async () => {
-  const world = createWorld({ behaviour: { rowFailsButApplies: "Ack lost." } });
+  const world = createWorld({ behaviour: { rowFailsButApplies: "Ack lost.", snapshotDelayMs: 500 } });
   const { value: outcome } = await world.clock.settle(
     world.runner.run(
       renameCommand(world, "Chess", { confirm: { signals: "snapshot_or_command" }, mirror: { state: { name: "Chess" } } }),
@@ -1360,10 +1472,11 @@ test("messages: typed problems become the same errors the screens always showed"
   assert.equal(text(failed({ code: "no_device" })), "No AddOne device is active.");
   assert.equal(
     text(failed({ code: "device_offline" })),
-    "The device is offline. Reconnect it through cloud or join its AddOne AP for live changes.",
+    "Your board is offline.",
   );
   assert.equal(text(failed({ code: "board_date_missing" })), "The device board is missing today's date.");
   assert.equal(text(failed({ code: "board_date_changed" })), "The board date changed. Try again.");
+  assert.equal(text(failed({ code: "habit_changed" })), "A new habit was started on this board. Try again.");
   assert.equal(text(failed({ code: "superseded" })), timeout);
   assert.equal(text(failed({ code: "command_rejected", detail: "Board busy.", seenBy: "snapshot" })), "Board busy.");
   assert.equal(text(failed({ code: "command_rejected", detail: null, seenBy: "command" })), timeout);
@@ -1422,4 +1535,23 @@ test("messages: a restore the board hasn't answered says the days are safe; one 
   assert.equal(textOf({ phase: "snapshot_refresh", status: "unconfirmed" }), messages.SNAPSHOT_REFRESH_TIMEOUT_MESSAGE);
   assert.equal(textOf({ failure: { code: "command_rejected", detail: null, seenBy: "command" }, status: "failed" }), timeout);
   assert.equal(textOf({ status: "confirmed" }), null);
+});
+
+test("messages: any error becomes a sentence for people, and a raw one the page's own fallback", () => {
+  const say = (error) => messages.plainProblem(error, "That didn't go through. Try again.");
+  for (const text of ["Failed to fetch", "Load failed", "No answer in time.", "Timed out contacting AddOne cloud."]) assert.match(say(new TypeError(text)), /^No connection\./);
+  assert.match(say(new Error(messages.DEVICE_OFFLINE_MESSAGE)), /^Your board is offline\. /);
+  for (const text of ["The device did not clear its history in time.", "The device did not finish recovering in time.", messages.SNAPSHOT_REFRESH_TIMEOUT_MESSAGE]) assert.match(say(new Error(text)), /didn't answer in time/);
+  for (const error of [new Error("today_row must be between 0 and 6."), new Error(messages.NO_ACTIVE_DEVICE_MESSAGE), "broken", null]) assert.equal(say(error), "That didn't go through. Try again.");
+  assert.equal(say(new messages.PlainError("It came back online just now.")), "It came back online just now.");
+  assert.throws(() => messages.requireRestored({ phase: "command", status: "unconfirmed" }, { timeout: "late" }), (error) => say(error) === messages.RESTORE_WAITING_MESSAGE);
+});
+
+test("messages: a failed check-in never shows raw text, and doesn't claim what isn't known", () => {
+  const say = (text) => messages.checkInProblem(new Error(text));
+  assert.equal(say("Failed to fetch"), "No connection. Your check-in may not have been saved.");
+  assert.equal(say(messages.DEVICE_OFFLINE_MESSAGE), "Your board is offline. You can still press its button.");
+  assert.match(say("The device did not confirm today's state in time."), /Look at the board before you try again/);
+  assert.equal(say("local_date must be YYYY-MM-DD."), "That didn't work. Try again.");
+  assert.equal(messages.checkInProblem(messages.commandProblemToError({ failure: { code: "board_date_changed" }, phase: "command", status: "failed" }, { timeout: "late" })), "The board date changed. Try again.");
 });

@@ -36,8 +36,8 @@ test("changing the lights, the pins and the version is free", () => {
   change("src/board_renderer.cpp", "CRGB(255, 45, 0)", "CRGB(255, 0, 255)");
   change("include/config.h", "kButtonPin = 33", "kButtonPin = 32");
   change("include/config.h", "kDefaultBrightnessPercent = 25", "kDefaultBrightnessPercent = 60");
-  change("src/firmware_app.cpp", "void FirmwareApp::tickReward_() {", "void extraScreen() {\n}\n\nvoid FirmwareApp::tickReward_() {");
-  change("platformio.ini", 'ADDONE_FIRMWARE_VERSION=\\"2.1.3\\"', 'ADDONE_FIRMWARE_VERSION=\\"2.0.1-mine.1\\"');
+  change("src/firmware_app.cpp", "void FirmwareApp::tickFriendCelebration_() {", "void extraScreen() {\n}\n\nvoid FirmwareApp::tickFriendCelebration_() {");
+  change("platformio.ini", 'ADDONE_FIRMWARE_VERSION=\\"2.2.1\\"', 'ADDONE_FIRMWARE_VERSION=\\"2.0.1-mine.1\\"');
   assert.deepEqual(checkCore(copy), []);
 });
 
@@ -52,7 +52,7 @@ test("a change to the core is named", () => {
   change("src/firmware_app.cpp", 'doc["weekly_target"] = settings.weeklyTarget;', "");
   change("include/config.h", "kPanelCols = 21", "kPanelCols = 32");
   rmSync(path.join(copy, "firmware/src/identity_proof.cpp"));
-  change("platformio.ini", 'ADDONE_FIRMWARE_VERSION=\\"2.1.3\\"', 'ADDONE_FIRMWARE_VERSION=\\"my version\\"');
+  change("platformio.ini", 'ADDONE_FIRMWARE_VERSION=\\"2.2.1\\"', 'ADDONE_FIRMWARE_VERSION=\\"my version\\"');
   const problems = checkCore(copy).join("\n");
   for (const part of ["day_log.h was changed", "identity_proof.cpp is missing", "buildSettingsJson in", "kPanelCols in firmware/include/config.h is 32, the core has 21", '"my version"']) {
     assert.ok(problems.includes(part), `${part}\n---\n${problems}`);
@@ -60,7 +60,7 @@ test("a change to the core is named", () => {
 });
 
 test("a version below 2.0.0 is named", () => {
-  change("platformio.ini", 'ADDONE_FIRMWARE_VERSION=\\"2.1.3\\"', 'ADDONE_FIRMWARE_VERSION=\\"1.9.0\\"');
+  change("platformio.ini", 'ADDONE_FIRMWARE_VERSION=\\"2.2.1\\"', 'ADDONE_FIRMWARE_VERSION=\\"1.9.0\\"');
   assert.match(checkCore(copy).join("\n"), /"1\.9\.0"/);
 });
 

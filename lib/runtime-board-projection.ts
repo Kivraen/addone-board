@@ -73,6 +73,34 @@ function parseFixedOffsetTimezone(timezone: string) {
   return offsetMinutes;
 }
 
+/** Making a formatter is slow, and the widgets ask for hundreds of moments at once: one per time zone is kept. */
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+function formatterFor(timezone: string) {
+  const kept = formatters.get(timezone);
+  if (kept) return kept;
+
+  const make = (timeZone?: string) =>
+    new Intl.DateTimeFormat("en-CA", {
+      ...(timeZone ? { timeZone } : {}),
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    });
+  let formatter: Intl.DateTimeFormat;
+  try {
+    formatter = make(timezone);
+  } catch {
+    // A zone this phone is too old to know: its own is the best guess, and the boards still open.
+    formatter = make();
+  }
+  formatters.set(timezone, formatter);
+  return formatter;
+}
+
 function getTimeZoneParts(timezone: string, date = new Date()) {
   const fixedOffset = parseFixedOffsetTimezone(timezone);
   if (fixedOffset !== null) {
@@ -86,15 +114,7 @@ function getTimeZoneParts(timezone: string, date = new Date()) {
     };
   }
 
-  const formatter = new Intl.DateTimeFormat("en-CA", {
-    timeZone: timezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  });
+  const formatter = formatterFor(timezone);
 
   const values = Object.fromEntries(
     formatter

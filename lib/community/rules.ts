@@ -240,9 +240,17 @@ export const SHOW_BOARD_COPY = {
 /** What blocking someone does. */
 export const BLOCK_COPY = "You stop seeing and following each other. They aren’t told.";
 
-/** Asked once, of people who had a board before boards were shown to everyone. */
+/** Asked once, of everyone who has a board and hasn't said yet who sees it. */
 export function shouldAskToShow(choice: BoardChoice | null) {
   return choice !== null && !choice.answered && choice.boards > 0;
+}
+
+/** What stands before other people's boards. With the community off there is nothing to ask. */
+export function peopleGateState(input: { available: boolean; choice: BoardChoice | null; choiceFailed: boolean; isLoadingMe: boolean }): "loading" | "ask" | "failed" | "open" {
+  if (input.isLoadingMe) return "loading";
+  if (!input.available) return "open";
+  if (!input.choice) return input.choiceFailed ? "failed" : "loading";
+  return shouldAskToShow(input.choice) ? "ask" : "open";
 }
 
 /**
@@ -456,6 +464,14 @@ export function classifyCommunityError(error: unknown): CommunityProblem {
       title: "Too many requests. Try again in an hour.",
       body: "You've done this a lot in the last hour.",
       canRetry: false,
+    };
+  }
+  if (/no answer in time/i.test(text)) {
+    return {
+      kind: "offline",
+      title: "Couldn’t reach AddOne",
+      body: "Check your connection and try again.",
+      canRetry: true,
     };
   }
   if (/network request failed|failed to fetch|fetch failed|networkerror|timed? ?out|offline|load failed/i.test(text)) {

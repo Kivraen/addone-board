@@ -114,7 +114,7 @@ interface PracticeSession {
   status: "awaiting_ap" | "awaiting_cloud" | "claimed" | "failed" | "cancelled" | "expired";
 }
 
-const SET_UP_SCENARIOS = new Set(["update", "same", "wrong_password_saved", "unfinished", "unfinished_days", "started_over"]);
+const SET_UP_SCENARIOS = new Set(["update", "same", "newer", "own_firmware", "wrong_password_saved", "unfinished", "unfinished_days", "started_over"]);
 const PRACTICE_DEVICE_ID = "d0000000-0000-4000-8000-000000000001";
 const SESSION_MINUTES = 15;
 const PRESSED_AFTER_MS = 7_000;

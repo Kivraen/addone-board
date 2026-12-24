@@ -132,6 +132,10 @@ public:
   bool pullCommands(DeviceCommand* outCommands, size_t maxCommands, size_t& outCount);
   // What the last answer to pullCommands asked for, in seconds; 0 if nothing.
   uint32_t retryAfterSeconds() const { return retryAfterSeconds_; }
+  // How the last call ended: the HTTP code (0 or less without an answer), and
+  // whether the server refused our key.
+  int lastHttpCode() const { return lastHttpCode_; }
+  bool keyRefused() const { return keyRefused_; }
   // Calls from this task share one connection until dropConnection(), which
   // only that task may call. Other tasks connect for each call.
   void keepConnectionFor(TaskHandle_t task);
@@ -199,6 +203,8 @@ private:
   unsigned long brokerLoginDeferredSinceMs_ = 0;
   bool brokerLoginDeferred_ = false;
   uint32_t retryAfterSeconds_ = 0;
+  int lastHttpCode_ = 0;
+  bool keyRefused_ = false;
   std::unique_ptr<Connection> kept_;
   TaskHandle_t keptTask_ = nullptr;
   std::function<bool()> closeOther_;

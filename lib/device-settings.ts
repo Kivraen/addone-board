@@ -1,7 +1,7 @@
 import { paletteById } from "@/constants/palettes";
 import { getMergedPalette, resolveBoardMode, resolveCurrentWeekTarget } from "@/lib/board";
 import { getDeviceTimezoneStatus } from "@/lib/device-timezone";
-import { MINIMUM_GOAL_MAX_LENGTH, normalizeMinimumGoalForSave } from "@/lib/habit-details";
+import { MINIMUM_GOAL_MAX_LENGTH, normalizeHabitNameForSave, normalizeMinimumGoalForSave } from "@/lib/habit-details";
 import { AddOneDevice, BoardMode, BoardPalette, DeviceSettingsPatch } from "@/types/addone";
 
 export type EditablePaletteRole = "off" | "on" | "weekSuccess" | "weekFail";
@@ -231,6 +231,21 @@ export function buildSettingsPatchFromDraft(base: DeviceSettingsDraft, draft: De
   }
 
   return Object.keys(patch).length > 0 ? patch : null;
+}
+
+/** Everything a save has to send for this draft, the habit as well as the board's settings. Null when there is nothing to send. */
+export function buildSettingsSave(base: DeviceSettingsDraft, draft: DeviceSettingsDraft) {
+  const habitName = normalizeHabitNameForSave(draft.habitName);
+  const dailyMinimum = normalizeMinimumGoalForSave(draft.minimumGoal);
+  const settingsPatch = buildSettingsPatchFromDraft(base, draft);
+  const modeChanged = (base.boardMode ?? "goal") !== (draft.boardMode ?? "goal");
+  // In Simple the goal number is only remembered; changing it alone sends nothing the board shows.
+  const goalChanged = base.weeklyTarget !== draft.weeklyTarget && (draft.boardMode !== "simple" || modeChanged);
+  const minimumChanged = normalizeMinimumGoalForSave(base.minimumGoal) !== dailyMinimum;
+  /** The board has to confirm it. The smallest version of the habit is only in the cloud. */
+  const needsBoard = !!settingsPatch || modeChanged || goalChanged || normalizeHabitNameForSave(base.habitName) !== habitName;
+  if (!needsBoard && !minimumChanged) return null;
+  return { needsBoard, values: { boardMode: draft.boardMode, dailyMinimum, habitName, settingsPatch, weeklyTarget: draft.weeklyTarget } };
 }
 
 export function buildDraftSummary(draft: DeviceSettingsDraft, paletteLabelOverride?: string | null) {

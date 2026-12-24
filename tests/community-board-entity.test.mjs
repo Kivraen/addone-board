@@ -82,3 +82,37 @@ test("a community card judges the start week the way its board's firmware does",
   assert.equal(old.recipeCaps, 0);
   assert.equal(statusRow(m.board.buildBoardCells(old)).slice(0, 3), ".R.");
 });
+
+test("a card in Everyone says how many days are lit, in how many weeks", async (t) => {
+  const m = await loadBoardModeModules();
+  t.after(m.cleanup);
+  const { communityBoardEntity, keptUp } = m.communityEntity;
+  // `todayRow` 2: the board's today is Wednesday, December 16.
+  const at = (day) => new Date(2026, 11, day, 12);
+  const goal = (...done) => communityBoardEntity(communityBoard({ anchorDate: null, done }));
+  assert.equal(keptUp(goal(), at(16)), null);
+  assert.deepEqual(keptUp(goal([0, 0]), at(16)), { days: "1 day", weeks: "this week" });
+  // An empty week in between counts: it is part of the time.
+  assert.deepEqual(keptUp(goal([0, 0], [0, 1], [2, 3], [2, 4]), at(16)), { days: "4 days", weeks: "in 3 weeks" });
+  // An old picture: the time went on. One day more can be the time zones.
+  assert.deepEqual(keptUp(goal([0, 0]), at(30)), { days: "1 day", weeks: "in 3 weeks" });
+  const sunday = communityBoardEntity(communityBoard({ anchorDate: null, done: [[0, 0]], todayRow: 6 }));
+  assert.deepEqual(keptUp(sunday, at(21)), { days: "1 day", weeks: "this week" });
+  // A backend without dates.
+  assert.deepEqual(keptUp({ ...goal([0, 0], [1, 0]), dateGrid: undefined }, at(16)), { days: "2 days", weeks: "in 2 weeks" });
+});
+
+test("a Simple card counts all the days the board can show, more than the 21 weeks of the grid", async (t) => {
+  const m = await loadBoardModeModules();
+  t.after(m.cleanup);
+  const today = addDays(monday, 2);
+  const anchorDate = addDays(today, -167);
+  const board = communityBoard({ anchorDate, mode: "simple", done: Array.from({ length: 21 * 7 }, (_, n) => [Math.floor(n / 7), n % 7]).filter(([week, day]) => week > 0 || day <= 2) });
+  const entity = {
+    ...m.communityEntity.communityBoardEntity(board),
+    dayLog: Object.fromEntries(Array.from({ length: 200 }, (_, n) => [addDays(today, -n), true])),
+  };
+  const lit = m.board.buildBoardCells(entity).flat().filter((cell) => cell === "done").length;
+  assert.equal(lit, 168);
+  assert.deepEqual(m.communityEntity.keptUp(entity, new Date(2026, 11, 16, 12)), { days: "168 days", weeks: "in 25 weeks" });
+});

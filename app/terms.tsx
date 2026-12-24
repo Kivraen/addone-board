@@ -58,14 +58,14 @@ export default function TermsRoute() {
         <LegalSectionTitle>Email communication and preferences</LegalSectionTitle>
         <View style={{ gap: 10 }}>
           <LegalBodyCopy>
-            By creating or using an AddOne account, you agree that AddOne may send account, service, onboarding, habit,
-            board progress, and product emails related to the app and AddOne board. Sign-in codes and account security
-            emails are service messages and are separate from optional lifecycle or marketing-style email.
+            AddOne emails you what your account needs: sign-in codes, security messages, and answers about your account or
+            your requests. These are service messages, and you can’t turn them off.
           </LegalBodyCopy>
           <LegalBodyCopy>
-            Non-service onboarding, habit tips, board progress, product update, survey invitation, founder note, and related
-            lifecycle emails are enabled by default. You can unsubscribe or manage categories from Profile {` > `}Email
-            preferences, or by using the unsubscribe or manage-preferences links included in Brevo-powered emails. Those
+            All other emails are optional: board progress, habit tips, product news, first steps, and invitations to a
+            survey. For a new account they are off until you turn them on. An older account keeps the
+            choice it had. You can change it any time in Profile {` > `}Email preferences, or with the unsubscribe or
+            manage-preferences links in the emails, which Brevo sends for us. Those
             preference links may remain valid long-term because they only manage optional AddOne email settings.
           </LegalBodyCopy>
           <LegalBodyCopy>
@@ -139,9 +139,9 @@ export default function TermsRoute() {
           </LegalBodyCopy>
           <LegalBodyCopy>
             Users may report objectionable content or abusive behavior from inside the app (tap Report on a
-            person&apos;s page or in your list of people, or email {ADDONE_SUPPORT_EMAIL}). AddOne reviews every report within 24
-            hours and acts on verified reports by removing the offending content, removing the viewer&apos;s access,
-            suspending the offending account, or permanently terminating the offending account, at AddOne&apos;s sole
+            person&apos;s page or in your list of people, or email {ADDONE_SUPPORT_EMAIL}). We look at reports as soon as we
+            can, usually within 24 hours. AddOne acts on verified reports by removing the offending content, removing the
+            viewer&apos;s access, suspending the offending account, or permanently terminating the offending account, at AddOne&apos;s sole
             discretion. Accounts used to harass or abuse other users, or to publish prohibited content, will be removed
             without refund. AddOne may, at any time and without notice, remove content or restrict account access where
             necessary to protect users or comply with law.
@@ -169,6 +169,11 @@ export default function TermsRoute() {
             AddOne may require app, firmware, or backend updates in order to keep the service functioning. Support is
             provided on a reasonable-efforts basis for launch. AddOne does not provide a guaranteed response time, service
             level agreement, or emergency, health, or safety response channel.
+          </LegalBodyCopy>
+          <LegalBodyCopy>
+            AddOne is a personal project and may end one day. If we close it, we try to tell you at least 30 days before, by
+            email or in the app. Until then you can ask us for a copy of your data. Afterwards we delete the accounts and
+            their data. A board keeps counting days on its own; the app, People and updates stop.
           </LegalBodyCopy>
         </View>
       </LegalCard>

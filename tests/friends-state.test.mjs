@@ -229,3 +229,15 @@ test("shouldHoldFriendsEmptyState only holds the empty view before the first set
 process.on("exit", () => {
   void cleanup();
 });
+
+test("boards follow the saved order, also while some of them are still missing", async () => {
+  const { cleanup, module } = await loadFriendsStateModule();
+  try {
+    const ids = (boards) => boards.map((board) => board.id);
+    const saved = ["c", "a", "gone", "b"];
+    assert.deepEqual(ids(module.sortBoardsByOrder([{ id: "a" }, { id: "b" }], saved)), ["a", "b"]);
+    assert.deepEqual(ids(module.sortBoardsByOrder([{ id: "new" }, { id: "a" }, { id: "b" }, { id: "c" }], saved)), ["c", "a", "b", "new"]);
+  } finally {
+    await cleanup();
+  }
+});

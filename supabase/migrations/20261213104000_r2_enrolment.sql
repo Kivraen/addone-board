@@ -92,9 +92,7 @@ begin
   end if;
 
   -- The credential must have been on record long enough (setting
-  -- enrolment_min_token_age_hours, default 24). A credential that a racing
-  -- stranger installed on the owner's setup session is replaced by the
-  -- owner's next setup long before then. Too new: nothing is stored.
+  -- enrolment_min_token_age_hours, default 24). Too new: nothing is stored.
   if not public.device_auth_token_is_aged_for_enrolment(authenticated_device.id) then
     return jsonb_build_object('status', 'retry', 'reason', 'token_too_new',
       'message', 'The board''s credential is too new to enrol its identity. Try again later.');
@@ -126,11 +124,7 @@ grant execute on function public.enroll_device_identity(text, text, text, text) 
 -- forget_device_identity_from_app (owner, app)
 -- ---------------------------------------------------------------------------
 --
--- The way out of a squatted key on an old board. Someone who sniffed the
--- owner's claim token can install their own credential with the shipped RPC
--- (R1's rule lets the owner's session do that) and then enrol their own key;
--- the real board is then answered identity_key_mismatch, and the repair path
--- needs the stored credential it no longer has. The approved owner can drop
+-- The way out of a wrong key on an old board. The approved owner can drop
 -- the key on record; the board is then an old board with no identity again
 -- and the normal rules apply (re-setup installs its credential, and it can
 -- enrol its own key).

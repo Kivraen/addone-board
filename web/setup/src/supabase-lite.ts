@@ -69,7 +69,7 @@ function isStoredSession(value: unknown): value is StoredSession {
 export interface SharedSignInHost {
   // Tells the app's other tabs, on the channel its client listens to.
   announce(key: string, message: { event: string; session: unknown }): void;
-  // The lock the app's client takes around a refresh.
+  // The app's own client takes no lock: when both renew at once, the sign-in service gives both the same new sign-in.
   exclusive<T>(name: string, task: () => Promise<T>): Promise<T>;
   onStorage(cb: (key: string | null) => void): void;
   storage: StorageLike;
@@ -253,7 +253,8 @@ export function createSupabaseLite(options: SupabaseLiteOptions): SupabaseLite {
     const headers: Record<string, string> = {
       Accept: "application/json",
       apikey: options.anonKey,
-      Authorization: `Bearer ${init.token ?? options.anonKey}`,
+      // A new key (sb_publishable_...) is no login token: apikey only.
+      ...(init.token || !options.anonKey.startsWith("sb_") ? { Authorization: `Bearer ${init.token ?? options.anonKey}` } : {}),
     };
     if (init.body !== undefined) headers["Content-Type"] = "application/json";
     // A hung request (captive portal, stalled network) ends as "offline".
@@ -277,7 +278,13 @@ export function createSupabaseLite(options: SupabaseLiteOptions): SupabaseLite {
       } catch (error) {
         throw offline(error);
       }
-      text = await response.text().catch(() => "");
+      try {
+        text = await response.text();
+      } catch (error) {
+        // Cut off halfway: never an empty success. A refusal still counts by its status.
+        if (response.ok) throw offline(error);
+        text = "";
+      }
       if (controller.signal.aborted) throw offline(null);
     } finally {
       clearTimeout(timer);
@@ -286,7 +293,9 @@ export function createSupabaseLite(options: SupabaseLiteOptions): SupabaseLite {
     if (text) {
       try {
         parsed = JSON.parse(text);
-      } catch {
+      } catch (error) {
+        // Half an answer, or a hotel's sign-in page: no success either.
+        if (response.ok) throw offline(error);
         parsed = null;
       }
     }
@@ -336,12 +345,19 @@ export function createSupabaseLite(options: SupabaseLiteOptions): SupabaseLite {
       const current = session ?? before;
       try {
         const data = await call("/auth/v1/token?grant_type=refresh_token", { body: { refresh_token: current.refreshToken }, method: "POST" });
+        // The app takes no lock: it may have signed out or in while the answer was on its way.
+        if (options.store.exclusive) followStore();
         if (session === current) setSession(adopt(data, current.email));
       } catch (error) {
         // Refused by the sign-in service: it is over. Anything else (offline, rate limited,
         // a server fault, a web page instead of an answer): keep the sign-in and let the caller retry.
         if (!(error instanceof SupabaseError)) throw error;
         if (error.refused) {
+          // The app renewed it meanwhile: the refusal is about the old one.
+          if (options.store.exclusive) {
+            followStore();
+            if (session && session.refreshToken !== current.refreshToken) return;
+          }
           if (session === current) setSession(null, "expired");
           throw error;
         }
@@ -366,6 +382,7 @@ export function createSupabaseLite(options: SupabaseLiteOptions): SupabaseLite {
       checkAccount();
       await refresh();
       checkAccount();
+      if (!session) throw new SupabaseError("Not signed in.", 401, null);
     };
     if (session.expiresAt - now() / 1000 < REFRESH_MARGIN_S) await renew();
     try {
@@ -383,7 +400,9 @@ export function createSupabaseLite(options: SupabaseLiteOptions): SupabaseLite {
   async function select(table: string, query: Record<string, string>): Promise<unknown[]> {
     const search = new URLSearchParams(query).toString();
     const data = await authed(`/rest/v1/${encodeURIComponent(table)}?${search}`, { method: "GET" });
-    return Array.isArray(data) ? data : [];
+    // An empty answer isn't an empty list: that would read as "you have no such board".
+    if (!Array.isArray(data)) throw new SupabaseError("Failed to fetch", 0, null);
+    return data;
   }
 
   // Friends' profiles can be read too, so every profile call names its own row.

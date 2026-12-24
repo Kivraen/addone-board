@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 import { useAuth } from "@/hooks/use-auth";
 import { addOneQueryKeys } from "@/lib/addone-query-keys";
+import { DEMO_PROFILE_USER_ID, sampleProfile } from "@/lib/sample-profile";
 import {
   fetchProfile,
   isUsernameConflictError,
@@ -15,24 +16,8 @@ import {
 } from "@/lib/supabase/addone-repository";
 import { SocialProfile, SocialProfileUpdateInput } from "@/types/addone";
 
-const DEMO_PROFILE_USER_ID = "demo-user";
 const DEMO_RESERVED_USERNAMES = new Set(["addone", "friend", "friends", "taken"]);
 const SOCIAL_PROFILE_COMPLETED_KEY_PREFIX = "addone:social-profile-completed";
-
-// Seeded demo profile aligned with the metadata-pack screenshot identity
-// (Ava Moreno / @avamoreno). Without a complete profile, the Friends tab
-// renders its "Finish your profile first" gate even in reviewer-preview
-// mode, which meant App Review + anyone opening the demo saw an empty
-// Friends gate instead of the three seeded friend boards.
-let demoProfileState: SocialProfile = {
-  avatarUrl: null,
-  displayName: "Ava Moreno",
-  firstName: "Ava",
-  lastName: "Moreno",
-  updatedAt: new Date().toISOString(),
-  userId: DEMO_PROFILE_USER_ID,
-  username: "avamoreno",
-};
 
 function delay(ms: number) {
   return new Promise((resolve) => {
@@ -91,7 +76,7 @@ function mapProfileToSocialProfile(
 
 async function fetchDemoProfile() {
   await delay(120);
-  return { ...demoProfileState };
+  return { ...sampleProfile.current };
 }
 
 async function saveDemoProfile(input: SocialProfileUpdateInput) {
@@ -107,12 +92,12 @@ async function saveDemoProfile(input: SocialProfileUpdateInput) {
     throw new Error("First and last name are required.");
   }
 
-  if (DEMO_RESERVED_USERNAMES.has(nextUsername) && nextUsername !== demoProfileState.username) {
+  if (DEMO_RESERVED_USERNAMES.has(nextUsername) && nextUsername !== sampleProfile.current.username) {
     throw new UsernameConflictError();
   }
 
-  demoProfileState = {
-    avatarUrl: input.clearAvatar ? null : input.avatarAsset?.uri ?? demoProfileState.avatarUrl,
+  sampleProfile.current = {
+    avatarUrl: input.clearAvatar ? null : input.avatarAsset?.uri ?? sampleProfile.current.avatarUrl,
     displayName: `${firstName} ${lastName}`,
     firstName,
     lastName,
@@ -121,7 +106,7 @@ async function saveDemoProfile(input: SocialProfileUpdateInput) {
     username: nextUsername,
   };
 
-  return { ...demoProfileState };
+  return { ...sampleProfile.current };
 }
 
 export function hasCompletedSocialProfile(
@@ -158,6 +143,7 @@ export function useSocialProfile() {
   });
 
   const saveMutation = useMutation({
+    networkMode: "always",
     mutationFn: async (input: SocialProfileUpdateInput) => {
       if (!resolvedUserId) {
         throw new Error("You need to sign in before editing your profile.");
@@ -206,7 +192,7 @@ export function useSocialProfile() {
 
       if (resolvedUserId && hasCompletedSocialProfile(nextProfile)) {
         setHasCompletedProfileOnce(true);
-        await persistCompletedSocialProfile(resolvedUserId).catch(() => undefined);
+        if (mode !== "demo") await persistCompletedSocialProfile(resolvedUserId).catch(() => undefined);
       }
 
       if (mode === "cloud" && user?.id) {
@@ -217,9 +203,10 @@ export function useSocialProfile() {
 
   // The two names alone: the photo, the username and the shown name stay as they are.
   const saveNamesMutation = useMutation({
+    networkMode: "always",
     mutationFn: async (input: { firstName: string; lastName: string }) => {
       if (!resolvedUserId) throw new Error("You need to sign in before editing your profile.");
-      if (mode === "demo") demoProfileState = { ...demoProfileState, ...input };
+      if (mode === "demo") sampleProfile.current = { ...sampleProfile.current, ...input };
       else await saveProfileNames({ ...input, userId: resolvedUserId });
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: addOneQueryKeys.profile(resolvedUserId) }),
@@ -268,8 +255,9 @@ export function useSocialProfile() {
     }
 
     setHasCompletedProfileOnce(true);
-    void persistCompletedSocialProfile(resolvedUserId).catch(() => undefined);
-  }, [hasCompletedProfileOnce, queryProfileIsComplete, resolvedUserId]);
+    // The sample leaves nothing on the phone.
+    if (mode !== "demo") void persistCompletedSocialProfile(resolvedUserId).catch(() => undefined);
+  }, [hasCompletedProfileOnce, mode, queryProfileIsComplete, resolvedUserId]);
 
   const isLoadingCompletionMemory = Boolean(resolvedUserId) && !completedMemoryLoaded && !queryProfileIsComplete;
 

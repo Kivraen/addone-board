@@ -3,8 +3,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
 
 import { useOwnedDeviceListOwner } from "@/hooks/use-devices";
+import { AccentProvider } from "@/hooks/use-accent";
 import { useAuth } from "@/hooks/use-auth";
 import { addOneQueryKeys } from "@/lib/addone-query-keys";
+import { boardAccent } from "@/lib/device-accent";
 import {
   DeviceListRefresh,
   OwnedDeviceChannelPlan,
@@ -12,7 +14,11 @@ import {
   planUserChannel,
   subscriptionIdsKey,
 } from "@/lib/owned-device-subscriptions";
+import { coalesce } from "@/lib/coalesce";
 import { getSupabaseClient } from "@/lib/supabase";
+
+/** A board writes its device and its snapshot together, and two channels each report both. */
+const SAME_CHANGE_MS = 40;
 
 function isCancelledErrorLike(error: unknown) {
   if (error instanceof Error && error.name === "CancelledError") {
@@ -83,7 +89,7 @@ function openPlannedChannel(supabase: SupabaseClient, plan: OwnedDeviceChannelPl
  */
 export function CloudRealtimeProvider({ children }: PropsWithChildren) {
   const { legalAcceptanceStatus, mode, status, user } = useAuth();
-  const { allDevices, devices } = useOwnedDeviceListOwner();
+  const { activeDevice, allDevices, devices } = useOwnedDeviceListOwner();
   const queryClient = useQueryClient();
   // Every effect run opens its channels under new names. A removed channel lingers under its
   // name until the leave is acknowledged, and re-using the name would hand back that leaving
@@ -97,16 +103,21 @@ export function CloudRealtimeProvider({ children }: PropsWithChildren) {
   const isCloudSignedIn = mode === "cloud" && status === "signedIn";
   const legalAccepted = legalAcceptanceStatus === "accepted";
   const userId = user?.id;
+  const refreshDevices = useMemo(() => {
+    const read = coalesce((restart) => {
+      ignoreCancelledError(
+        () => queryClient.invalidateQueries({ queryKey: addOneQueryKeys.devices(userId) }, { cancelRefetch: restart }),
+        "invalidate devices",
+      );
+    }, SAME_CHANGE_MS);
+    return (refresh: DeviceListRefresh) => read(refresh === "restart_in_flight");
+  }, [queryClient, userId]);
 
   // Stable string keys so the effects don't re-run on identity changes when
   // the device set is unchanged.
   const listedDeviceIdsKey = useMemo(() => subscriptionIdsKey(devices.map((device) => device.id)), [devices]);
   const ownedDeviceIdsKey = useMemo(
     () => (isCloudSignedIn ? subscriptionIdsKey(allDevices.map((device) => device.id)) : ""),
-    [allDevices, isCloudSignedIn],
-  );
-  const ownedBoardIdsKey = useMemo(
-    () => (isCloudSignedIn ? subscriptionIdsKey(allDevices.map((device) => device.boardId)) : ""),
     [allDevices, isCloudSignedIn],
   );
 
@@ -138,16 +149,7 @@ export function CloudRealtimeProvider({ children }: PropsWithChildren) {
     // On the normal path (device un-shared, friend removed, etc.) the
     // refresh succeeds and rotates the token — harmless.
     const channel = openPlannedChannel(supabase, plan, {
-      refreshDevices: (refresh) => {
-        ignoreCancelledError(
-          () =>
-            queryClient.invalidateQueries(
-              { queryKey: addOneQueryKeys.devices(userId) },
-              { cancelRefetch: refresh === "restart_in_flight" },
-            ),
-          "invalidate devices",
-        );
-      },
+      refreshDevices,
       revalidateSession: () => {
         ignoreCancelledError(async () => {
           await supabase.auth.refreshSession();
@@ -169,9 +171,9 @@ export function CloudRealtimeProvider({ children }: PropsWithChildren) {
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [isCloudSignedIn, legalAccepted, listedDeviceIdsKey, queryClient, userId]);
+  }, [isCloudSignedIn, legalAccepted, listedDeviceIdsKey, refreshDevices, userId]);
 
-  // The owned channels: memberships, each owned device and each owned board, from sign-in on.
+  // The owned channels: memberships and each owned device, from sign-in on.
   // These used to be opened by every mounted useDevices; they now exist once, here.
   useEffect(() => {
     const supabase = getSupabaseClient();
@@ -181,7 +183,6 @@ export function CloudRealtimeProvider({ children }: PropsWithChildren) {
 
     const plans = planOwnedChannels({
       instanceId: nextInstanceId(),
-      ownedBoardIdsKey,
       ownedDeviceIdsKey,
       signedIn: isCloudSignedIn,
       userId,
@@ -190,12 +191,6 @@ export function CloudRealtimeProvider({ children }: PropsWithChildren) {
       return;
     }
 
-    const refreshDevices = (refresh: DeviceListRefresh) => {
-      void queryClient.invalidateQueries(
-        { queryKey: addOneQueryKeys.devices(userId) },
-        { cancelRefetch: refresh === "restart_in_flight" },
-      );
-    };
     const channels = plans.map((plan) => {
       const channel = openPlannedChannel(supabase, plan, { refreshDevices, revalidateSession: () => undefined });
       const { refreshOnSubscribed } = plan;
@@ -214,7 +209,8 @@ export function CloudRealtimeProvider({ children }: PropsWithChildren) {
         void supabase.removeChannel(channel);
       }
     };
-  }, [isCloudSignedIn, ownedBoardIdsKey, ownedDeviceIdsKey, queryClient, userId]);
+  }, [isCloudSignedIn, ownedDeviceIdsKey, refreshDevices, userId]);
 
-  return children;
+  // The app takes the colour of the selected board, from the one place that always knows it.
+  return <AccentProvider color={boardAccent(activeDevice)}>{children}</AccentProvider>;
 }

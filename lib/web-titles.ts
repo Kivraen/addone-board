@@ -1,10 +1,15 @@
 // Browser tab titles by route. `segments` is what expo-router's useSegments returns.
 const TITLES: Record<string, string> = {
+  "+not-found": "Page not found",
   "account-deletion": "Delete account",
+  "after-check-in": "Animations and art",
   animation: "Animation",
   appearance: "Appearance",
+  art: "Art",
+  celebration: "Celebration",
   colors: "Edit palette",
   "email-preferences": "Email preferences",
+  draw: "Draw",
   edit: "Edit profile",
   friends: "People",
   "friends-arrange": "Manage boards",
@@ -16,13 +21,14 @@ const TITLES: Record<string, string> = {
   profile: "Profile",
   recovery: "Reconnect board",
   "reset-history": "Start new habit",
+  restore: "Move a habit here",
   routine: "Routine",
   settings: "Board settings",
   "sign-in": "Sign in",
   support: "Support",
   "report-problem": "Report a problem",
   terms: "Terms of use",
-  visibility: "Who sees it",
+  visibility: "Who sees this board",
 };
 
 const COMMUNITY_TITLES: Record<string, string> = { profile: "Blocked people", report: "Report" };

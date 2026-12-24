@@ -4,7 +4,7 @@
 
 import { Image as ExpoImage } from "expo-image";
 import { Stack, useRouter, type Href } from "expo-router";
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, Text, useWindowDimensions, View } from "react-native";
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -18,10 +18,15 @@ import { GlassCard } from "@/components/ui/glass-card";
 import { Icon, type IconName } from "@/components/ui/icon";
 import { Toggle } from "@/components/ui/toggle";
 import { theme } from "@/constants/theme";
+import { useAccent } from "@/hooks/use-accent";
+import { useAnnounce } from "@/hooks/use-announce";
+import { useMeasuredWidth } from "@/hooks/use-measured-width";
 import { withAlpha } from "@/lib/color";
 import { triggerNavigationHaptic } from "@/lib/haptics";
 import type { CommunityProblem } from "@/lib/community/types";
+import { HOLDS_A_NAME } from "@/lib/measure";
 import { isWideWebLayout, WIDE_PAGE } from "@/lib/web-layout";
+import { SECTION_HEADING } from "@/lib/web-a11y";
 
 export { Button, type IconName };
 
@@ -35,11 +40,20 @@ export function initials(name: string) {
   return letters || "A";
 }
 
+const INITIALS_AFTER_MS = 1_500;
+
 /** A person's picture: the URL the server gave (its own storage path) or initials when there is none or it fails. */
-export function Avatar({ name, size = 44, url }: { name: string; size?: number; url?: string | null }) {
+export function Avatar({ name, size = 44, url }: { /** Null: not known yet, so an empty circle. */ name: string | null; size?: number; url?: string | null }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const [isLate, setIsLate] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setIsLate(true), INITIALS_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, []);
   return (
     <View
+      // The name stands beside it.
+      aria-hidden
       style={{
         alignItems: "center",
         justifyContent: "center",
@@ -49,10 +63,10 @@ export function Avatar({ name, size = 44, url }: { name: string; size?: number; 
         backgroundColor: withAlpha(theme.colors.textPrimary, 0.08),
       }}
     >
-      <Text style={{ color: theme.colors.textPrimary, fontSize: Math.max(13, Math.round(size * 0.36)), fontWeight: "600" }}>
-        {initials(name)}
+      <Text style={{ color: theme.colors.textPrimary, fontSize: Math.max(13, Math.round(size * 0.36)), fontWeight: "600", opacity: url && failedUrl !== url && !isLate ? 0 : 1 }}>
+        {name === null ? "" : initials(name)}
       </Text>
-      {/* Over the initials, so a slow or missing picture leaves no hole. */}
+      {/* Over the initials, which stand in only for a missing or slow picture: otherwise every face would change once. */}
       {url && failedUrl !== url ? (
         <ExpoImage
           accessibilityIgnoresInvertColors
@@ -69,7 +83,7 @@ export function Avatar({ name, size = 44, url }: { name: string; size?: number; 
 export function SectionLabel({ children, trailing }: { children: string; trailing?: ReactNode }) {
   return (
     <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-      <Text accessibilityRole="header" style={{ color: theme.colors.textSecondary, fontSize: 15, lineHeight: 20, fontWeight: "500", letterSpacing: -0.15 }}>
+      <Text {...SECTION_HEADING} accessibilityRole="header" style={{ color: theme.colors.textSecondary, fontSize: 15, lineHeight: 20, fontWeight: "500", letterSpacing: -0.15 }}>
         {children}
       </Text>
       {trailing}
@@ -94,7 +108,7 @@ export function Body({ children, tone = "default", center }: { children: ReactNo
           tone === "error"
             ? theme.colors.statusErrorMuted
             : tone === "success"
-              ? theme.colors.accentSuccess
+              ? theme.colors.textPrimary
               : tone === "quiet"
                 ? theme.colors.textTertiary
                 : theme.colors.textSecondary,
@@ -111,9 +125,10 @@ export function Body({ children, tone = "default", center }: { children: ReactNo
 
 /** One line about what happened or what is off, without a box of its own. */
 export function Notice({ tone, text }: { tone: "success" | "error" | "info"; text: string }) {
-  const color = tone === "error" ? theme.colors.statusErrorMuted : tone === "success" ? theme.colors.accentSuccess : theme.colors.textSecondary;
+  useAnnounce(tone === "info" ? null : text);
+  const color = tone === "error" ? theme.colors.statusErrorMuted : tone === "success" ? theme.colors.textPrimary : theme.colors.textSecondary;
   return (
-    <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
+    <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
       <View style={{ marginTop: 1 }}>
         <Icon color={color} name={tone === "error" ? "alert" : tone === "success" ? "checkCircle" : "info"} size={17} />
       </View>
@@ -194,7 +209,8 @@ export function Segmented<Value extends string>(props: {
   value: Value;
   onChange: (value: Value) => void;
 }) {
-  const [width, setWidth] = useState(0);
+  const { width, ...measured } = useMeasuredWidth();
+  const accent = useAccent();
   const reduced = useReducedMotion();
   const count = props.options.length;
   const index = Math.max(0, props.options.findIndex((option) => option.value === props.value));
@@ -210,7 +226,7 @@ export function Segmented<Value extends string>(props: {
   return (
     <View
       accessibilityRole="tablist"
-      onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
+      {...measured}
       style={{ flexDirection: "row", padding: SEGMENT_INSET, borderRadius: 14, borderCurve: "continuous", backgroundColor: withAlpha(theme.colors.textPrimary, 0.07) }}
     >
       {step > 0 ? (
@@ -252,7 +268,7 @@ export function Segmented<Value extends string>(props: {
             <Text numberOfLines={1} style={{ color: selected ? theme.colors.textPrimary : theme.colors.textSecondary, fontSize: 15, fontWeight: selected ? "600" : "500", letterSpacing: -0.2 }}>
               {option.label}
             </Text>
-            {option.badge ? <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: theme.colors.accentSuccess }} /> : null}
+            {option.badge ? <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: accent }} /> : null}
           </Pressable>
         );
       })}
@@ -289,8 +305,10 @@ export function PersonRow(props: {
   if (!props.onPress) return content;
   return (
     <Pressable
+      {...HOLDS_A_NAME}
       accessibilityHint="Opens their page"
-      accessibilityLabel={[props.displayName, props.handle ? `@${props.handle}` : null].filter(Boolean).join(", ")}
+      // A browser reads the name and @username it shows.
+      accessibilityLabel={process.env.EXPO_OS === "web" ? undefined : [props.displayName, props.handle ? `@${props.handle}` : null].filter(Boolean).join(", ")}
       accessibilityRole="button"
       onPress={() => {
         triggerNavigationHaptic();

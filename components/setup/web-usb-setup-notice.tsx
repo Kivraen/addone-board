@@ -17,9 +17,11 @@ import { isWideWebLayout, WIDE_PAGE } from "@/lib/web-layout";
 import { USB_SETUP_URL } from "@/lib/setup/hotspot-pairing";
 import { browserCanReachUsb, WEB_SETUP_URL } from "@/lib/web-setup";
 
+const TITLES = { add: "Set up your board", reconnect: "Reconnect your board", wifi: "Reset Wi‑Fi settings" };
+
 // Web only. The phone app sets a board up over the board's own Wi-Fi hotspot, which a
 // browser cannot join. Browsers use the USB setup page, served beside the web app.
-export function WebUsbSetupNotice({ kind }: { kind: "add" | "reconnect" }) {
+export function WebUsbSetupNotice({ kind }: { kind: "add" | "reconnect" | "wifi" }) {
   const router = useRouter();
   const [copied, setCopied] = useState(false);
   const wide = isWideWebLayout(useWindowDimensions().width);
@@ -58,7 +60,7 @@ export function WebUsbSetupNotice({ kind }: { kind: "add" | "reconnect" }) {
       <View style={{ gap: 26 }}>
         <StudioHeader
           left={<StudioBack onPress={close} />}
-          title={kind === "add" ? "Set up your board" : "Reconnect your board"}
+          title={TITLES[kind]}
         />
         <BoardBeside board={<BoardPhoto cells={startupMarkCells} palette={boardPalettes[0]} />} gap={26} onPhone={false}>
           {usb ? null : (

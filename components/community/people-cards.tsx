@@ -9,15 +9,20 @@ import Svg, { Defs, Path, RadialGradient, Rect, Stop } from "react-native-svg";
 import { BoardPhoto } from "@/components/board/board-photo";
 import { Icon } from "@/components/ui/icon";
 import { theme } from "@/constants/theme";
+import { accentOf, onAccent } from "@/lib/accent";
 import type { BoardStats } from "@/lib/board-stats";
+import { withAlpha } from "@/lib/color";
+import { HOLDS_A_NAME } from "@/lib/measure";
+import { SECTION_HEADING } from "@/lib/web-a11y";
 import type { BoardPalette, PixelCellState } from "@/types/addone";
 
 import { Avatar } from "./community-ui";
 
 const c = theme.colors;
-/** Home's green, for the numbers and for "done". */
-export const DONE = "#A5F6CE";
-const CARD = { borderRadius: 30, borderCurve: "continuous", overflow: "hidden", borderWidth: 1, borderColor: "#FFFFFF12", backgroundColor: "#0F1012" } as const;
+/** The frame of a card, also while it loads. */
+export const CARD = { borderRadius: 30, borderCurve: "continuous", overflow: "hidden", borderWidth: 1, borderColor: "#FFFFFF12", backgroundColor: "#0F1012" } as const;
+/** The space above a card's board and below it: the same on both sides. */
+export const CARD_AIR = 20;
 
 export interface PersonBoard {
   avatarUrl?: string | null;
@@ -62,11 +67,11 @@ function Light({ palette, card }: { palette: BoardPalette; card?: boolean }) {
   );
 }
 
-function Plot({ bars, fromBelow, gap, radius }: { bars: { height: number; on: boolean }[]; fromBelow?: boolean; gap: number; radius: number }) {
+function Plot({ accent, bars, fromBelow, gap, radius }: { accent: string; bars: { height: number; on: boolean }[]; fromBelow?: boolean; gap: number; radius: number }) {
   return (
     <View style={{ height: 18, flexDirection: "row", alignItems: fromBelow ? "flex-end" : "center", gap }}>
       {bars.map((bar, index) => (
-        <View key={index} style={{ flex: 1, height: bar.height, borderRadius: radius, backgroundColor: bar.on ? DONE : "#FFFFFF1F" }} />
+        <View key={index} style={{ flex: 1, height: bar.height, borderRadius: radius, backgroundColor: bar.on ? accent : "#FFFFFF1F" }} />
       ))}
     </View>
   );
@@ -75,21 +80,21 @@ function Plot({ bars, fromBelow, gap, radius }: { bars: { height: number; on: bo
 const run = (length: number, isOn: (index: number) => boolean, height: number) => Array.from({ length }, (_, index) => ({ on: isOn(index), height }));
 
 /** Home's three numbers for the board's mode, with their small charts. */
-function Numbers({ cells, large, stats }: { cells: PixelCellState[][]; large?: boolean; stats: BoardStats }) {
+function Numbers({ accent, cells, large, stats }: { accent: string; cells: PixelCellState[][]; large?: boolean; stats: BoardStats }) {
   // Lit days a column, the oldest at the left, over the weeks in use.
   const perColumn = useMemo(() => Array.from({ length: 21 }, (_, col) => cells.slice(0, 7).filter((row) => row[col] === "done").length), [cells]);
   const used = perColumn.reduce((last, count, col) => (count > 0 ? col + 1 : last), 1);
-  const trend = <Plot bars={perColumn.slice(0, 14).reverse().map((count) => ({ on: count > 0, height: 3 + count * 2 }))} fromBelow gap={2} radius={1.5} />;
+  const trend = <Plot accent={accent} bars={perColumn.slice(0, 14).reverse().map((count) => ({ on: count > 0, height: 3 + count * 2 }))} fromBelow gap={2} radius={1.5} />;
   const items: { label: string; plot: ReactNode; total?: number; value: number }[] =
     stats.mode === "simple"
       ? [
-          { label: "Streak", value: stats.streak, plot: <Plot bars={run(7, (index) => index >= 7 - stats.streak, 6)} gap={3} radius={3} /> },
+          { label: "Streak", value: stats.streak, plot: <Plot accent={accent} bars={run(7, (index) => index >= 7 - stats.streak, 6)} gap={3} radius={3} /> },
           { label: "Days logged", value: stats.daysLogged, plot: trend },
-          { label: "Last 30 days", value: stats.last30, total: 30, plot: <Plot bars={stats.last30Days.map((on) => ({ on, height: 13 }))} gap={1} radius={1} /> },
+          { label: "Last 30 days", value: stats.last30, total: 30, plot: <Plot accent={accent} bars={stats.last30Days.map((on) => ({ on, height: 13 }))} gap={1} radius={1} /> },
         ]
       : [
-          { label: "This week", value: stats.thisWeek, total: stats.thisWeekTarget, plot: <Plot bars={run(Math.max(1, stats.thisWeekTarget), (index) => index < stats.thisWeek, 6)} gap={3} radius={3} /> },
-          { label: "Weeks at goal", value: stats.weeksAtGoal, plot: <Plot bars={run(Math.min(24, Math.max(used, stats.weeksAtGoal)), (index) => index < stats.weeksAtGoal, 13)} gap={2} radius={1.5} /> },
+          { label: "This week", value: stats.thisWeek, total: stats.thisWeekTarget, plot: <Plot accent={accent} bars={run(Math.max(1, stats.thisWeekTarget), (index) => index < stats.thisWeek, 6)} gap={3} radius={3} /> },
+          { label: "Weeks at goal", value: stats.weeksAtGoal, plot: <Plot accent={accent} bars={run(Math.min(24, Math.max(used, stats.weeksAtGoal)), (index) => index < stats.weeksAtGoal, 13)} gap={2} radius={1.5} /> },
           { label: "Days logged", value: stats.daysLogged, plot: trend },
         ];
   const size = large ? 34 : 25;
@@ -110,23 +115,23 @@ function Numbers({ cells, large, stats }: { cells: PixelCellState[][]; large?: b
   );
 }
 
-function TodayLine({ done }: { done: boolean }) {
+function TodayLine({ accent, done }: { accent: string; done: boolean }) {
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
-      <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: done ? DONE : "#6C7076", boxShadow: done ? "0 0 9px #6FFFBFBA" : undefined }} />
-      <Text style={{ color: done ? DONE : c.textTertiary, fontSize: 14, lineHeight: 19, fontWeight: "500", letterSpacing: -0.1 }}>{done ? "Checked in today" : "Not yet today"}</Text>
+      <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: done ? accent : "#6C7076", boxShadow: done ? `0 0 9px ${withAlpha(accent, 0.6)}` : undefined }} />
+      <Text style={{ color: done ? accent : c.textTertiary, fontSize: 14, lineHeight: 19, fontWeight: "500", letterSpacing: -0.1 }}>{done ? "Checked in today" : "Not yet today"}</Text>
     </View>
   );
 }
 
 /** The check on a face: this person has done it today. */
-export function DoneBadge({ size = 20 }: { size?: number }) {
+export function DoneBadge({ color, size = 20 }: { /** Their board's accent. */ color: string; size?: number }) {
   return (
     <View
       pointerEvents="none"
-      style={{ position: "absolute", right: -3, bottom: -2, width: size, height: size, borderRadius: size / 2, alignItems: "center", justifyContent: "center", backgroundColor: DONE, borderWidth: 2.5, borderColor: c.bgBase }}
+      style={{ position: "absolute", right: -3, bottom: -2, width: size, height: size, borderRadius: size / 2, alignItems: "center", justifyContent: "center", backgroundColor: color, borderWidth: 2.5, borderColor: c.bgBase }}
     >
-      <Icon color={c.bgBase} name="check" size={size / 2} weight="semibold" />
+      <Icon color={onAccent(color)} name="check" size={size / 2} weight="semibold" />
     </View>
   );
 }
@@ -135,8 +140,10 @@ export function DoneBadge({ size = 20 }: { size?: number }) {
 function Who({ size, ...p }: Pick<PersonBoard, "avatarUrl" | "handle" | "name" | "onOpen"> & { size: number }) {
   return (
     <Pressable
+      {...HOLDS_A_NAME}
       accessibilityHint={p.onOpen ? "Opens their page" : undefined}
-      accessibilityLabel={[p.name, p.handle ? `@${p.handle}` : null].filter(Boolean).join(", ")}
+      // A browser reads the name and @username it shows.
+      accessibilityLabel={process.env.EXPO_OS === "web" ? undefined : [p.name, p.handle ? `@${p.handle}` : null].filter(Boolean).join(", ")}
       accessibilityRole={p.onOpen ? "button" : undefined}
       disabled={!p.onOpen}
       onPress={p.onOpen}
@@ -170,47 +177,48 @@ export function FriendCard({ action, ...p }: PersonBoard & { action?: ReactNode 
         <Who avatarUrl={p.avatarUrl} handle={p.handle} name={p.name} onOpen={p.onOpen} size={38} />
         {action}
       </View>
-      <Opens onPress={p.onOpen} top={12}>
-        <View style={{ paddingHorizontal: 14 }}>
-          <BoardPhoto cells={p.cells} palette={p.palette} reflection />
+      <Opens onPress={p.onOpen} top={CARD_AIR}>
+        <View style={{ paddingHorizontal: 14, paddingBottom: CARD_AIR }}>
+          <BoardPhoto cells={p.cells} palette={p.palette} />
         </View>
         <View style={{ gap: 16, paddingHorizontal: 20, paddingBottom: 20 }}>
           <View style={{ gap: 3 }}>
-            {p.done === undefined ? null : <TodayLine done={p.done} />}
+            {p.done === undefined ? null : <TodayLine accent={accentOf(p.palette)} done={p.done} />}
             <Text numberOfLines={2} style={{ color: c.textPrimary, fontSize: 27, lineHeight: 32, fontWeight: "600", letterSpacing: -0.9 }}>{p.habit}</Text>
           </View>
-          {p.stats ? <Numbers cells={p.cells} stats={p.stats} /> : null}
+          {p.stats ? <Numbers accent={accentOf(p.palette)} cells={p.cells} stats={p.stats} /> : null}
         </View>
       </Opens>
     </View>
   );
 }
 
-/** One thing worth knowing about a board. */
-function achievement(stats: BoardStats) {
-  const days = `${stats.daysLogged} ${stats.daysLogged === 1 ? "day" : "days"} logged`;
-  if (stats.mode === "simple") return stats.streak > 1 ? `${stats.streak} days in a row` : days;
-  return stats.weeksAtGoal > 1 ? `${stats.weeksAtGoal} weeks at goal` : days;
-}
-
-/** Everyone: what someone does, their board, then who it is and Follow. */
-export function MeetCard({ action, note, ...p }: PersonBoard & { action?: ReactNode; note?: string | null }) {
+/** Everyone: who it is and Follow, their board, then what they do and how long they have kept at it. */
+export function MeetCard({ action, keptUp, ...p }: Omit<PersonBoard, "stats"> & { action?: ReactNode; /** "54 days", "in 9 weeks"; null to say nothing. */ keptUp: { days: string; weeks: string } | null }) {
+  // It shares its line with the days: a long habit is a size smaller, so it shows whole.
+  const isLong = p.habit.length > 18;
   return (
     <View style={CARD}>
       <Light card palette={p.palette} />
-      <Opens onPress={p.onOpen} top={18}>
-        <View style={{ gap: 2, paddingHorizontal: 20 }}>
-          <Text numberOfLines={1} style={{ color: c.textPrimary, fontSize: 25, lineHeight: 31, fontWeight: "600", letterSpacing: -0.8 }}>{p.habit}</Text>
-          <Text numberOfLines={1} style={{ color: c.textSecondary, fontSize: 15, lineHeight: 20, letterSpacing: -0.2 }}>{note ?? (p.stats ? achievement(p.stats) : "Nothing on this board yet")}</Text>
-        </View>
-        <View style={{ paddingHorizontal: 13, paddingTop: 14 }}>
-          <BoardPhoto cells={p.cells} palette={p.palette} reflection />
-        </View>
-      </Opens>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 11, paddingLeft: 18, paddingRight: 16, paddingBottom: 16 }}>
-        <Who avatarUrl={p.avatarUrl} handle={p.handle} name={p.name} onOpen={p.onOpen} size={42} />
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 11, paddingLeft: 18, paddingRight: 16, paddingTop: 16 }}>
+        <Who avatarUrl={p.avatarUrl} handle={p.handle} name={p.name} onOpen={p.onOpen} size={38} />
         {action}
       </View>
+      <Opens onPress={p.onOpen} top={CARD_AIR}>
+        <View style={{ paddingHorizontal: 14, paddingBottom: CARD_AIR }}>
+          <BoardPhoto cells={p.cells} palette={p.palette} />
+        </View>
+        {/* One line from edge to edge, like the person above the board. */}
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 20, paddingBottom: 18 }}>
+          <Text numberOfLines={3} style={{ flex: 1, minWidth: 0, color: c.textPrimary, fontSize: isLong ? 20 : 24, lineHeight: isLong ? 25 : 29, fontWeight: "600", letterSpacing: isLong ? -0.55 : -0.75 }}>{p.habit}</Text>
+          {keptUp ? (
+            <View accessibilityLabel={`${keptUp.days} ${keptUp.weeks}`} accessible style={{ flexShrink: 0, alignItems: "flex-end" }}>
+              <Text style={{ color: c.textPrimary, fontSize: 16, lineHeight: 20, fontWeight: "600", letterSpacing: -0.3, fontVariant: ["tabular-nums"] }}>{keptUp.days}</Text>
+              <Text style={{ color: c.textTertiary, fontSize: 14, lineHeight: 18, letterSpacing: -0.1, fontVariant: ["tabular-nums"] }}>{keptUp.weeks}</Text>
+            </View>
+          ) : null}
+        </View>
+      </Opens>
     </View>
   );
 }
@@ -250,6 +258,7 @@ export function FriendLine({ onMore, ...p }: PersonBoard & { /** Their menu: by 
   const onPress = p.onOpen ?? onMore;
   return (
     <Pressable
+      {...HOLDS_A_NAME}
       accessibilityActions={onMore ? [{ name: "longpress", label: "More" }] : undefined}
       accessibilityHint={p.onOpen ? "Opens their page" : onMore ? "Opens the menu" : undefined}
       accessibilityLabel={[p.name, p.handle ? `@${p.handle}` : null, p.habit, p.done ? "checked in today" : "not yet today"].filter(Boolean).join(", ")}
@@ -262,7 +271,7 @@ export function FriendLine({ onMore, ...p }: PersonBoard & { /** Their menu: by 
     >
       <View>
         <Avatar name={p.name} size={50} url={p.avatarUrl} />
-        {p.done ? <DoneBadge /> : null}
+        {p.done ? <DoneBadge color={accentOf(p.palette)} /> : null}
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text numberOfLines={1} style={{ color: c.textPrimary, fontSize: 17, lineHeight: 22, fontWeight: "600", letterSpacing: -0.4 }}>{p.name}</Text>
@@ -288,11 +297,11 @@ export function PersonHero({ note, ...p }: Pick<PersonBoard, "cells" | "done" | 
       </View>
       <View style={{ gap: 24, marginTop: 6 }}>
         <View style={{ gap: 4 }}>
-          {p.done === undefined ? null : <TodayLine done={p.done} />}
-          <Text accessibilityRole="header" style={{ color: c.textPrimary, fontSize: 38, lineHeight: 44, fontWeight: "600", letterSpacing: -1.4 }}>{p.habit}</Text>
+          {p.done === undefined ? null : <TodayLine accent={accentOf(p.palette)} done={p.done} />}
+          <Text {...SECTION_HEADING} accessibilityRole="header" style={{ color: c.textPrimary, fontSize: 38, lineHeight: 44, fontWeight: "600", letterSpacing: -1.4 }}>{p.habit}</Text>
           {note ? <Text style={{ color: c.textTertiary, fontSize: 15, lineHeight: 20 }}>{note}</Text> : null}
         </View>
-        {p.stats ? <Numbers cells={p.cells} large stats={p.stats} /> : null}
+        {p.stats ? <Numbers accent={accentOf(p.palette)} cells={p.cells} large stats={p.stats} /> : null}
       </View>
     </View>
   );
@@ -301,7 +310,7 @@ export function PersonHero({ note, ...p }: Pick<PersonBoard, "cells" | "done" | 
 /** A heading over a part of People. */
 export function PeopleHeading({ children }: { children: string }) {
   return (
-    <Text accessibilityRole="header" style={{ color: c.textPrimary, fontSize: 20, lineHeight: 25, fontWeight: "600", letterSpacing: -0.55 }}>
+    <Text {...SECTION_HEADING} accessibilityRole="header" style={{ color: c.textPrimary, fontSize: 20, lineHeight: 25, fontWeight: "600", letterSpacing: -0.55 }}>
       {children}
     </Text>
   );

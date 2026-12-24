@@ -171,6 +171,7 @@ grant execute on all functions in schema storage to postgres, anon, authenticate
 -- Auth: GoTrue is not running, so add the pieces of its schema that the
 -- account deletion functions use.
 alter table auth.users add column if not exists banned_until timestamptz;
+alter table auth.users add column if not exists email_confirmed_at timestamptz;
 
 create table if not exists auth.sessions (
   id uuid primary key default gen_random_uuid(),

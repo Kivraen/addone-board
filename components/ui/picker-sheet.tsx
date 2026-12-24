@@ -4,6 +4,7 @@ import { useReducedMotion } from "react-native-reanimated";
 
 import { BarButton } from "@/components/app/studio-controls";
 import { theme } from "@/constants/theme";
+import { SECTION_HEADING } from "@/lib/web-a11y";
 
 const IS_IOS = process.env.EXPO_OS === "ios";
 
@@ -31,7 +32,7 @@ export function PickerSheet({ children, onClose, title, visible }: { children: R
           }}
         >
           <View style={{ alignItems: "center", flexDirection: "row", justifyContent: "space-between" }}>
-            <Text accessibilityRole="header" style={{ color: theme.colors.textPrimary, fontSize: 24, lineHeight: 29, fontWeight: "600", letterSpacing: -0.6 }}>
+            <Text {...SECTION_HEADING} accessibilityRole="header" style={{ color: theme.colors.textPrimary, fontSize: 24, lineHeight: 29, fontWeight: "600", letterSpacing: -0.6 }}>
               {title}
             </Text>
             <BarButton icon="close" label="Close" onPress={onClose} />

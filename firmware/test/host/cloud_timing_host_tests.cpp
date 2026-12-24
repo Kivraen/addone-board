@@ -4,12 +4,11 @@
 // Argument: the firmware folder (reads the sources that must apply the rule).
 
 #include <cstdio>
-#include <fstream>
-#include <sstream>
 #include <string>
 
 #include "cloud_poll.h"
 #include "cloud_timing.h"
+#include "source_text.h"
 
 namespace {
 
@@ -24,32 +23,6 @@ int gFailures = 0;
       std::printf("  FAIL %s (%s:%d)\n", #condition, __FILE__, __LINE__);             \
     }                                                                                 \
   } while (0)
-
-std::string readFile(const std::string& path) {
-  std::ifstream in(path);
-  std::stringstream buffer;
-  buffer << in.rdbuf();
-  return buffer.str();
-}
-
-size_t count(const std::string& text, const std::string& needle) {
-  size_t found = 0;
-  for (size_t at = text.find(needle); at != std::string::npos; at = text.find(needle, at + needle.size())) {
-    ++found;
-  }
-  return found;
-}
-
-// The text of the function whose definition starts with `signature`, up to the
-// next definition at column 0.
-std::string functionBody(const std::string& source, const std::string& signature) {
-  const size_t start = source.find(signature);
-  if (start == std::string::npos) {
-    return "";
-  }
-  const size_t end = source.find("\n}\n", start);
-  return source.substr(start, end == std::string::npos ? std::string::npos : end - start);
-}
 
 // Rule 1: the values. The framework default handshake timeout (120 s) is what
 // held presses for two minutes; one failing call now blocks for well under a

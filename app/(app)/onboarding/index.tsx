@@ -3,12 +3,13 @@ import { LiveBoard } from "@/components/board/live-board";
 import { StatusBar } from "expo-status-bar";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, InteractionManager, View } from "react-native";
+import { ActivityIndicator, View } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 
 import { ScreenFrame } from "@/components/layout/screen-frame";
 import {
   SetupActionButton as ActionButton,
+  SetupBodyText,
   SetupBottomActionBar,
   SetupError,
   SetupFeedbackOverlay,
@@ -39,6 +40,7 @@ import { useDeviceAp } from "@/hooks/use-device-ap";
 import { useOnboarding } from "@/hooks/use-onboarding";
 import { useSetupFlowController } from "@/hooks/use-setup-flow-controller";
 import { newBoardShownCopy, newBoardVisibility } from "@/lib/community/rules";
+import { plainProblem } from "@/lib/device-command-messages";
 import { listReplacementRestoreCandidates } from "@/lib/device-recovery";
 import { STARTUP_MARK_COLOR, startupMarkCells } from "@/lib/startup-mark";
 import {
@@ -48,6 +50,7 @@ import {
   getDraftPalette,
   sanitizeCustomPalette,
 } from "@/lib/device-settings";
+import { zoneCheckFor } from "@/lib/board-time-zones";
 import { readCurrentPhoneTimezone, resolvePhoneTimezoneForDevice } from "@/lib/device-timezone";
 import { boardSupportsModes } from "@/lib/board-recipe";
 import {
@@ -56,6 +59,7 @@ import {
   normalizeMinimumGoalForSave,
 } from "@/lib/habit-details";
 import { analytics } from "@/lib/observability";
+import { whenIdle } from "@/lib/when-idle";
 import { useAppUiStore } from "@/store/app-ui-store";
 import { AddOneDevice, BoardMode, BoardPalette, RestoreChoice, SetupFlowStage } from "@/types/addone";
 
@@ -195,7 +199,11 @@ function OnboardingScreen() {
   const [weeklyTarget, setWeeklyTarget] = useState(DEFAULT_WEEKLY_TARGET);
   // Goal comes first, as in the first App Store version; Simple is a choice.
   const [habitModeChoice, setHabitModeChoice] = useState<BoardMode>("goal");
-  const [timezoneInput, setTimezoneInput] = useState(phoneTimezoneResolution.resolvedValue);
+  // The claim is made before the board has said what it knows; what is saved with the habit comes after.
+  const timezoneInput = useMemo(
+    () => resolvePhoneTimezoneForDevice(phoneTimezone, new Date(), zoneCheckFor(activeDevice)).resolvedValue,
+    [activeDevice, phoneTimezone],
+  );
   const [paletteId, setPaletteId] = useState("classic");
   const [customPalette, setCustomPalette] = useState<Partial<BoardPalette>>(sanitizeCustomPalette());
   const [restoreChoice, setRestoreChoice] = useState<RestoreChoice | null>(null);
@@ -219,7 +227,6 @@ function OnboardingScreen() {
     setMinimumGoalInput("");
     setWeeklyTarget(DEFAULT_WEEKLY_TARGET);
     setHabitModeChoice("goal");
-    setTimezoneInput(phoneTimezoneResolution.resolvedValue);
     setPaletteId("classic");
     setCustomPalette(sanitizeCustomPalette());
   }
@@ -286,7 +293,7 @@ function OnboardingScreen() {
     }
 
     let cancelled = false;
-    const interaction = InteractionManager.runAfterInteractions(() => {
+    const callOff = whenIdle(() => {
       if (cancelled) {
         return;
       }
@@ -297,7 +304,7 @@ function OnboardingScreen() {
 
     return () => {
       cancelled = true;
-      interaction.cancel();
+      callOff();
     };
   }, [autoStartPending, isBusy, isOnboardingLoading, session]);
 
@@ -454,23 +461,29 @@ function OnboardingScreen() {
             ? 4
             : undefined;
 
+  // A new function on every render: as a dependency, each answer would start the next read at once.
+  const refreshDevicesRef = useRef(refreshDevices);
+  useEffect(() => {
+    refreshDevicesRef.current = refreshDevices;
+  });
+
   useEffect(() => {
     if (controller.stage !== "reconnecting_board" && controller.stage !== "restoring_board") {
       return;
     }
 
     const probeDeviceId = session?.deviceId ?? activeDevice?.id ?? null;
-    void refreshDevices({ probeDeviceId }).catch((error) => {
+    void refreshDevicesRef.current({ probeDeviceId }).catch((error) => {
       console.warn("[onboarding] refreshDevices failed", error);
     });
     const intervalId = setInterval(() => {
-      void refreshDevices({ probeDeviceId }).catch((error) => {
+      void refreshDevicesRef.current({ probeDeviceId }).catch((error) => {
         console.warn("[onboarding] refreshDevices failed", error);
       });
     }, ONBOARDING_DEVICE_REFRESH_MS);
 
     return () => clearInterval(intervalId);
-  }, [activeDevice?.id, controller.stage, refreshDevices, session?.deviceId]);
+  }, [activeDevice?.id, controller.stage, session?.deviceId]);
 
   async function handleStartSession() {
     try {
@@ -481,7 +494,7 @@ function OnboardingScreen() {
         hardwareProfileHint: "addone-v1",
       });
     } catch (error) {
-      setSetupError(error instanceof Error ? error.message : "Failed to start setup.");
+      setSetupError(plainProblem(error, "Failed to start setup."));
     }
   }
 
@@ -581,7 +594,7 @@ function OnboardingScreen() {
     } catch (error) {
       setCompletionPhase("idle");
       setIsFinishingSetup(false);
-      setSetupError(error instanceof Error ? error.message : "Failed to finish setup.");
+      setSetupError(plainProblem(error, "Failed to finish setup."));
     }
   }
 
@@ -625,7 +638,7 @@ function OnboardingScreen() {
       completeOnboardingRouteHome();
     } catch (error) {
       setCompletionPhase("idle");
-      setSetupError(error instanceof Error ? error.message : "We couldn't restore the previous board.");
+      setSetupError(plainProblem(error, "We couldn't restore the previous board."));
     }
   }
 
@@ -698,7 +711,7 @@ function OnboardingScreen() {
     }
 
     if (shouldClearTerminalSession) {
-      InteractionManager.runAfterInteractions(() => {
+      whenIdle(() => {
         clearLocalOnboardingSession();
       });
     }
@@ -844,6 +857,7 @@ function OnboardingScreen() {
                 title="Join AddOne Wi‑Fi"
               />
               <SetupNumberedSteps steps={ONBOARDING_JOIN_DEVICE_AP_STEPS} />
+              <SetupBodyText>No AddOne- network? Unplug the board, plug it back in and wait half a minute.</SetupBodyText>
             </SetupStageLayout>
           </SetupStageScene>
         ) : null}
@@ -895,6 +909,7 @@ function OnboardingScreen() {
                 <SettingsGroup title={replacementRestoreCandidates.length > 1 ? "Board to replace" : "Your other board"}>
                   {replacementRestoreCandidates.map((candidate) => (
                     <SettingsChoiceRow
+                      holdsName
                       key={candidate.boardId}
                       onPress={() => setSelectedRestoreBoardId(candidate.boardId)}
                       selected={candidate.boardId === selectedRestoreCandidate.boardId}

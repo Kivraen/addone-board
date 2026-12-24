@@ -13,6 +13,7 @@ const SOURCES = [
   "types/addone.ts",
   "constants/palettes.ts",
   "lib/board-layout.ts",
+  "lib/board-art/settings.ts",
   "lib/board-recipe.ts",
   "lib/celebration-transitions.ts",
   "lib/device-connection.ts",
@@ -273,11 +274,14 @@ test("an owned device maps to the full AddOneDevice shape", () => {
     boardMode: "goal",
     dayLog: null,
     animationCaps: 0,
+    knowsTimeZones: false,
     recipeCaps: 0,
     accountRemovalDeadlineAt: null,
     accountRemovalMode: null,
     accountRemovalRequestedAt: null,
     accountRemovalState: "active",
+    art: null,
+    artCaps: 0,
     autoBrightness: true,
     boardId: BOARD_ID,
     brightness: 70,
@@ -340,6 +344,7 @@ test("a shared board maps to the full SharedBoard shape", () => {
     dayLog: null,
     ownerUserId: "user-owner",
     animationCaps: 0,
+    knowsTimeZones: false,
     recipeCaps: 0,
     celebrationDwellSeconds: 6,
     celebrationEnabled: false,
@@ -848,7 +853,7 @@ for (const testCase of metricsNullCases) {
 // ---------------------------------------------------------------------------
 
 const FRESH = 10 * SECONDS; // within the 60 s heartbeat
-const LATE = 65 * SECONDS; // past the heartbeat, inside the 15 s grace
+const LATE = 72 * SECONDS; // past the heartbeat, inside the 15 s grace
 const GONE = 80 * SECONDS; // past heartbeat + grace
 
 const syncStateCases = [
@@ -1066,6 +1071,14 @@ for (const testCase of parityCases) {
   });
 }
 
+for (const name of ["constructor", "toString", "__proto__", "no such palette"]) {
+  test(`a board stored with the palette name "${name}" is shown in the classic colors`, () => {
+    const device = makeDeviceRow({ palette_preset: name });
+    assert.equal(mapOwned({ device, metrics: [], snapshots: [] }).device.paletteId, "classic");
+    assert.equal(mapShared({ device, metrics: [], snapshots: [] }).board.paletteId, "classic");
+  });
+}
+
 test("a snapshot from an earlier week is projected onto this week and flagged for refresh (owner only)", () => {
   const snapshot = makeSnapshotRow({ current_week_start: "2026-03-30", markDayIndex: 4, today_row: 6 });
   const owned = mapOwned({ device: makeDeviceRow({ last_runtime_revision: 0 }), snapshots: [snapshot] }).device;
@@ -1204,6 +1217,7 @@ test("owned devices: account removal columns pass through", () => {
 const deviceColumnCases = [
   { name: "unknown palette preset", device: { palette_preset: "does-not-exist" }, expected: { paletteId: "classic" } },
   { name: "known palette preset", device: { palette_preset: "amber" }, expected: { paletteId: "amber" } },
+  { name: "only real colors of a custom palette", device: { palette_custom: { dayOn: null, dayOff: 7, weekFail: "red", weekSuccess: "#abcdef" } }, expected: { customPalette: { weekSuccess: "#abcdef" } } },
   { name: "custom palette object", device: { palette_custom: { dayOn: "#112233" } }, expected: { customPalette: { dayOn: "#112233" } } },
   { name: "custom palette null", device: { palette_custom: null }, expected: { customPalette: {} } },
   { name: "custom palette array", device: { palette_custom: ["#112233"] }, expected: { customPalette: {} } },
@@ -1438,6 +1452,7 @@ test("the mapping module imports nothing from React, React Native, Supabase, zus
   const valueImports = [...source.matchAll(/^import (?!type )[^;]*? from "([^"]+)";/gms)].map((match) => match[1]);
   assert.deepEqual(valueImports.sort(), [
     "@/constants/palettes",
+    "@/lib/board-art/settings",
     "@/lib/board-recipe",
     "@/lib/celebration-transitions",
     "@/lib/device-connection",
@@ -1478,4 +1493,10 @@ test("a board row with recipe_engine >= 1 can switch modes even before its snaps
   const { device: mapped } = mapOwned({ device, metrics: [makeMetricsRow()], snapshots: [makeSnapshotRow()] });
   assert.equal(mapped.boardMode, "goal");
   assert.equal(mapped.recipeCaps, 1);
+});
+
+test("only a board that names its time zone table is offered every zone", () => {
+  const knows = (settings) => mapOwned({ device: makeDeviceRow(), metrics: [makeMetricsRow()], snapshots: [{ ...makeSnapshotRow({ markDayIndex: 1 }), settings }] }).device.knowsTimeZones;
+  assert.equal(knows({ tz_table: "2026f" }), true);
+  assert.equal(knows({ timezone: "Europe/Berlin" }), false);
 });

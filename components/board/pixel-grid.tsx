@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
 import { useWindowDimensions, Pressable, Text, View } from "react-native";
 import Animated, {
   FadeIn,
@@ -12,13 +12,23 @@ import Animated, {
 
 import { theme } from "@/constants/theme";
 import { withAlpha } from "@/lib/color";
+import { gridStep } from "@/lib/web-a11y";
 import { BoardPalette, HighlightTarget, PixelCellState, PixelGridMode } from "@/types/addone";
 
 interface PixelGridProps {
   availableWidth?: number;
   availableHeight?: number;
   cells: PixelCellState[][];
+  /** A line over the grid: the dates of the selected column. */
+  caption?: string | null;
+  /** A date over each column. */
+  columnLabels?: string[];
+  /** A column was pressed, or on a computer reached with the pointer or the keys. */
+  onColumn?: (col: number) => void;
+  selectedColumn?: number;
   footerHint?: string | null;
+  /** What a screen reader calls a day, such as "Monday, December 21". */
+  cellName?: (row: number, col: number) => string | null;
   isCellLocked?: (row: number, col: number) => boolean;
   palette: BoardPalette;
   mode: PixelGridMode;
@@ -34,9 +44,14 @@ interface PixelGridProps {
   rowLabels?: string[];
   /** False for a Simple board: row 7 holds days and can be tapped like the rest. */
   statusRow?: boolean;
+  /** Where the Tab key enters the grid in a browser; the arrow keys lead on from there. */
+  tabCell?: HighlightTarget;
 }
 
 const ROW_LABEL_WIDTH = 46;
+const CAPTION_HEIGHT = 44;
+const COLUMN_LABEL_HEIGHT = 18;
+const FIRST_CELL: HighlightTarget = { row: 0, col: 0 };
 
 function PendingPulse({ cellSize }: { cellSize: number }) {
   const opacity = useSharedValue(0.24);
@@ -76,8 +91,8 @@ function PendingPulse({ cellSize }: { cellSize: number }) {
           left: -2,
           borderRadius: Math.max(6, Math.floor(cellSize * 0.34)),
           borderWidth: 1,
-          borderColor: withAlpha(theme.colors.accentAmber, 0.9),
-          backgroundColor: withAlpha(theme.colors.accentAmber, 0.14),
+          borderColor: withAlpha(theme.colors.accent, 0.9),
+          backgroundColor: withAlpha(theme.colors.accent, 0.14),
         },
         animatedStyle,
       ]}
@@ -230,13 +245,17 @@ function LitPixelDiffuser({ cellSize, fill }: { cellSize: number; fill: string }
 export function PixelGrid({
   availableWidth,
   availableHeight,
+  caption,
   cells,
+  cellName,
+  columnLabels,
   footerHint,
   isCellLocked,
   palette,
   mode,
   highlightToday,
   maxWidth,
+  onColumn,
   onLockedCellPress,
   pendingPulse = null,
   onCellPress,
@@ -244,8 +263,11 @@ export function PixelGrid({
   showFooterHint = true,
   showWeekNumbers = false,
   rowLabels,
+  selectedColumn,
   statusRow = true,
+  tabCell = FIRST_CELL,
 }: PixelGridProps) {
+  const [tabStop, setTabStop] = useState(tabCell);
   const { width } = useWindowDimensions();
   const unclampedWidth = availableWidth ?? width - 48;
   const resolvedWidth = (maxWidth ? Math.min(unclampedWidth, maxWidth) : unclampedWidth) - (rowLabels ? ROW_LABEL_WIDTH : 0);
@@ -257,14 +279,52 @@ export function PixelGrid({
   // In a browser the hint counts as part of the grid, so the frame around it holds both.
   const hintInside = hasFooterHint && process.env.EXPO_OS === "web";
   const heightBoundCellSize =
-    availableHeight !== undefined ? Math.floor((availableHeight - (hintInside ? 32 : 0) - gap * 7) / 8) : Number.POSITIVE_INFINITY;
+    availableHeight !== undefined ? Math.floor((availableHeight - (hintInside ? 32 : 0) - (caption ? CAPTION_HEIGHT : 0) - (columnLabels ? COLUMN_LABEL_HEIGHT + gap : 0) - gap * 7) / 8) : Number.POSITIVE_INFINITY;
   const cellSize = Math.max(narrow ? 6 : 10, Math.min(widthBoundCellSize, heightBoundCellSize));
   const boardWidth = cellSize * 21 + gap * 20;
   const boardHeight = cellSize * 8 + gap * 7;
 
+  // In a browser 147 days would be 147 presses of Tab, so the grid is one stop with arrow keys inside.
+  const oneStop = process.env.EXPO_OS === "web" && mode === "edit" && !readOnly;
+  const gridKeys = oneStop
+    ? {
+        "aria-label": "Days. Move with the arrow keys.",
+        onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+          if (event.altKey || event.ctrlKey || event.metaKey) return;
+          const next = gridStep(event.key, tabStop.row, tabStop.col, statusRow ? 7 : 8, 21);
+          if (!next) return;
+          event.preventDefault();
+          setTabStop(next);
+          event.currentTarget.querySelector<HTMLElement>(`[data-cell="${next.row}-${next.col}"]`)?.focus();
+        },
+        role: "group",
+      }
+    : null;
+
+  // "Dec 21" needs about 38 points: on smaller lights every second column has its date.
+  const showsLabel = (col: number) =>
+    col === selectedColumn || cellSize >= 38 || (col % 2 === 0 && Math.abs(col - (selectedColumn ?? -2)) !== 1);
+
   return (
     <Animated.View entering={mode === "display" ? undefined : FadeIn.duration(theme.motion.board.duration)} style={{ height: hintInside ? undefined : boardHeight, width: boardWidth, marginLeft: rowLabels ? ROW_LABEL_WIDTH : 0 }}>
-      <View style={{ gap, width: boardWidth }}>
+      {caption ? (
+        <Text style={{ height: CAPTION_HEIGHT, color: theme.colors.textPrimary, fontSize: 20, lineHeight: 26, fontWeight: "600", letterSpacing: -0.4 }}>{caption}</Text>
+      ) : null}
+      {columnLabels ? (
+        // Each day says its own date to a screen reader.
+        <View aria-hidden style={{ flexDirection: "row", gap, height: COLUMN_LABEL_HEIGHT, marginBottom: gap }}>
+          {columnLabels.map((label, col) => (
+            <View key={`date-${col}`} style={{ width: cellSize, alignItems: "center" }}>
+              {showsLabel(col) ? (
+                <Text numberOfLines={1} style={{ width: 60, maxWidth: 60, color: col === selectedColumn ? theme.colors.textPrimary : theme.colors.textTertiary, fontSize: 11, lineHeight: 16, textAlign: "center" }}>
+                  {label}
+                </Text>
+              ) : null}
+            </View>
+          ))}
+        </View>
+      ) : null}
+      <View {...(gridKeys as object | null)} style={{ gap, width: boardWidth }}>
         {cells.map((row, rowIndex) => (
           <View key={`row-${rowIndex}`} style={{ flexDirection: "row", gap }}>
             {rowLabels?.[rowIndex] ? (
@@ -318,7 +378,7 @@ export function PixelGrid({
                     left: -2,
                     borderRadius: Math.max(6, Math.floor(cellSize * 0.34)),
                     borderWidth: 1,
-                    borderColor: withAlpha(theme.colors.accentAmber, 0.88),
+                    borderColor: withAlpha(theme.colors.accent, 0.88),
                   }}
                 />
               ) : null;
@@ -353,19 +413,34 @@ export function PixelGrid({
 
               const dayName = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][rowIndex] ?? `Row ${rowIndex + 1}`;
               const status = lit ? "completed" : "empty";
-              const lockedSuffix = locked ? ", locked" : "";
+              const lockedSuffix = locked ? ", before your habit started" : "";
+              const name = cellName?.(rowIndex, colIndex);
               // A Simple board has no weekdays per row: name the cell by its place.
-              const cellAccessibilityLabel = statusRow
+              const cellAccessibilityLabel = name
+                ? `${name}, ${status}${lockedSuffix}`
+                : statusRow
                 ? `${dayName}, week ${colIndex + 1}, ${status}${lockedSuffix}`
                 : `Column ${colIndex + 1}, day ${rowIndex + 1}, ${status}${lockedSuffix}`;
 
               return (
                 <Pressable
+                  {...(oneStop
+                    ? {
+                        dataSet: { cell: `${rowIndex}-${colIndex}` },
+                        onFocus: () => {
+                          setTabStop({ row: rowIndex, col: colIndex });
+                          onColumn?.(colIndex);
+                        },
+                        onHoverIn: () => onColumn?.(colIndex),
+                        tabIndex: tabStop.row === rowIndex && tabStop.col === colIndex ? (0 as const) : (-1 as const),
+                      }
+                    : null)}
                   key={`cell-${rowIndex}-${colIndex}`}
                   accessibilityRole="button"
                   accessibilityLabel={cellAccessibilityLabel}
-                  accessibilityState={{ disabled: locked, selected: lit }}
+                  accessibilityState={{ disabled: locked && !onLockedCellPress, selected: lit }}
                   onPress={() => {
+                    onColumn?.(colIndex);
                     if (locked) {
                       onLockedCellPress?.(rowIndex, colIndex);
                       return;

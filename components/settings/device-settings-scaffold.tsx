@@ -13,7 +13,9 @@ import { useDeviceSettingsDraft } from "@/hooks/use-device-settings-draft";
 import { withAlpha } from "@/lib/color";
 import { isDeviceControlReady } from "@/lib/device-recovery";
 import { deviceSettingsPath } from "@/lib/device-routes";
+import { HOLDS_A_NAME } from "@/lib/measure";
 import { isWideWebLayout, WIDE_PAGE } from "@/lib/web-layout";
+import { SECTION_HEADING } from "@/lib/web-a11y";
 import { AddOneDevice } from "@/types/addone";
 
 // iOS and browsers draw the header in the page; Android uses the stack header.
@@ -47,7 +49,7 @@ function HeaderActionButton({
     >
       <Text
         style={{
-          color: disabled ? theme.colors.textTertiary : theme.colors.accentAmber,
+          color: disabled ? theme.colors.textTertiary : theme.colors.accent,
           fontFamily: theme.typography.label.fontFamily,
           fontSize: theme.typography.label.fontSize,
           lineHeight: theme.typography.label.lineHeight,
@@ -65,7 +67,7 @@ export function SettingsFieldLabel({ children }: PropsWithChildren) {
 
 export function SettingsSectionTitle({ children }: PropsWithChildren) {
   return (
-    <Text accessibilityRole="header" style={{ color: theme.colors.textSecondary, fontSize: 15, lineHeight: 20, fontWeight: "500", letterSpacing: -0.15 }}>
+    <Text {...SECTION_HEADING} accessibilityRole="header" style={{ color: theme.colors.textSecondary, fontSize: 15, lineHeight: 20, fontWeight: "500", letterSpacing: -0.15 }}>
       {children}
     </Text>
   );
@@ -114,6 +116,7 @@ export function SettingsRow({
   busy = false,
   destructive = false,
   detail,
+  holdsName = false,
   onPress,
   plain = false,
   title,
@@ -124,6 +127,8 @@ export function SettingsRow({
   destructive?: boolean;
   /** A line under the title, only when the title does not say enough. */
   detail?: string;
+  /** The title is something a person typed. */
+  holdsName?: boolean;
   onPress?: () => void;
   /** Acts on the spot, so it has no arrow. */
   plain?: boolean;
@@ -133,14 +138,16 @@ export function SettingsRow({
   value?: string;
 }) {
   const opens = Boolean(onPress) && !destructive && !plain;
+  // A short value is always whole: beside a long title, the title takes a second line. A long one is cut.
+  const keepsValue = Boolean(value && !trailing && (holdsName || value.length <= 12));
   const body = (
     <View style={{ minHeight: 54, paddingVertical: 11, flexDirection: "row", alignItems: "center", gap: 14 }}>
-      <View style={{ flexGrow: 1, flexShrink: detail || !value ? 1 : 0, gap: 2, maxWidth: "100%" }}>
+      <View style={{ flexGrow: 1, flexShrink: detail || !value || keepsValue ? 1 : 0, gap: 2, maxWidth: "100%" }}>
         <Text style={{ color: destructive ? theme.colors.statusErrorMuted : theme.colors.textPrimary, fontSize: 17, lineHeight: 22, letterSpacing: -0.35 }}>{title}</Text>
         {detail ? <SettingsNote>{detail}</SettingsNote> : null}
       </View>
       {value || trailing || busy || opens ? (
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: value ? 1 : 0, maxWidth: "62%" }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: value && !keepsValue ? 1 : 0, maxWidth: "62%" }}>
           {value ? (
             <Text numberOfLines={1} style={{ flexShrink: 1, color: theme.colors.textTertiary, fontSize: 17, lineHeight: 22, letterSpacing: -0.35 }}>
               {value}
@@ -158,7 +165,7 @@ export function SettingsRow({
   );
   if (!onPress) return body;
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}>
+    <Pressable {...(holdsName ? HOLDS_A_NAME : null)} accessibilityRole="button" onPress={onPress} style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}>
       {body}
     </Pressable>
   );
@@ -172,6 +179,7 @@ export function SettingsSwitchRow({ detail, disabled, onChange, title, value }: 
 export function SettingsChoiceRow({
   detail,
   disabled,
+  holdsName = false,
   onPress,
   selected,
   title,
@@ -179,6 +187,8 @@ export function SettingsChoiceRow({
 }: {
   detail?: string;
   disabled?: boolean;
+  /** The title is something a person typed. */
+  holdsName?: boolean;
   onPress: () => void;
   selected: boolean;
   title: string;
@@ -186,6 +196,7 @@ export function SettingsChoiceRow({
 }) {
   return (
     <Pressable
+      {...(holdsName ? HOLDS_A_NAME : null)}
       accessibilityLabel={detail ? `${title}, ${detail}` : title}
       accessibilityRole="radio"
       accessibilityState={{ checked: selected, disabled }}

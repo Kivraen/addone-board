@@ -172,11 +172,14 @@ RamStorage backToRamStorage(RamStorageSteps& steps);
 // A set-up board left in setup with the hotspot after an attempt ended
 // (FirmwareApp): back to tracking, whose reconnect policy retries the saved
 // network for ever (ReconnectPolicy), once nobody has used it for this long.
-// A hotspot the owner opened with the button never closes by itself.
+// A hotspot the owner opened waits longer, and closes after half an hour even
+// with a phone still joined; an attempt starts both waits again.
 constexpr uint32_t kHotspotIdleReturnMs = 5UL * 60UL * 1000UL;
+constexpr uint32_t kOwnerHotspotIdleReturnMs = 10UL * 60UL * 1000UL;
+constexpr uint32_t kOwnerHotspotMaxMs = 30UL * 60UL * 1000UL;
 class HotspotSession {
 public:
-  // The hotspot opened; byOwner: the owner's button. Sticks for the session.
+  // The hotspot opened; byOwner: the button or the app. Sticks for the session.
   void opened(bool byOwner, uint32_t nowMs);
   // An attempt ended and the board stays in setup.
   void attemptEnded(bool boardSetUp, uint32_t nowMs);
@@ -193,6 +196,7 @@ private:
   bool ownerRequested_ = false;
   bool armed_ = false;
   uint32_t idleSinceMs_ = 0;
+  uint32_t startedAtMs_ = 0;
 };
 
 // The steady-state reconnect policy (FirmwareApp: Tracking, TimeInvalid,

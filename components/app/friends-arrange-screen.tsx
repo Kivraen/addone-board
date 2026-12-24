@@ -1,4 +1,4 @@
-import { useFocusEffect } from "@react-navigation/native";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { Stack, useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import { Pressable, useWindowDimensions, View } from "react-native";
@@ -13,6 +13,7 @@ import { useCommunityActions } from "@/hooks/use-community";
 import { useFriends } from "@/hooks/use-friends";
 import { useFriendsBoardOrder } from "@/hooks/use-friends-board-order";
 import { useIsMountedRef } from "@/hooks/use-is-mounted-ref";
+import { plainProblem } from "@/lib/device-command-messages";
 import { showDialog } from "@/lib/dialog";
 import { showProblem } from "@/lib/problem-dialog";
 import { shouldHoldFriendsEmptyState } from "@/lib/friends-state";
@@ -171,7 +172,7 @@ export function FriendsArrangeScreen() {
                 triggerPrimaryActionFailureHaptic();
                 showProblem(
                   "The board wasn’t removed",
-                  error instanceof Error ? error.message : "Try again.",
+                  plainProblem(error, "Try again."),
                   error,
                 );
               } finally {

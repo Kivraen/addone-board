@@ -1,3 +1,5 @@
+import type { BoardArtReport } from "@/lib/board-art/settings";
+
 export type SyncState = "online" | "syncing" | "offline";
 export type DeviceHistoryFreshnessState = "fully_settled" | "mirror_pending" | "projected_stale";
 export type RewardType = "clock" | "paint";
@@ -153,6 +155,12 @@ export interface AddOneDevice {
   recipeCaps?: number;
   /** 1 when the board's firmware has the newer friend animations (snapshot settings.animation_caps). */
   animationCaps?: number;
+  /** The board follows every time zone, not only the short list (snapshot settings.tz_table). */
+  knowsTimeZones?: boolean;
+  /** 1 when the board can show art after a check-in (snapshot settings.art_caps). */
+  artCaps?: number;
+  /** What the board reports it does after a check-in (snapshot settings.art). */
+  art?: BoardArtReport | null;
   /** Days from the board's dated day log, by local date. The 21x7 `days` grid wins where both have a date. */
   dayLog?: Record<string, boolean> | null;
 }

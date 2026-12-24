@@ -24,6 +24,12 @@ function square(x: number, y: number, size: number, radius: number) {
   return `M${n(x - half + radius)} ${n(y - half)}h${n(side)}a${radius} ${radius} 0 0 1 ${radius} ${radius}v${n(side)}a${radius} ${radius} 0 0 1 -${radius} ${radius}h-${n(side)}a${radius} ${radius} 0 0 1 -${radius} -${radius}v-${n(side)}a${radius} ${radius} 0 0 1 ${radius} -${radius}z`;
 }
 
+/** One light: its square and the brighter middle, as in lightGroups. */
+export function lightShape(row: number, col: number) {
+  const { x, y } = lightCentre(row, col);
+  return { body: square(x, y, LIGHT, 5), core: square(x, y, LIGHT - 11, 6) };
+}
+
 /** A frame around one column, leaning with the camera like the lights do. */
 export function columnFrame(col: number) {
   const top = lightCentre(0, col);
@@ -73,10 +79,10 @@ export function lightGroups(cells: PixelCellState[][], palette: BoardPalette): L
       const color = litColor(state, palette);
       if (!color || isDark(color)) return;
       const group = groups.get(color) ?? { body: "", color, core: "", floor: [] };
-      const { x, y } = lightCentre(rowIndex, col);
-      group.body += square(x, y, LIGHT, 5);
-      group.core += square(x, y, LIGHT - 11, 6);
-      if (rowIndex === 7) group.floor.push(x);
+      const shape = lightShape(rowIndex, col);
+      group.body += shape.body;
+      group.core += shape.core;
+      if (rowIndex === 7) group.floor.push(lightCentre(rowIndex, col).x);
       groups.set(color, group);
     }),
   );

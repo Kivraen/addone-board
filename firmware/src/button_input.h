@@ -22,7 +22,8 @@ public:
   // queue is full.
   bool consumeTimedRelease(uint32_t& downMs, uint32_t& upMs);
   void clearTimedReleases();
-  // The press held right now (if any) counts for nothing: its release is no
+  // Short presses still waiting are dropped, in the same moment as this: a release in between can't
+  // slip through. The press held right now (if any) counts for nothing: its release is no
   // short press and no timed release, and it never becomes a long hold. A
   // press that starts later counts as usual. A press still inside the
   // debounce window (raw down, not yet stable) is ignored too. For leaving setup: a press that

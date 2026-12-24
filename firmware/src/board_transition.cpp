@@ -1,7 +1,6 @@
 #include "board_transition.h"
 
 #include <esp_system.h>
-#include <math.h>
 
 #include "board_animation.h"
 
@@ -28,10 +27,6 @@ uint8_t animationId(BoardTransitionStyle style) {
 
 bool colorsMatch(const CRGB& left, const CRGB& right) {
   return left.r == right.r && left.g == right.g && left.b == right.b;
-}
-
-uint16_t abs16(int16_t value) {
-  return static_cast<uint16_t>(value < 0 ? -value : value);
 }
 
 uint16_t random16() {
@@ -216,24 +211,6 @@ void assignSpiralRanks(const BoardFrame& fromFrame, const BoardFrame& toFrame, B
   outPlan.changedPixelCount = outgoingRank;
 }
 
-int16_t wipeEdgeForElapsed(unsigned long elapsedMs, unsigned long durationMs, BoardTransitionDirection direction) {
-  if (durationMs == 0 || elapsedMs >= durationMs) {
-    return direction == BoardTransitionDirection::LeftToRight
-        ? static_cast<int16_t>(Config::kPanelCols)
-        : static_cast<int16_t>(-1);
-  }
-
-  const unsigned long totalSteps = Config::kPanelCols + 1;
-  const unsigned long progressedSteps =
-      (static_cast<uint64_t>(elapsedMs) * totalSteps) / durationMs;
-
-  if (direction == BoardTransitionDirection::LeftToRight) {
-    return static_cast<int16_t>(progressedSteps);
-  }
-
-  return static_cast<int16_t>(Config::kPanelCols - 1) - static_cast<int16_t>(progressedSteps);
-}
-
 int16_t rowEdgeForElapsed(unsigned long elapsedMs, unsigned long durationMs, bool topDown) {
   if (durationMs == 0 || elapsedMs >= durationMs) {
     return topDown ? static_cast<int16_t>(Config::kPanelRows) : static_cast<int16_t>(-1);
@@ -250,279 +227,70 @@ int16_t rowEdgeForElapsed(unsigned long elapsedMs, unsigned long durationMs, boo
   return static_cast<int16_t>(Config::kPanelRows - 1) - static_cast<int16_t>(progressedSteps);
 }
 
-uint8_t maxCenterDistance() {
-  const int16_t centerLeft = static_cast<int16_t>(Config::kPanelCols - 1) / 2;
-  const int16_t centerRight = static_cast<int16_t>(Config::kPanelCols) / 2;
-  const uint16_t leftDistance = abs16(0 - centerRight);
-  const uint16_t rightDistance = abs16(static_cast<int16_t>(Config::kPanelCols - 1) - centerLeft);
-  return static_cast<uint8_t>(leftDistance > rightDistance ? leftDistance : rightDistance);
+int distance(int a, int b) {
+  return a < b ? b - a : a - b;
 }
 
-uint8_t centerDistanceForColumn(uint8_t col) {
-  const int16_t centerLeft = static_cast<int16_t>(Config::kPanelCols - 1) / 2;
-  const int16_t centerRight = static_cast<int16_t>(Config::kPanelCols) / 2;
-  const uint16_t distanceLeft = abs16(static_cast<int16_t>(col) - centerLeft);
-  const uint16_t distanceRight = abs16(static_cast<int16_t>(col) - centerRight);
-  return static_cast<uint8_t>(distanceLeft < distanceRight ? distanceLeft : distanceRight);
-}
-
-uint8_t centerEdgeForElapsed(unsigned long elapsedMs, unsigned long durationMs) {
-  if (durationMs == 0 || elapsedMs >= durationMs) {
-    return static_cast<uint8_t>(maxCenterDistance() + 1);
+// Eleven of the flashes are one front that crosses the board and leaves the new picture behind it.
+// They differ in the way it takes: how far along it a light is, and where it ends.
+int wayTo(BoardTransitionStyle style, int row, int col, int& end) {
+  const int lastRow = Config::kPanelRows - 1;
+  const int lastCol = Config::kPanelCols - 1;
+  switch (style) {
+    case BoardTransitionStyle::CenterSplit:
+    case BoardTransitionStyle::EdgeClose:
+      end = lastCol / 2;
+      return distance(col, lastCol / 2);
+    case BoardTransitionStyle::TopDrop:
+    case BoardTransitionStyle::BottomRise:
+      end = lastRow;
+      return row;
+    case BoardTransitionStyle::DiagonalWave:
+      end = lastRow + lastCol;
+      return row + col;
+    case BoardTransitionStyle::ReverseDiagonal:
+      end = lastRow + lastCol;
+      return row + lastCol - col;
+    case BoardTransitionStyle::Venetian:
+      end = lastCol;
+      return col / 2 + (col % 2 == 0 ? 0 : (Config::kPanelCols + 1) / 2);
+    case BoardTransitionStyle::PulseRing:
+      end = (lastRow + lastCol) / 2 + 1;
+      return (distance(2 * row, lastRow) + distance(2 * col, lastCol)) / 2;
+    default:
+      end = lastCol;
+      return col;
   }
-
-  const unsigned long totalSteps = static_cast<unsigned long>(maxCenterDistance()) + 2;
-  return static_cast<uint8_t>((static_cast<uint64_t>(elapsedMs) * totalSteps) / durationMs);
 }
 
-uint8_t diagonalEdgeForElapsed(unsigned long elapsedMs, unsigned long durationMs) {
-  const uint8_t maxDiagonal = Config::kPanelRows + Config::kPanelCols - 2;
-  if (durationMs == 0 || elapsedMs >= durationMs) {
-    return static_cast<uint8_t>(maxDiagonal + 1);
-  }
-
-  const unsigned long totalSteps = static_cast<unsigned long>(maxDiagonal) + 2;
-  return static_cast<uint8_t>((static_cast<uint64_t>(elapsedMs) * totalSteps) / durationMs);
-}
-
-uint8_t reverseDiagonalEdgeForElapsed(unsigned long elapsedMs, unsigned long durationMs) {
-  const uint8_t maxDiagonal = Config::kPanelRows + Config::kPanelCols - 2;
-  if (durationMs == 0 || elapsedMs >= durationMs) {
-    return static_cast<uint8_t>(maxDiagonal + 1);
-  }
-
-  const unsigned long totalSteps = static_cast<unsigned long>(maxDiagonal) + 2;
-  return static_cast<uint8_t>((static_cast<uint64_t>(elapsedMs) * totalSteps) / durationMs);
-}
-
-float centerRow() {
-  return (static_cast<float>(Config::kPanelRows) - 1.0f) * 0.5f;
-}
-
-float centerCol() {
-  return (static_cast<float>(Config::kPanelCols) - 1.0f) * 0.5f;
-}
-
-uint8_t maxPulseDistance() {
-  const float cRow = centerRow();
-  const float cCol = centerCol();
-  float maxDistance = 0.0f;
+void applyFront(BoardTransitionStyle style,
+                const BoardFrame& toFrame,
+                unsigned long elapsedMs,
+                unsigned long durationMs,
+                bool forward,
+                BoardFrame& outFrame) {
   for (uint8_t row = 0; row < Config::kPanelRows; ++row) {
     for (uint8_t col = 0; col < Config::kPanelCols; ++col) {
-      const float distance = fabsf(static_cast<float>(row) - cRow) + fabsf(static_cast<float>(col) - cCol);
-      if (distance > maxDistance) {
-        maxDistance = distance;
-      }
-    }
-  }
-  return static_cast<uint8_t>(maxDistance) + 1;
-}
-
-uint8_t pulseDistanceForCell(uint8_t row, uint8_t col) {
-  const float distance = fabsf(static_cast<float>(row) - centerRow()) + fabsf(static_cast<float>(col) - centerCol());
-  return static_cast<uint8_t>(distance);
-}
-
-uint8_t pulseEdgeForElapsed(unsigned long elapsedMs, unsigned long durationMs) {
-  const uint8_t maxDistance = maxPulseDistance();
-  if (durationMs == 0 || elapsedMs >= durationMs) {
-    return static_cast<uint8_t>(maxDistance + 1);
-  }
-
-  const unsigned long totalSteps = static_cast<unsigned long>(maxDistance) + 2;
-  return static_cast<uint8_t>((static_cast<uint64_t>(elapsedMs) * totalSteps) / durationMs);
-}
-
-void applyCenterSplit(const BoardFrame& fromFrame,
-                      const BoardFrame& toFrame,
-                      unsigned long elapsedMs,
-                      unsigned long durationMs,
-                      BoardTransitionPhase phase,
-                      BoardFrame& outFrame) {
-  if (durationMs == 0 || elapsedMs >= durationMs) {
-    outFrame = toFrame;
-    return;
-  }
-
-  outFrame = fromFrame;
-  const uint8_t edge = centerEdgeForElapsed(elapsedMs, durationMs);
-  const uint8_t maxDistance = maxCenterDistance();
-  for (uint8_t row = 0; row < Config::kPanelRows; ++row) {
-    for (uint8_t col = 0; col < Config::kPanelCols; ++col) {
-      const uint8_t centerDistance = centerDistanceForColumn(col);
-      const uint8_t comparisonDistance = phase == BoardTransitionPhase::Forward
-          ? centerDistance
-          : static_cast<uint8_t>(maxDistance - centerDistance);
-      if (comparisonDistance < edge) {
+      int end = 0;
+      const int way = wayTo(style, row, col, end);
+      const int here = forward ? way : end - way;
+      const int steps = end + (style == BoardTransitionStyle::Venetian ? 3 : 2);
+      const int front = static_cast<int>(static_cast<uint64_t>(elapsedMs) * steps / durationMs);
+      if (here < front) {
         outFrame.pixels[row][col] = toFrame.pixels[row][col];
-      } else if (comparisonDistance == edge) {
-        outFrame.pixels[row][col] = CRGB::Black;
+      } else if (here == front) {
+        outFrame.pixels[row][col] =
+            style == BoardTransitionStyle::LaserScan ? boostedScanColor(toFrame.pixels[row][col]) : CRGB(0, 0, 0);
       }
     }
   }
 }
 
-void applyRowWipe(const BoardFrame& fromFrame,
-                  const BoardFrame& toFrame,
-                  unsigned long elapsedMs,
-                  unsigned long durationMs,
-                  bool topDown,
-                  BoardFrame& outFrame) {
-  if (durationMs == 0 || elapsedMs >= durationMs) {
-    outFrame = toFrame;
-    return;
-  }
-
-  outFrame = fromFrame;
-  const int16_t wipeEdge = rowEdgeForElapsed(elapsedMs, durationMs, topDown);
-  for (uint8_t row = 0; row < Config::kPanelRows; ++row) {
-    for (uint8_t col = 0; col < Config::kPanelCols; ++col) {
-      if (topDown) {
-        if (static_cast<int16_t>(row) < wipeEdge) {
-          outFrame.pixels[row][col] = toFrame.pixels[row][col];
-        } else if (static_cast<int16_t>(row) == wipeEdge) {
-          outFrame.pixels[row][col] = CRGB::Black;
-        }
-      } else {
-        if (static_cast<int16_t>(row) > wipeEdge) {
-          outFrame.pixels[row][col] = toFrame.pixels[row][col];
-        } else if (static_cast<int16_t>(row) == wipeEdge) {
-          outFrame.pixels[row][col] = CRGB::Black;
-        }
-      }
-    }
-  }
-}
-
-void applyDiagonalWave(const BoardFrame& fromFrame,
-                       const BoardFrame& toFrame,
-                       unsigned long elapsedMs,
-                       unsigned long durationMs,
-                       BoardTransitionPhase phase,
-                       BoardFrame& outFrame) {
-  if (durationMs == 0 || elapsedMs >= durationMs) {
-    outFrame = toFrame;
-    return;
-  }
-
-  outFrame = fromFrame;
-  const uint8_t edge = diagonalEdgeForElapsed(elapsedMs, durationMs);
-  const uint8_t maxDiagonal = Config::kPanelRows + Config::kPanelCols - 2;
-  for (uint8_t row = 0; row < Config::kPanelRows; ++row) {
-    for (uint8_t col = 0; col < Config::kPanelCols; ++col) {
-      const uint8_t diagonal = row + col;
-      const uint8_t comparisonDiagonal = phase == BoardTransitionPhase::Forward
-          ? diagonal
-          : static_cast<uint8_t>(maxDiagonal - diagonal);
-      if (comparisonDiagonal < edge) {
-        outFrame.pixels[row][col] = toFrame.pixels[row][col];
-      } else if (comparisonDiagonal == edge) {
-        outFrame.pixels[row][col] = CRGB::Black;
-      }
-    }
-  }
-}
-
-void applyReverseDiagonalWave(const BoardFrame& fromFrame,
-                              const BoardFrame& toFrame,
-                              unsigned long elapsedMs,
-                              unsigned long durationMs,
-                              BoardTransitionPhase phase,
-                              BoardFrame& outFrame) {
-  if (durationMs == 0 || elapsedMs >= durationMs) {
-    outFrame = toFrame;
-    return;
-  }
-
-  outFrame = fromFrame;
-  const uint8_t edge = reverseDiagonalEdgeForElapsed(elapsedMs, durationMs);
-  const uint8_t maxDiagonal = Config::kPanelRows + Config::kPanelCols - 2;
-  for (uint8_t row = 0; row < Config::kPanelRows; ++row) {
-    for (uint8_t col = 0; col < Config::kPanelCols; ++col) {
-      const uint8_t diagonal = row + static_cast<uint8_t>((Config::kPanelCols - 1) - col);
-      const uint8_t comparisonDiagonal = phase == BoardTransitionPhase::Forward
-          ? diagonal
-          : static_cast<uint8_t>(maxDiagonal - diagonal);
-      if (comparisonDiagonal < edge) {
-        outFrame.pixels[row][col] = toFrame.pixels[row][col];
-      } else if (comparisonDiagonal == edge) {
-        outFrame.pixels[row][col] = CRGB::Black;
-      }
-    }
-  }
-}
-
-void applyEdgeClose(const BoardFrame& fromFrame,
-                    const BoardFrame& toFrame,
-                    unsigned long elapsedMs,
-                    unsigned long durationMs,
-                    BoardTransitionPhase phase,
-                    BoardFrame& outFrame) {
-  if (durationMs == 0 || elapsedMs >= durationMs) {
-    outFrame = toFrame;
-    return;
-  }
-
-  outFrame = fromFrame;
-  const uint8_t edge = centerEdgeForElapsed(elapsedMs, durationMs);
-  const uint8_t maxDistance = maxCenterDistance();
-  for (uint8_t row = 0; row < Config::kPanelRows; ++row) {
-    for (uint8_t col = 0; col < Config::kPanelCols; ++col) {
-      const uint8_t centerDistance = centerDistanceForColumn(col);
-      const uint8_t comparisonDistance = phase == BoardTransitionPhase::Forward
-          ? static_cast<uint8_t>(maxDistance - centerDistance)
-          : centerDistance;
-      if (comparisonDistance < edge) {
-        outFrame.pixels[row][col] = toFrame.pixels[row][col];
-      } else if (comparisonDistance == edge) {
-        outFrame.pixels[row][col] = CRGB::Black;
-      }
-    }
-  }
-}
-
-void applyVenetian(const BoardFrame& fromFrame,
-                   const BoardFrame& toFrame,
-                   unsigned long elapsedMs,
-                   unsigned long durationMs,
-                   BoardTransitionPhase phase,
-                   BoardFrame& outFrame) {
-  if (durationMs == 0 || elapsedMs >= durationMs) {
-    outFrame = toFrame;
-    return;
-  }
-
-  outFrame = fromFrame;
-  const unsigned long totalSteps = Config::kPanelCols + 2;
-  const unsigned long progressedSteps =
-      (static_cast<uint64_t>(elapsedMs) * totalSteps) / durationMs;
-  for (uint8_t row = 0; row < Config::kPanelRows; ++row) {
-    for (uint8_t col = 0; col < Config::kPanelCols; ++col) {
-      const uint8_t order = static_cast<uint8_t>((col / 2) + ((col % 2) == 0 ? 0 : ((Config::kPanelCols + 1) / 2)));
-      const uint8_t comparisonOrder = phase == BoardTransitionPhase::Forward
-          ? order
-          : static_cast<uint8_t>((Config::kPanelCols - 1) - order);
-      if (comparisonOrder < progressedSteps) {
-        outFrame.pixels[row][col] = toFrame.pixels[row][col];
-      } else if (comparisonOrder == progressedSteps) {
-        outFrame.pixels[row][col] = CRGB::Black;
-      }
-    }
-  }
-}
-
-void applyMatrixRain(const BoardFrame& fromFrame,
-                     const BoardFrame& toFrame,
+void applyMatrixRain(const BoardFrame& toFrame,
                      unsigned long elapsedMs,
                      unsigned long durationMs,
                      BoardTransitionPhase phase,
                      BoardFrame& outFrame) {
-  if (durationMs == 0 || elapsedMs >= durationMs) {
-    outFrame = toFrame;
-    return;
-  }
-
-  outFrame = fromFrame;
   const unsigned long baseDuration = durationMs / 2;
   const unsigned long staggerSpan = durationMs > baseDuration ? durationMs - baseDuration : durationMs / 3;
   const uint8_t maxStaggerSteps = Config::kPanelCols > 1 ? Config::kPanelCols - 1 : 1;
@@ -559,82 +327,12 @@ void applyMatrixRain(const BoardFrame& fromFrame,
   }
 }
 
-void applyPulseRing(const BoardFrame& fromFrame,
-                    const BoardFrame& toFrame,
-                    unsigned long elapsedMs,
-                    unsigned long durationMs,
-                    BoardTransitionPhase phase,
-                    BoardFrame& outFrame) {
-  if (durationMs == 0 || elapsedMs >= durationMs) {
-    outFrame = toFrame;
-    return;
-  }
-
-  outFrame = fromFrame;
-  const uint8_t edge = pulseEdgeForElapsed(elapsedMs, durationMs);
-  const uint8_t maxDistance = maxPulseDistance();
-  for (uint8_t row = 0; row < Config::kPanelRows; ++row) {
-    for (uint8_t col = 0; col < Config::kPanelCols; ++col) {
-      const uint8_t pulseDistance = pulseDistanceForCell(row, col);
-      const uint8_t comparisonDistance = phase == BoardTransitionPhase::Forward
-          ? pulseDistance
-          : static_cast<uint8_t>(maxDistance - pulseDistance);
-      if (comparisonDistance < edge) {
-        outFrame.pixels[row][col] = toFrame.pixels[row][col];
-      } else if (comparisonDistance == edge) {
-        outFrame.pixels[row][col] = CRGB::Black;
-      }
-    }
-  }
-}
-
-void applyLaserScan(const BoardFrame& fromFrame,
-                    const BoardFrame& toFrame,
-                    unsigned long elapsedMs,
-                    unsigned long durationMs,
-                    BoardTransitionPhase phase,
-                    BoardFrame& outFrame) {
-  if (durationMs == 0 || elapsedMs >= durationMs) {
-    outFrame = toFrame;
-    return;
-  }
-
-  outFrame = fromFrame;
-  const BoardTransitionDirection direction =
-      phase == BoardTransitionPhase::Forward ? BoardTransitionDirection::LeftToRight : BoardTransitionDirection::RightToLeft;
-  const int16_t edge = wipeEdgeForElapsed(elapsedMs, durationMs, direction);
-
-  for (uint8_t row = 0; row < Config::kPanelRows; ++row) {
-    for (uint8_t col = 0; col < Config::kPanelCols; ++col) {
-      if (direction == BoardTransitionDirection::LeftToRight) {
-        if (static_cast<int16_t>(col) < edge) {
-          outFrame.pixels[row][col] = toFrame.pixels[row][col];
-        } else if (static_cast<int16_t>(col) == edge) {
-          outFrame.pixels[row][col] = boostedScanColor(toFrame.pixels[row][col]);
-        }
-      } else {
-        if (static_cast<int16_t>(col) > edge) {
-          outFrame.pixels[row][col] = toFrame.pixels[row][col];
-        } else if (static_cast<int16_t>(col) == edge) {
-          outFrame.pixels[row][col] = boostedScanColor(toFrame.pixels[row][col]);
-        }
-      }
-    }
-  }
-}
-
 void applyGlitchOverwrite(const BoardFrame& fromFrame,
                           const BoardFrame& toFrame,
                           unsigned long elapsedMs,
                           unsigned long durationMs,
                           BoardTransitionPhase phase,
                           BoardFrame& outFrame) {
-  if (durationMs == 0 || elapsedMs >= durationMs) {
-    outFrame = toFrame;
-    return;
-  }
-
-  outFrame = fromFrame;
   const unsigned long activeDuration = max(1UL, (durationMs * 7UL) / 10UL);
   const unsigned long staggerSpan = durationMs > activeDuration ? durationMs - activeDuration : durationMs / 3UL;
   const uint8_t maxRowStep = Config::kPanelRows > 1 ? Config::kPanelRows - 1 : 1;
@@ -678,18 +376,11 @@ void applyGlitchOverwrite(const BoardFrame& fromFrame,
   }
 }
 
-void applyCometOverwrite(const BoardFrame& fromFrame,
-                         const BoardFrame& toFrame,
+void applyCometOverwrite(const BoardFrame& toFrame,
                          unsigned long elapsedMs,
                          unsigned long durationMs,
                          BoardTransitionPhase phase,
                          BoardFrame& outFrame) {
-  if (durationMs == 0 || elapsedMs >= durationMs) {
-    outFrame = toFrame;
-    return;
-  }
-
-  outFrame = fromFrame;
   constexpr int8_t kTailLength = 3;
   const BoardTransitionDirection direction =
       phase == BoardTransitionPhase::Forward ? BoardTransitionDirection::LeftToRight : BoardTransitionDirection::RightToLeft;
@@ -756,101 +447,44 @@ void BoardTransition::apply(BoardTransitionStyle style,
     return;
   }
 
-  switch (style) {
-    case BoardTransitionStyle::ColumnWipe:
-      applyColumnWipe(
-          fromFrame,
-          toFrame,
-          elapsedMs,
-          durationMs,
-          phase == BoardTransitionPhase::Forward ? BoardTransitionDirection::LeftToRight : BoardTransitionDirection::RightToLeft,
-          outFrame);
-      return;
-    case BoardTransitionStyle::ReverseWipe:
-      applyColumnWipe(
-          fromFrame,
-          toFrame,
-          elapsedMs,
-          durationMs,
-          phase == BoardTransitionPhase::Forward ? BoardTransitionDirection::RightToLeft : BoardTransitionDirection::LeftToRight,
-          outFrame);
-      return;
-    case BoardTransitionStyle::CenterSplit:
-      applyCenterSplit(fromFrame, toFrame, elapsedMs, durationMs, phase, outFrame);
-      return;
-    case BoardTransitionStyle::TopDrop:
-      applyRowWipe(fromFrame, toFrame, elapsedMs, durationMs, phase == BoardTransitionPhase::Forward, outFrame);
-      return;
-    case BoardTransitionStyle::DiagonalWave:
-      applyDiagonalWave(fromFrame, toFrame, elapsedMs, durationMs, phase, outFrame);
-      return;
-    case BoardTransitionStyle::Constellation:
-      applyRandomOverlap(fromFrame, toFrame, plan, elapsedMs, durationMs, outFrame);
-      return;
-    case BoardTransitionStyle::BottomRise:
-      applyRowWipe(fromFrame, toFrame, elapsedMs, durationMs, phase != BoardTransitionPhase::Forward, outFrame);
-      return;
-    case BoardTransitionStyle::EdgeClose:
-      applyEdgeClose(fromFrame, toFrame, elapsedMs, durationMs, phase, outFrame);
-      return;
-    case BoardTransitionStyle::ReverseDiagonal:
-      applyReverseDiagonalWave(fromFrame, toFrame, elapsedMs, durationMs, phase, outFrame);
-      return;
-    case BoardTransitionStyle::MatrixRain:
-      applyMatrixRain(fromFrame, toFrame, elapsedMs, durationMs, phase, outFrame);
-      return;
-    case BoardTransitionStyle::Venetian:
-      applyVenetian(fromFrame, toFrame, elapsedMs, durationMs, phase, outFrame);
-      return;
-    case BoardTransitionStyle::PulseRing:
-      applyPulseRing(fromFrame, toFrame, elapsedMs, durationMs, phase, outFrame);
-      return;
-    case BoardTransitionStyle::LaserScan:
-      applyLaserScan(fromFrame, toFrame, elapsedMs, durationMs, phase, outFrame);
-      return;
-    case BoardTransitionStyle::SpiralCollapse:
-      applyRandomOverlap(fromFrame, toFrame, plan, elapsedMs, durationMs, outFrame);
-      return;
-    case BoardTransitionStyle::GlitchOverwrite:
-      applyGlitchOverwrite(fromFrame, toFrame, elapsedMs, durationMs, phase, outFrame);
-      return;
-    case BoardTransitionStyle::CometOverwrite:
-      applyCometOverwrite(fromFrame, toFrame, elapsedMs, durationMs, phase, outFrame);
-      return;
-    default:
-      return;
-  }
-}
-
-void BoardTransition::applyColumnWipe(const BoardFrame& fromFrame,
-                                      const BoardFrame& toFrame,
-                                      unsigned long elapsedMs,
-                                      unsigned long durationMs,
-                                      BoardTransitionDirection direction,
-                                      BoardFrame& outFrame) {
   if (durationMs == 0 || elapsedMs >= durationMs) {
     outFrame = toFrame;
     return;
   }
 
   outFrame = fromFrame;
-  const int16_t wipeEdge = wipeEdgeForElapsed(elapsedMs, durationMs, direction);
-  for (uint8_t row = 0; row < Config::kPanelRows; ++row) {
-    for (uint8_t col = 0; col < Config::kPanelCols; ++col) {
-      if (direction == BoardTransitionDirection::LeftToRight) {
-        if (static_cast<int16_t>(col) < wipeEdge) {
-          outFrame.pixels[row][col] = toFrame.pixels[row][col];
-        } else if (static_cast<int16_t>(col) == wipeEdge) {
-          outFrame.pixels[row][col] = CRGB::Black;
-        }
-      } else {
-        if (static_cast<int16_t>(col) > wipeEdge) {
-          outFrame.pixels[row][col] = toFrame.pixels[row][col];
-        } else if (static_cast<int16_t>(col) == wipeEdge) {
-          outFrame.pixels[row][col] = CRGB::Black;
-        }
-      }
-    }
+  const bool forward = phase == BoardTransitionPhase::Forward;
+  switch (style) {
+    case BoardTransitionStyle::ColumnWipe:
+    case BoardTransitionStyle::CenterSplit:
+    case BoardTransitionStyle::TopDrop:
+    case BoardTransitionStyle::DiagonalWave:
+    case BoardTransitionStyle::ReverseDiagonal:
+    case BoardTransitionStyle::Venetian:
+    case BoardTransitionStyle::PulseRing:
+    case BoardTransitionStyle::LaserScan:
+      applyFront(style, toFrame, elapsedMs, durationMs, forward, outFrame);
+      return;
+    case BoardTransitionStyle::ReverseWipe:
+    case BoardTransitionStyle::BottomRise:
+    case BoardTransitionStyle::EdgeClose:
+      applyFront(style, toFrame, elapsedMs, durationMs, !forward, outFrame);
+      return;
+    case BoardTransitionStyle::Constellation:
+    case BoardTransitionStyle::SpiralCollapse:
+      applyRandomOverlap(fromFrame, toFrame, plan, elapsedMs, durationMs, outFrame);
+      return;
+    case BoardTransitionStyle::MatrixRain:
+      applyMatrixRain(toFrame, elapsedMs, durationMs, phase, outFrame);
+      return;
+    case BoardTransitionStyle::GlitchOverwrite:
+      applyGlitchOverwrite(fromFrame, toFrame, elapsedMs, durationMs, phase, outFrame);
+      return;
+    case BoardTransitionStyle::CometOverwrite:
+      applyCometOverwrite(toFrame, elapsedMs, durationMs, phase, outFrame);
+      return;
+    default:
+      return;
   }
 }
 

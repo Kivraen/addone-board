@@ -114,3 +114,11 @@ export function shouldHoldFriendsEmptyState(params: {
 
   return !params.hasLoadedOnce && params.itemCount === 0 && (params.isFetching || !params.hasError);
 }
+
+/** Boards in the order their viewer gave them; ones without a place in it come after, as they were. */
+export function sortBoardsByOrder<T extends { id: string }>(boards: T[], orderedIds: readonly string[]): T[] {
+  if (orderedIds.length === 0) return boards;
+  const places = new Map(orderedIds.map((id, index) => [id, index]));
+  const placeOf = (board: T) => places.get(board.id) ?? orderedIds.length;
+  return [...boards].sort((left, right) => placeOf(left) - placeOf(right));
+}

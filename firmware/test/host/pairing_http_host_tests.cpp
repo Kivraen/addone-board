@@ -19,6 +19,7 @@
 #include "pairing_selftest.h"
 #include "pairing_wiring.h"
 #include "provisioning_codec.h"
+#include "source_text.h"
 
 namespace {
 
@@ -150,7 +151,6 @@ bool hasField(const Response& response, const char* name) { return parse(respons
 
 class FakeBoard : public PairingHttp::Board {
 public:
-  bool setUp = false;
   bool available = true;
   std::string hardwareUidValue = uid();
   SubmitResult answer = SubmitResult::Accepted;
@@ -158,7 +158,6 @@ public:
   ProvisioningCore::Source lastSource = ProvisioningCore::Source::Usb;
   ProvisioningCodec::ProvisionRequest last{};
 
-  bool boardSetUp() override { return setUp; }
   size_t hardwareUid(char* out, size_t capacity) override {
     if (hardwareUidValue.empty() || hardwareUidValue.size() >= capacity) return 0;
     std::memcpy(out, hardwareUidValue.data(), hardwareUidValue.size());
@@ -692,7 +691,7 @@ TEST(status_errors_and_unknown_ids) {
 
 // --- Plaintext v1 ---------------------------------------------------------------------------
 
-TEST(plaintext_v1_is_refused_unread_on_a_board_that_is_not_set_up) {
+TEST(plaintext_v1_is_refused_unread) {
   Rig rig;
   const std::string& plaintext = happy()["plaintext"].str();
   const std::vector<std::string> bodiesToRefuse = {
@@ -717,33 +716,15 @@ TEST(plaintext_v1_is_refused_unread_on_a_board_that_is_not_set_up) {
   CHECK(field(empty, "message") == "Provisioning payload missing.");
 }
 
-TEST(plaintext_v1_still_changes_wifi_on_a_board_that_is_set_up) {
-  Rig rig;
-  rig.board.setUp = true;
-  const std::string& plaintext = happy()["plaintext"].str();
-  const Response& r = rig.session(plaintext);
-  CHECK(r.status == 200);
-  CHECK(field(r, "accepted") == "true");
-  CHECK(!hasField(r, "error"));
-  CHECK(rig.board.submits == 1);
-  CHECK(rig.board.lastSource == ProvisioningCore::Source::PlaintextHotspot);
-  CHECK(std::strcmp(rig.board.last.wifiSsid, "Test Network") == 0);
-  CHECK(rig.http.scratchClear());
-
-  const Response& invalid =
-      rig.session("{\"schema_version\":1,\"claim_token\":\"t\",\"onboarding_session_id\":\"nope\",\"wifi_ssid\":\"x\"}");
-  CHECK(invalid.status == 400);
-  CHECK(field(invalid, "message") == "Onboarding session id invalid.");
-  CHECK(rig.board.submits == 1);
-  const Response& wrongSchema = rig.session("{\"schema_version\":3}");
-  CHECK(wrongSchema.status == 400);
-  CHECK(field(wrongSchema, "message") == "Unsupported provisioning schema version.");
-
-  rig.board.answer = SubmitResult::Busy;
-  CHECK(rig.session(plaintext).status == 409);
-  rig.board.available = false;
-  CHECK(rig.session(plaintext).status == 503);
-  CHECK(rig.board.submits == 2);
+TEST(a_network_with_a_password_is_never_joined_as_an_open_one) {
+  const std::string src = gVectorPath.substr(0, gVectorPath.rfind("test/vectors/")) + "src/";
+  const std::string ports = readFile(src + "provisioning_ports.cpp");
+  CHECK(count(ports, "kLowestSecurity = WIFI_AUTH_WPA_PSK;") == 1);
+  CHECK(count(functionBody(ports, "void ArduinoWifi::begin()"), "WiFi.setMinSecurity(kLowestSecurity);") == 1);
+  CHECK(count(functionBody(ports, "void staConfigFor("), "refuseOpenCopy(conf);") == 1);
+  CHECK(count(functionBody(ports, "class ArduinoStoredSteps"), "refuseOpenCopy(conf);") == 1);
+  // Nothing else may lower it again: the setting is global.
+  CHECK(count(readFile(src + "ap_server.cpp") + readFile(src + "firmware_app.cpp"), "setMinSecurity") == 0);
 }
 
 // --- /info, schema detection, helpers ---------------------------------------------------------
@@ -956,16 +937,6 @@ TEST(each_body_is_accepted_exactly_at_its_cap_and_refused_one_byte_over) {
     CHECK(field(over, "error") == "pair_bad_request");
     CHECK(rig.crypto.openCalls == 0);
     CHECK(rig.session(atCap).status == 200);
-    CHECK(rig.board.submits == 1);
-  }
-  {
-    // v1 keeps its own cap (the codec's 1024 bytes) on a set-up board.
-    Rig rig;
-    rig.board.setUp = true;
-    const std::string& plaintext = happy()["plaintext"].str();
-    CHECK(rig.session(padTo(plaintext, ProvisioningCodec::kMaxLineBytes)).status == 200);
-    const Response& over = rig.session(padTo(plaintext, ProvisioningCodec::kMaxLineBytes + 1));
-    CHECK(over.status == 400);
     CHECK(rig.board.submits == 1);
   }
 }
@@ -1234,8 +1205,9 @@ struct Wired {
   uint8_t digits[kCodeDigits] = {0, 0, 0, 0, 0};
 
   // One setup tick as FirmwareApp runs it: button, then LEDs.
+  bool freePress = false;
   Visual tick(bool portalReady = true) {
-    wiring.setupTick(5000);
+    freePress = wiring.setupTick(5000, rig.clock.now);
     const Visual visual = wiring.visual(false, portalReady, true, digits);
     wiring.drawn(visual, rig.clock.now, digits);
     return visual;
@@ -1416,7 +1388,7 @@ TEST(the_press_guard_counts_from_the_first_frame_that_drew_the_code) {
   CHECK(w.rig.core.display() == Display::Code);
   w.release(t0 + 2500, t0 + 2600);  // the core alone would accept this one
   w.rig.clock.now = t0 + 3000;      // the stalled loop runs again
-  w.wiring.setupTick(5000);
+  w.wiring.setupTick(5000, w.rig.clock.now);
   CHECK(field(w.rig.status(vectorPairId(), statusNonce()), "status") == "pending");
   CHECK(!w.wiring.codeDrawn());  // nothing drawn yet
   CHECK(w.tick() == Visual::Code);
@@ -1449,7 +1421,7 @@ TEST(a_press_with_nothing_drawn_or_too_long_never_reaches_the_core) {
   w.wiring.drawn(Visual::Recovery, t0, w.digits);
   w.release(t0 + 5000, t0 + 5100);
   w.rig.clock.now = t0 + 6000;
-  w.wiring.setupTick(5000);
+  w.wiring.setupTick(5000, w.rig.clock.now);
   CHECK(field(w.rig.status(vectorPairId(), statusNonce()), "status") == "pending");
   w.tick();  // drawn now
   w.release(t0 + 9000, t0 + 9000 + kMaxShortPressMs + 1);  // a medium press
@@ -1462,6 +1434,60 @@ TEST(a_press_with_nothing_drawn_or_too_long_never_reaches_the_core) {
   CHECK(!PairingWiring::pressMayReachCore(false, 100, 999999));
   CHECK(PairingWiring::pressMayReachCore(true, 0xFFFFFF00u, 0xFFFFFF00u + kPressGuardMs));  // wraps
   CHECK(!PairingWiring::pressMayReachCore(true, 5000, 100));  // went down before the draw
+}
+
+TEST(a_press_without_a_pairing_is_free_to_cancel_setup) {
+  Wired w;
+  w.wiring.enteredSetup(Entry::HoldFromTracking);
+  const uint32_t t0 = w.rig.clock.now;
+  w.tick();
+  CHECK(!w.freePress);
+  w.release(t0 - 5000, t0 + 300);  // letting go of the hold that opened setup
+  w.release(t0 + 400, t0 + 400 + kMaxShortPressMs + 1);  // too long for a press
+  w.rig.clock.now = t0 + 3000;
+  w.tick();
+  CHECK(!w.freePress);
+  w.release(t0 + 3100, t0 + 3200);
+  w.rig.clock.now = t0 + 3300;
+  w.tick();
+  CHECK(w.freePress);
+  w.tick();
+  CHECK(!w.freePress);  // once
+}
+
+TEST(a_press_during_or_right_after_a_pairing_never_cancels_setup) {
+  Wired w;
+  w.wiring.enteredSetup(Entry::HoldFromTracking);
+  const uint32_t t0 = w.rig.clock.now;
+  w.rig.pair(vectorPair());  // the phone asks; no code on the LEDs yet
+  w.release(t0 + 10, t0 + 100);
+  w.rig.clock.now = t0 + 200;
+  w.tick();
+  CHECK(!w.freePress);
+  w.rig.reveal(vectorReveal());
+  w.tick();                      // the code is drawn
+  w.release(t0 + 300, t0 + 400);  // too early for the code
+  w.rig.clock.now = t0 + 500;
+  w.tick();
+  CHECK(!w.freePress);
+  w.wiring.hotspotStopped();  // the code goes away under the finger
+  w.release(t0 + 600, t0 + 700);
+  w.rig.clock.now = t0 + 800;
+  w.tick();
+  CHECK(!w.freePress);
+  w.release(t0 + 500 + kPressGuardMs, t0 + 600 + kPressGuardMs);
+  w.rig.clock.now = t0 + 700 + kPressGuardMs;
+  w.tick();
+  CHECK(w.freePress);
+
+  // Weeks later the time since that pairing no longer fits a signed number.
+  const uint32_t later = t0 + 0x90000000u;
+  w.rig.clock.now = later;
+  w.wiring.enteredSetup(Entry::HoldFromTracking);
+  w.release(later + 3000, later + 3100);
+  w.rig.clock.now = later + 3200;
+  w.tick();
+  CHECK(w.freePress);
 }
 
 TEST(a_hotspot_stop_or_an_accepted_attempt_spends_the_budget) {

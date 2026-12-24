@@ -1,5 +1,7 @@
 # AddOne, for coding agents
 
+**Does the person only want to understand AddOne, or build one?** Read https://justadd.one/agents/index.md first. It is written for agents that guide someone, and you need no code for it.
+
 AddOne is a habit tracker people build themselves: an ESP32 board with 8 x 21 lights and one button. It joins the owner's account during setup and works with the AddOne app on iPhone and in a browser (app.justadd.one). It also works alone, with no account and no server. This repository holds everything: firmware, setup page, 3D model, build guide, app and server. It was made with a lot of help from AI and is shared as it is, partly untested. The maker may not answer, so solve things from what is here, and check against `README.md` and `firmware/TESTED.md` what has really been tried.
 
 ## This repository is public
@@ -7,6 +9,7 @@ AddOne is a habit tracker people build themselves: an ESP32 board with 8 x 21 li
 Everything you commit here can be read and copied by anyone, at once and for good. Deleting it later does not take it back.
 
 - **Never commit** keys, passwords, tokens, private keys, certificates' key files, `.env` files, database backups or dumps, server logs, real user data, email addresses, board IDs, MAC addresses, Wi-Fi names or people's names. The same goes for commit messages, issues, pull requests, screenshots and release files.
+- **Share what builders need, not more.** Comments, commit messages and release texts explain the code. They don't describe how the live server is run, who uses AddOne, or a security problem that is still open: [report that privately](SECURITY.md).
 - **Where secrets live:** in the ignored `.env` files on the person's own computer, and in the hosting service's own secret settings. The `*.example` files show only the names. In tests, use made-up values.
 - **Two values look like keys and are meant to be public:** the server address and the publishable ("anon") key in `firmware/include/cloud_config.public.h` and `web/setup/setup-config.production.json`. Every app and board carries them, and the database rules protect the data. A `service_role` or `sb_secret` key is never public.
 - **Before every commit**, read `git diff --staged` and run `gitleaks git --staged` if you have [gitleaks](https://github.com/gitleaks/gitleaks). GitHub runs the same scan on every push and pull request. Never switch it off, and never add an exception for a real value.
@@ -20,6 +23,7 @@ Ask the person what they want to do, and whether they have a board in front of t
 | --- | --- | --- |
 | Look around before they build | nothing, show them | https://kivraen.github.io/addone-board/try/, the setup with a pretend board |
 | Make a first small change | see the steps | `CONTRIBUTING.md`, "Your first change" |
+| Know if it is safe, or what a board sends | nothing, check it for them | `SECURITY.md`, "What a board sends, and where" |
 | Build a board | nothing, guide them | `hardware/README.md` |
 | Change the lights, button or counting | `firmware/` | `firmware/DEVELOPING.md` |
 | Use another ESP32, panel or pins | `firmware/include/config.h`, then `hardware/` | `firmware/DEVELOPING.md`, `hardware/CHANGE-THE-MODEL.md` |
@@ -47,7 +51,7 @@ People may change anything here. One small part is different: the 8 x 21 grid, w
 
 ## Commands
 
-Node 22. The firmware also needs [PlatformIO](https://platformio.org/install/cli) and a C++ compiler.
+Node 22 (22.13 or newer) or Node 24 (24.3 or newer). The firmware also needs [PlatformIO](https://platformio.org/install/cli) and a C++ compiler.
 
 ```sh
 npm ci
@@ -63,7 +67,7 @@ npm run web                         # the app with sample data
 tools/run-security-sql-tests.sh     # database rules, needs Docker
 ```
 
-A pass looks like this: the Node tests end with `# fail 0`, the type check prints no error, the last line of `run.sh` is `board animation host tests passed`, the core check says `unchanged`, and PlatformIO says `SUCCESS`. If something fails before you changed anything, say so before you go on.
+A pass looks like this: the Node tests end with `# fail 0`, the type check prints no error, `run.sh` ends with `after check-in: ok`, the core check says `unchanged`, and PlatformIO says `SUCCESS`. If something fails before you changed anything, say so before you go on.
 
 `firmware/README.md` shows how to put your own build on a board. `firmware/test/sim/README.md` runs the real firmware on a simulated ESP32.
 
@@ -75,8 +79,8 @@ Files downloaded up to 25 December 2026 may have closed the 34 small channels al
 
 You cannot see the wiring. Go one step at a time, ask what the multimeter shows, and stop when the answer is not the expected one. `hardware/README.md` has the full steps; these rules matter most:
 
-- **Never USB and the 5 V supply at the same time.** Before USB goes in, the supply comes out of the wall. A board you are still building keeps the panel's 5V and GPIO 5 plugs off until its first power-on. A finished board keeps all its plugs on. Don't run a finished board from a computer's USB port at full brightness. If a finished board keeps restarting on USB, or the computer warns about USB power, unplug USB and take those two plugs off.
-- **The supply feeds the LED panel, and the panel's second 5V/GND pair feeds the ESP32.** Current for the lights never goes through the ESP32 or its expansion board.
+- **Never USB and the 5 V supply at the same time.** Before USB goes in, the supply comes out of the wall. A board you are still building keeps the panel's three plugs (5V, GND and GPIO 5) off the expansion board until its first power-on. A finished board keeps all its plugs on. Don't run a finished board from a computer's USB port at full brightness. If a finished board keeps restarting on USB, or the computer warns about USB power, unplug USB first, then take those three plugs off.
+- **The supply feeds the LED panel, and the panel's second 5V/GND pair feeds the ESP32.** With the supply, the current for the lights never goes through the ESP32 or its expansion board. On USB it does, which is why a finished board must not run at full brightness there.
 - **5 V on a 3.3V pin destroys the ESP32.** Both sit in the same row on the expansion board. Check with the power off that the pin beeps with VIN and not with 3V3.
 - **The clock runs on 3V3**, never 5V: many clock boards would charge a battery that must not be charged.
 - **A 5 V supply of 3 A**, or a bigger one with a 3 A fuse. 9 V and 12 V supplies can have the same plug.
@@ -89,9 +93,9 @@ Only if the person wants to. Read `CONTRIBUTING.md` and fill in the pull request
 
 ## Rules for changes
 
-- **Ask the person before you install on, or erase, a board that is plugged in.** Do not erase a board in use, and do not flash one merged image over it. That deletes its days. Offer to save the flash first: `esptool.py read_flash 0 0x400000 backup.bin`.
+- **Ask the person before you install on, or erase, a board that is plugged in.** Do not erase a board in use, and do not flash one merged image over it. That deletes its days. Offer to save the flash first: `firmware/README.md`, "Save a copy first", has the commands for saving and for putting it back. That file holds the Wi-Fi password and the board's key: never commit it.
 - Warn people not to hold the button while they plug the board in: from 10 seconds on, that clears the habit and all days.
-- Give your own firmware a higher version number that carries `-mine`, such as `2.1.4-mine.1`. Boards refuse older files over their own Wi-Fi, and `-mine` keeps our updates over the internet from replacing it. Put it on a board with `pio run -e addone-esp32dev-public -t upload`, which keeps the days. `firmware/README.md` also says how to go back to the original. A board in an account takes firmware only over USB or from our server.
+- Give your own firmware a higher version number that carries `-mine`, such as `2.2.2-mine.1`. Boards refuse older files over their own Wi-Fi, and `-mine` keeps our updates over the internet from replacing it. Put it on a board with `pio run -e addone-esp32dev-public -t upload`, which keeps the days. `firmware/README.md` also says how to go back to the original. A board in an account takes firmware only over USB or from our server.
 - Pure logic lives in files that also compile on a computer (`*_core`, `board_recipe`, `time_zone`). Put new logic there and add a test in `firmware/test/host/`. A new test file also needs its lines in `run.sh`, which names each one.
 - Some examples are shared between firmware, app and database, for example in `tests/fixtures/`. Change all sides together.
 - The firmware talks to the project's live server, which real people use. Do not send it test traffic or made-up boards. Test with the pretend board, the simulator or your own server.
@@ -105,9 +109,9 @@ Only if the person wants to. Read `CONTRIBUTING.md` and fill in the pull request
 Each one is small enough for an evening. The tests cover the logic, but not how something looks on the lights.
 
 1. **Your own colours.** The colours are in `paletteForPreset_` and the lines around it in `firmware/src/board_renderer.cpp`, in `PALETTES` in `firmware/src/home_page_html.h` for the board's own page, and in `constants/palettes.ts` for the app. Change all three. For one board in an account you need no code: the app's board settings can change each colour.
-2. **A small show for a full week.** `firmware/src/reward_engine.*` decides when the board celebrates, `board_renderer.*` draws it. Add your own.
+2. **A small show for a full week.** After a check-in every board plays an animation, a bigger one when the week's goal is met. This is on from the start, with a different one each day. `firmware/src/checkin_animation.*` draws them, and `after_checkin.h` decides which one plays. Change one of the goal animations and you see it at the check-in that meets the goal. A new one goes at the end of the list, because the app knows them by number. The older `reward_…` settings do nothing here.
 3. **A name on the setup page**, so a family with two boards can tell them apart.
 4. **Another ESP32 or other pins.** Start with the pins in `firmware/include/config.h`. Another grid size is possible too, but it changes the core.
 5. **The board's page on the home Wi-Fi.** Try it on phones and routers we don't have, and write down what happened in `firmware/TESTED.md`.
-6. **A deeper case, another button, another socket.** `hardware/CHANGE-THE-MODEL.md` says which numbers to change and what to check afterwards. Use `hardware/cad/addone.step` as the safe starting point: nobody has opened the published Fusion file since a private folder name was taken out of it. The wire clips in `hardware/print/` have a firmer foot than the ones in the model.
+6. **A deeper case, another button, another socket.** `hardware/CHANGE-THE-MODEL.md` says which numbers to change and what to check afterwards. Use `hardware/cad/addone.step` as the safe starting point: the Fusion file was edited before publishing, and nobody has opened it since. The wire clips in `hardware/print/` have a firmer foot than the ones in the model.
 7. **Your own server and app.** `Docs/SELF_HOSTING.md` has never been followed from start to finish. Do it, and fix the guide on the way.

@@ -214,7 +214,7 @@ async function threeSignIns(open, stores, atStart = () => undefined) {
 // from a sign-in that had ended ten days before.
 const phoneWithDeadCopy = () => phone({ fallback: { [KEY]: DEAD } });
 const keychainLateAtStart = ({ previous, secure }) => {
-  previous.failGet = secure.failGet = 2;
+  previous.failGet = secure.failGet = 5;
 };
 
 test("2.0.0: a dead copy and a keychain that is late at the start end every sign-in", async () => {
@@ -373,7 +373,8 @@ const FAULTS = {
 
 for (const [name, fault] of Object.entries(FAULTS)) {
   test(`a server fault keeps the sign-in: ${name}`, async () => {
-    assert.equal(await startWith(fault, (send) => send), false, "supabase-js alone erases it");
+    // Since 2.121 supabase-js keeps it after any 5xx by itself, but not after these.
+    if (!name.startsWith("5")) assert.equal(await startWith(fault, (send) => send), false, "supabase-js alone erases it");
     assert.equal(await startWith(fault, keepSignInOnServerFaults), true);
   });
 }

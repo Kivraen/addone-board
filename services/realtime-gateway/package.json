@@ -8,10 +8,13 @@
     "start": "node src/index.mjs"
   },
   "dependencies": {
-    "@sentry/node": "^9.47.1",
-    "@supabase/supabase-js": "^2.98.0",
-    "dotenv": "^17.2.3",
-    "mqtt": "^5.14.1",
-    "ws": "^8.19.0"
+    "@sentry/node": "^11.29.0",
+    "@supabase/supabase-js": "^2.121.0",
+    "dotenv": "^18.0.10",
+    "mqtt": "^5.18.1",
+    "ws": "^8.23.4"
+  },
+  "engines": {
+    "node": ">=22.12"
   }
 }

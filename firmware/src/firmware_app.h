@@ -6,6 +6,9 @@
 #include <freertos/semphr.h>
 #include <freertos/task.h>
 
+#include <memory>
+
+#include "after_checkin.h"
 #include "ambient_light.h"
 #include "ap_server.h"
 #include "board_renderer.h"
@@ -31,7 +34,6 @@
 #include "provisioning_service.h"
 #include "provisioning_store.h"
 #include "realtime_client.h"
-#include "reward_engine.h"
 #include "serial_setup.h"
 #include "time_service.h"
 
@@ -129,9 +131,8 @@ private:
                            public ProvisioningCore::Clock {
   public:
     explicit ProvisioningGlue(FirmwareApp& app) : app_(app) {}
-    // The hotspot's POST /session (PairingHttp::Endpoint): plaintext v1 on a
-    // set-up board, or the opened v2 body of a confirmed pairing.
-    bool boardSetUp() override;
+    // The hotspot's POST /session (PairingHttp::Endpoint): the opened v2 body
+    // of a confirmed pairing.
     size_t hardwareUid(char* out, size_t capacity) override;
     bool provisioningAvailable() override;
     PairingHttp::SubmitResult submit(const ProvisioningCodec::ProvisionRequest& request,
@@ -231,6 +232,9 @@ private:
   bool handleFactoryQa_();
   bool hasAuthoritativeTime_() const;
   bool hasPendingAcks_();
+  bool wantsWifiRecovery_();
+  void restartItself_(const char* why);
+  void restartIfStuck_();
   void migrateReadyForTrackingFlag_();
   bool pollCommands_();
   void processFactoryQaCommand_(const String& line);
@@ -245,6 +249,24 @@ private:
   void syncTask_();
   void tickFriendCelebration_();
   void tickReward_();
+  // firmware_art.cpp: the animation and the art after a check-in.
+  void loadArt_();
+  void forgetArt_();
+  // What the board reports about its art. Taken under stateMutex_: the sync task writes it out.
+  struct ArtReport {
+    AfterCheckin::Settings settings;
+    int32_t playingS;  // -1: nothing plays
+  };
+  ArtReport artReport_() const;
+  static void describeArt_(const ArtReport& art, JsonObject out);
+  bool applyArtCommand_(const String& payloadJson, String& failureReason);
+  bool startAfterCheckin_(int8_t successBefore);
+  bool startArt_(uint8_t animation, bool checkIn);
+  void showArtNow_();
+  bool isTodayDone_() const;
+  bool playArt_(const AfterCheckin::Settings& settings, uint8_t animation, uint32_t artMs, bool trial, bool checkIn);
+  void drawArt_(uint32_t ms, BoardFrame& out);
+  void endArt_();
   void tickSetupRecovery_();
   void tickTracking_();
   void tickTimeInvalid_();
@@ -268,11 +290,18 @@ private:
   OtaClient otaClient_{};
   ProvisioningStore provisioningStore_{};
   RealtimeClient realtimeClient_{};
-  RewardEngine rewardEngine_{};
+  AfterCheckin::Settings artSettings_{};
+  AfterCheckin::Player artPlayer_{};
+  std::unique_ptr<uint8_t[]> artPiece_{};  // only while it shows
+  std::unique_ptr<uint8_t[]> artKept_{};   // today's, while a try-out shows another
+  bool artResumes_ = false;                // a try-out plays over today's art, which then comes back
+  uint32_t artSinceMs_ = 0;                // when today's art began, try-outs or not
+  bool artHour12_ = false;
   TimeService timeService_{};
-  IncomingCommand incomingCommands_[kIncomingCommandQueueSize]{};
-  PendingCommandAck pendingCommandAcks_[kPendingCommandAckQueueSize]{};
-  RecentlyHandledCommand recentlyHandledCommands_[kRecentlyHandledCommandCapacity]{};
+  // Each fills itself; "{}" here would write that out one by one.
+  IncomingCommand incomingCommands_[kIncomingCommandQueueSize];
+  PendingCommandAck pendingCommandAcks_[kPendingCommandAckQueueSize];
+  RecentlyHandledCommand recentlyHandledCommands_[kRecentlyHandledCommandCapacity];
   size_t pendingCommandAckCount_ = 0;
   size_t incomingCommandCount_ = 0;
   SemaphoreHandle_t queueMutex_ = nullptr;
@@ -308,6 +337,9 @@ private:
   // The main loop beats this; a new version whose loop hangs is not kept.
   static constexpr unsigned long kLoopAliveMs = 10000;
   volatile unsigned long loopRanAtMs_ = 0;
+  // The same for the network task, and when it last had the server.
+  volatile uint32_t syncRanAtMs_ = 0;
+  volatile uint32_t serverReachedAtMs_ = 0;
   volatile int32_t localStartDay_ = DayLog::kNoDate;
   unsigned long standaloneSetupIdleSinceMs_ = 0;
   volatile bool runtimeSnapshotDirty_ = true;
@@ -395,7 +427,10 @@ private:
     explicit ResetSteps(FirmwareApp& app) : app_(app) {}
     uint32_t resetEpoch() override { return app_.provisioningStore_.resetEpoch(); }
     void raiseResetEpoch() override { app_.provisioningStore_.incrementResetEpoch(); }
-    void clearUserState() override { app_.provisioningStore_.clearAllUserState(); }
+    void clearUserState() override {
+      app_.provisioningStore_.clearAllUserState();
+      app_.forgetArt_();
+    }
     void clearCloudKeys() override {
       app_.cloudClient_.clearPersistedDeviceAuthToken();
       app_.cloudClient_.clearPersistedMqttTransportCredentials();

@@ -84,10 +84,10 @@ export default function LegalConsentScreen() {
             <AddOneLogoWordmark color="#FFFFFF" opacity={0.92} width={150} />
             <View style={{ alignItems: "center", gap: 10 }}>
               <Text accessibilityRole="header" style={{ color: theme.colors.textPrimary, fontSize: 28, lineHeight: 34, fontWeight: "600", letterSpacing: -0.9, textAlign: "center" }}>
-                The terms have changed
+                Accept the terms
               </Text>
               <Text style={{ color: theme.colors.textSecondary, fontSize: 16, lineHeight: 23, letterSpacing: -0.2, textAlign: "center" }}>
-                Updated {ADDONE_LEGAL_LAST_UPDATED_LABEL}. Please read and accept them to keep using AddOne.
+                Please read and accept them to use AddOne. Updated {ADDONE_LEGAL_LAST_UPDATED_LABEL}.
               </Text>
             </View>
           </View>

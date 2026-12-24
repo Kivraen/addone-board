@@ -4,6 +4,7 @@ import { Text, View } from "react-native";
 
 import { CommunityScreen } from "@/components/community/community-ui";
 import { theme } from "@/constants/theme";
+import { SECTION_HEADING } from "@/lib/web-a11y";
 
 /** A page to read: plain text on the page, no boxes. */
 export function LegalPage({ children, fallbackHref, intro, title, updated }: PropsWithChildren<{ fallbackHref: Href; intro: string; title: string; updated: string }>) {
@@ -26,7 +27,7 @@ export function LegalCard({ children }: PropsWithChildren) {
 
 export function LegalSectionTitle({ children }: PropsWithChildren) {
   return (
-    <Text accessibilityRole="header" selectable style={{ color: theme.colors.textPrimary, fontSize: 20, lineHeight: 25, fontWeight: "600", letterSpacing: -0.5 }}>
+    <Text {...SECTION_HEADING} accessibilityRole="header" selectable style={{ color: theme.colors.textPrimary, fontSize: 20, lineHeight: 25, fontWeight: "600", letterSpacing: -0.5 }}>
       {children}
     </Text>
   );
@@ -34,7 +35,8 @@ export function LegalSectionTitle({ children }: PropsWithChildren) {
 
 export function LegalBodyCopy({ children }: PropsWithChildren) {
   return (
-    <Text selectable style={{ color: theme.colors.textSecondary, fontSize: 16, lineHeight: 24, letterSpacing: -0.1 }}>
+    // Not a plain 24: rounding on the iPhone then left no room for the last line of some long paragraphs.
+    <Text selectable style={{ color: theme.colors.textSecondary, fontSize: 16, lineHeight: 24.02, letterSpacing: -0.1 }}>
       {children}
     </Text>
   );

@@ -1,3 +1,4 @@
+import { useIsFocused } from "expo-router/react-navigation";
 import { useEffect, useMemo, useState } from "react";
 
 import { useDeviceActions } from "@/hooks/use-devices";
@@ -5,16 +6,18 @@ import {
   DeviceSettingsDraft,
   areSettingsDraftsEqual,
   buildDraftSummary,
-  buildSettingsPatchFromDraft,
+  buildSettingsSave,
   createSettingsDraftFromDevice,
   getDraftPalette,
   normalizeDraft,
   validateSettingsDraft,
 } from "@/lib/device-settings";
 import { resolveBoardMode, resolveCurrentWeekTarget } from "@/lib/board";
+import { settingsSaveProblem } from "@/lib/device-command-messages";
 import { isDeviceControlReady } from "@/lib/device-recovery";
-import { normalizeHabitNameForSave, normalizeMinimumGoalForSave } from "@/lib/habit-details";
-import { useDeviceSettingsDraftStore } from "@/store/device-settings-draft-store";
+import { normalizeMinimumGoalForSave } from "@/lib/habit-details";
+import { showProblem } from "@/lib/problem-dialog";
+import { isStillSending, useDeviceSettingsDraftStore } from "@/store/device-settings-draft-store";
 import { usePaletteHistoryStore } from "@/store/palette-history-store";
 import { AddOneDevice } from "@/types/addone";
 
@@ -43,7 +46,9 @@ export function useDeviceSettingsDraft(device: AddOneDevice) {
   const {
     baseDraft,
     clearDraft,
+    deviceId: draftDeviceId,
     draft,
+    endSending,
     initializeFromDevice,
     markCommitted,
     resetPalette,
@@ -54,7 +59,9 @@ export function useDeviceSettingsDraft(device: AddOneDevice) {
     setPalettePreset,
     setStatusError,
     setStatusMessage,
+    sending,
     sourceKey,
+    startSending,
     statusError,
     statusMessage,
     syncFromDeviceIfClean,
@@ -62,69 +69,65 @@ export function useDeviceSettingsDraft(device: AddOneDevice) {
   const currentMinimumGoal = device.dailyMinimum;
   const currentSourceKey = deviceSettingsSourceKey(device, currentMinimumGoal);
 
+  const focused = useIsFocused();
+
   useEffect(() => {
+    // There is one draft: with a second board's settings open over these, it belongs to the page in front.
+    if (!focused) return;
     if (!draft || !baseDraft) {
       initializeFromDevice(device, currentSourceKey, currentMinimumGoal);
       return;
     }
 
     syncFromDeviceIfClean(device, currentSourceKey, currentMinimumGoal);
-  }, [baseDraft, currentMinimumGoal, currentSourceKey, device, draft, initializeFromDevice, syncFromDeviceIfClean]);
+  }, [baseDraft, currentMinimumGoal, currentSourceKey, device, draft, focused, initializeFromDevice, syncFromDeviceIfClean]);
 
-  const resolvedBaseDraft = baseDraft ?? createSettingsDraftFromDevice(device, currentMinimumGoal);
-  const resolvedDraft = draft ?? resolvedBaseDraft;
+  // Another board's draft is never shown here, and never sent to this board.
+  const isOwnDraft = draftDeviceId === device.id;
+  const resolvedBaseDraft = (isOwnDraft ? baseDraft : null) ?? createSettingsDraftFromDevice(device, currentMinimumGoal);
+  const resolvedDraft = (isOwnDraft ? draft : null) ?? resolvedBaseDraft;
   const validation = useMemo(() => validateSettingsDraft(resolvedDraft), [resolvedDraft]);
-  const patch = useMemo(
-    () => buildSettingsPatchFromDraft(resolvedBaseDraft, resolvedDraft),
-    [resolvedBaseDraft, resolvedDraft],
-  );
-  const minimumGoalDirty = normalizeMinimumGoalForSave(resolvedBaseDraft.minimumGoal) !== normalizeMinimumGoalForSave(resolvedDraft.minimumGoal);
-  const habitNameDirty = normalizeHabitNameForSave(resolvedBaseDraft.habitName) !== normalizeHabitNameForSave(resolvedDraft.habitName);
-  const boardModeDirty = (resolvedBaseDraft.boardMode ?? "goal") !== (resolvedDraft.boardMode ?? "goal");
-  // In Simple the goal number is only remembered; changing it alone sends nothing the board shows.
-  const weeklyTargetDirty =
-    resolvedBaseDraft.weeklyTarget !== resolvedDraft.weeklyTarget && (resolvedDraft.boardMode !== "simple" || boardModeDirty);
-  const habitMetadataDirty =
-    minimumGoalDirty ||
-    habitNameDirty ||
-    boardModeDirty ||
-    weeklyTargetDirty;
+  const save = useMemo(() => buildSettingsSave(resolvedBaseDraft, resolvedDraft), [resolvedBaseDraft, resolvedDraft]);
   const isDirty = !areSettingsDraftsEqual(resolvedBaseDraft, resolvedDraft);
-  const saveInFlight = isSavingSettings || isApplyingDraft;
+  const saveInFlight = isSavingSettings || isApplyingDraft || !!sending[device.id];
   const previewPalette = useMemo(() => getDraftPalette(resolvedDraft), [resolvedDraft]);
   const summary = useMemo(() => buildDraftSummary(resolvedDraft), [resolvedDraft]);
-  const requiresLiveConfirmation = !!patch || habitNameDirty || weeklyTargetDirty || boardModeDirty;
   const canApply =
+    isOwnDraft &&
     validation.isValid &&
     !saveInFlight &&
-    (requiresLiveConfirmation ? isDeviceControlReady(device) : habitMetadataDirty);
+    !!save &&
+    (!save.needsBoard || isDeviceControlReady(device));
 
   const apply = async () => {
-    if (!patch && !habitMetadataDirty) {
+    if (!isOwnDraft || !save) {
       return false;
     }
 
     setIsApplyingDraft(true);
+    startSending(device.id, resolvedDraft);
     try {
       setStatusError(null);
       setStatusMessage(null);
-      await saveSettingsDraft({
-        dailyMinimum: resolvedDraft.minimumGoal,
-        deviceId: device.id,
-        habitName: normalizeHabitNameForSave(resolvedDraft.habitName),
-        settingsPatch: patch,
-        weeklyTarget: resolvedDraft.weeklyTarget,
-        boardMode: resolvedDraft.boardMode,
-      });
-      markCommitted(currentSourceKey);
-      if (patch?.palette_custom !== undefined || patch?.palette_preset !== undefined) {
+      await saveSettingsDraft({ ...save.values, deviceId: device.id });
+      if (!isStillSending(device.id, resolvedDraft)) return true;
+      markCommitted(device.id, resolvedDraft, currentSourceKey);
+      if (save.values.settingsPatch?.palette_custom !== undefined || save.values.settingsPatch?.palette_preset !== undefined) {
         rememberAppliedPalette(resolvedDraft);
       }
       return true;
     } catch (error) {
-      setStatusError(error instanceof Error ? error.message : "Failed to apply settings.");
+      if (!isStillSending(device.id, resolvedDraft)) return false;
+      const { deviceId: openDeviceId } = useDeviceSettingsDraftStore.getState();
+      if (openDeviceId === device.id) {
+        setStatusError(settingsSaveProblem(error, { areChangesKept: true }));
+      } else if (openDeviceId) {
+        // Another board's settings are open by now: say which board this is about.
+        showProblem(`Couldn’t change ${device.name}`, settingsSaveProblem(error, { areChangesKept: false }), error);
+      }
       return false;
     } finally {
+      if (isStillSending(device.id, resolvedDraft)) endSending(device.id);
       setIsApplyingDraft(false);
     }
   };
@@ -138,7 +141,7 @@ export function useDeviceSettingsDraft(device: AddOneDevice) {
     draft: normalizeDraft(resolvedDraft),
     isDirty,
     isSavingSettings: saveInFlight,
-    patch,
+    patch: save?.values.settingsPatch ?? null,
     previewPalette,
     resetPalette,
     resetColorRole,

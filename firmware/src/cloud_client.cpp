@@ -8,6 +8,7 @@
 
 #include <utility>
 
+#include "board_health.h"
 #include "cloud_config.h"
 #include "cloud_timing.h"
 #include "config.h"
@@ -451,46 +452,8 @@ bool CloudClient::pullCommands(DeviceCommand* outCommands, size_t maxCommands, s
         command.hasBaseRevision = true;
       }
 
-      command.settingsSync.hasAmbientAuto = !payloadJson["ambient_auto"].isNull();
-      command.settingsSync.hasRewardEnabled = !payloadJson["reward_enabled"].isNull();
-      command.settingsSync.hasDayResetTime = !payloadJson["day_reset_time"].isNull();
-      command.settingsSync.hasName = !payloadJson["name"].isNull();
-      command.settingsSync.hasPaletteCustom = payloadJson.containsKey("palette_custom") && payloadJson["palette_custom"].is<JsonObjectConst>();
-      command.settingsSync.hasPalettePreset = !payloadJson["palette_preset"].isNull();
-      command.settingsSync.hasRewardTrigger = !payloadJson["reward_trigger"].isNull();
-      command.settingsSync.hasRewardType = !payloadJson["reward_type"].isNull();
-      command.settingsSync.hasTimezone = !payloadJson["timezone"].isNull();
-      command.settingsSync.hasBrightness = !payloadJson["brightness"].isNull();
-      command.settingsSync.hasWeeklyTarget = !payloadJson["weekly_target"].isNull();
-      command.settingsSync.hasWeeklyTargetEffectiveWeekStart = !payloadJson["weekly_target_effective_week_start"].isNull();
-
-      command.settingsSync.ambientAuto = command.settingsSync.hasAmbientAuto ? payloadJson["ambient_auto"].as<bool>() : true;
-      command.settingsSync.rewardEnabled = command.settingsSync.hasRewardEnabled ? payloadJson["reward_enabled"].as<bool>() : false;
-      command.settingsSync.dayResetTime = payloadJson["day_reset_time"] | "";
-      command.settingsSync.name = payloadJson["name"] | "";
-      if (command.settingsSync.hasPaletteCustom) {
-        String paletteCustomJson;
-        serializeJson(payloadJson["palette_custom"], paletteCustomJson);
-        command.settingsSync.paletteCustomJson = paletteCustomJson;
-      } else {
-        command.settingsSync.paletteCustomJson = "";
-      }
-      command.settingsSync.palettePreset = payloadJson["palette_preset"] | "";
-      command.settingsSync.rewardTrigger = payloadJson["reward_trigger"] | "";
-      command.settingsSync.rewardType = payloadJson["reward_type"] | "";
-      command.settingsSync.timezone = payloadJson["timezone"] | "";
-      command.settingsSync.weeklyTargetEffectiveWeekStart = payloadJson["weekly_target_effective_week_start"] | "";
-      command.settingsSync.brightness =
-          command.settingsSync.hasBrightness ? payloadJson["brightness"].as<uint8_t>() : 70;
-      command.settingsSync.weeklyTarget = command.settingsSync.hasWeeklyTarget
-                                              ? payloadJson["weekly_target"].as<uint8_t>()
-                                              : Config::kDefaultWeeklyMinimum;
-      command.hasSyncSettingsPayload =
-          command.settingsSync.hasAmbientAuto || command.settingsSync.hasRewardEnabled || command.settingsSync.hasDayResetTime ||
-          command.settingsSync.hasName ||
-          command.settingsSync.hasPaletteCustom ||
-          command.settingsSync.hasPalettePreset || command.settingsSync.hasRewardTrigger || command.settingsSync.hasRewardType ||
-          command.settingsSync.hasTimezone || command.settingsSync.hasBrightness || command.settingsSync.hasWeeklyTarget;
+      command.settingsSync.read(payloadJson);
+      command.hasSyncSettingsPayload = command.settingsSync.any();
     }
   }
 
@@ -1358,7 +1321,9 @@ bool CloudClient::postRpc_(const char* rpcName, const String& payload, String& r
     http.setTimeout(CloudTiming::kHttpReadTimeoutMs);
     http.addHeader("Content-Type", "application/json");
     http.addHeader("apikey", CloudConfig::kSupabaseAnonKey);
-    http.addHeader("Authorization", String("Bearer ") + CloudConfig::kSupabaseAnonKey);
+    if (BoardHealth::isSignedToken(CloudConfig::kSupabaseAnonKey)) {
+      http.addHeader("Authorization", String("Bearer ") + CloudConfig::kSupabaseAnonKey);
+    }
 
     const char* answerHeaders[] = {"Retry-After"};
     http.collectHeaders(answerHeaders, 1);
@@ -1384,6 +1349,10 @@ bool CloudClient::postRpc_(const char* rpcName, const String& payload, String& r
   if (outHttpCode) {
     *outHttpCode = code;
   }
+
+  lastHttpCode_ = code;
+  // 42501: the key is fine, and a right is missing in the database.
+  keyRefused_ = (code == 401 || code == 403) && responseBody.indexOf("42501") < 0;
 
   Serial.printf("Cloud RPC %s -> HTTP %d\n", rpcName, code);
 #if ADDONE_DEBUG_LOG_RPC_BODIES

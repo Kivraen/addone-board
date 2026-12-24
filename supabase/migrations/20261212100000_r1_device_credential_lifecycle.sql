@@ -15,9 +15,7 @@ begin;
 -- 5. claim_device(text,text,text,bigint) is closed to client roles. No screen
 --    in the app, no firmware, tool, service or edge function calls it.
 --
--- Still open for R2 (board identity): a board with no stored credential is
--- claimed on first use by whoever presents a valid claim token, and the
--- reset-window transfer to a different owner needs only the reset epoch.
+-- Board identity follows in the R2 files (20261213100000 and later).
 
 -- ---------------------------------------------------------------------------
 -- Private credential table

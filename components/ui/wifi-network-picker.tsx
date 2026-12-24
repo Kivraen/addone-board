@@ -42,6 +42,7 @@ export function WifiNetworkPicker({
           <SettingsChoiceRow
             detail={item.secure ? signalLabel(item.rssi) : `${signalLabel(item.rssi)}, no password`}
             disabled={isScanning}
+            holdsName
             onPress={() => onSelect(item)}
             selected={selectedSsid === item.ssid}
             title={item.ssid}

@@ -49,7 +49,7 @@ export function BoardVisibilityScreen() {
       board={me?.available ? <OwnBoard device={device} /> : undefined}
       boardOnPhone={false}
       fallbackHref={deviceSettingsPath(device.id)}
-      title="Who sees it"
+      title="Who sees this board"
     >
       {loadingMe || visibility.isLoading ? (
         <LoadingCard label="Loading…" />
@@ -70,7 +70,7 @@ export function BoardVisibilityScreen() {
             <Notice text="Showing your boards is paused, so this board stays hidden." tone="info" />
           ) : !me.joined && choice ? (
             // The first "show" may need a name, so it is asked the same way as on People.
-            <ShowBoardQuestion choice={choice} inBoardSettings />
+            <ShowBoardQuestion choice={choice} settingsOf={device} />
           ) : (
             <SwitchRow
               body={shown ? SHOW_BOARD_COPY.shown : SHOW_BOARD_COPY.hidden}

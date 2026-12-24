@@ -7,6 +7,7 @@ import {
   SetupFlowFailureCode,
 } from "@/types/addone";
 import { buildDeviceApInfoUrl, buildDeviceApNetworksUrl } from "@/lib/ap-provisioning";
+import { connectionFetch } from "@/lib/connection-fetch";
 import { normalizeHardwareUid, normalizeIdentityScheme } from "@/lib/device-session-binding";
 import { runtimeConfig } from "@/lib/env";
 import {
@@ -46,7 +47,7 @@ async function fetchDeviceJson<T>(url: string, init?: RequestInit, options?: { t
   const disconnectedMessage = "Confirm the phone is still joined to AddOne Wi‑Fi, then try again.";
 
   try {
-    const response = await fetch(url, {
+    const response = await connectionFetch(url, {
       ...init,
       headers: {
         Accept: "application/json",
@@ -225,7 +226,7 @@ export async function requestDeviceAp(request: HotspotRequest): Promise<HotspotR
         .join("&")}`
     : "";
   try {
-    const response = await fetch(`${runtimeConfig.deviceApBaseUrl}${request.path}${query}`, {
+    const response = await connectionFetch(`${runtimeConfig.deviceApBaseUrl}${request.path}${query}`, {
       body: request.body === undefined ? undefined : JSON.stringify(request.body),
       headers: {
         Accept: "application/json",

@@ -1,4 +1,3 @@
-import Slider from "@react-native-community/slider";
 import { useRouter } from "expo-router";
 import { useMemo } from "react";
 import { Pressable, View } from "react-native";
@@ -16,17 +15,19 @@ import {
 } from "@/components/settings/device-settings-scaffold";
 import { Icon } from "@/components/ui/icon";
 import { boardPalettes } from "@/constants/palettes";
+import { Slider } from "@/components/ui/slider";
 import { theme } from "@/constants/theme";
 import { buildBoardCells, getMergedPalette } from "@/lib/board";
 import { withAlpha } from "@/lib/color";
 import { deviceSettingsSectionPath } from "@/lib/device-routes";
 import { getPaletteLabel } from "@/lib/device-settings";
+import { HOLDS_A_NAME } from "@/lib/measure";
 import { EMPTY_DEVICE_PALETTE_LABELS, usePaletteLabelStore } from "@/store/palette-label-store";
 
-function PaletteRow({ active, colors, label, onEdit, onPress }: { active: boolean; colors: string[]; label: string; onEdit: () => void; onPress: () => void }) {
+function PaletteRow({ active, colors, label, onEdit, onPress, renamed }: { active: boolean; colors: string[]; label: string; renamed: boolean; onEdit: () => void; onPress: () => void }) {
   // The pencil sits beside the row's own press area: inside it, VoiceOver could not reach it.
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", marginRight: -12 }}>
+    <View {...(renamed ? HOLDS_A_NAME : null)} style={{ flexDirection: "row", alignItems: "center", marginRight: -12 }}>
       <View style={{ flex: 1 }}>
         <SettingsChoiceRow onPress={onPress} selected={active} title={label} trailing={<SettingsSwatchStrip colors={colors} />} />
       </View>
@@ -71,6 +72,7 @@ export default function DeviceSettingsAppearanceRoute() {
                     router.push(deviceSettingsSectionPath(device.id, "colors"));
                   }}
                   onPress={() => settings.setPalettePreset(palette.id)}
+                  renamed={paletteLabels[palette.id] !== undefined}
                 />
               );
             })}
@@ -88,15 +90,13 @@ export default function DeviceSettingsAppearanceRoute() {
               <View style={{ paddingBottom: 12 }}>
                 <SettingsRow title="Level" value={`${settings.draft.brightness}%`} />
                 <Slider
-                  accessibilityLabel="Brightness"
                   disabled={settings.isSavingSettings}
+                  label="Brightness"
+                  max={100}
                   maximumTrackTintColor={withAlpha(theme.colors.textPrimary, 0.16)}
-                  maximumValue={100}
+                  min={0}
                   minimumTrackTintColor={theme.colors.textPrimary}
-                  minimumValue={0}
-                  onSlidingComplete={(value) => settings.setDraftPatch({ brightness: Math.round(value) })}
-                  onValueChange={(value) => settings.setDraftPatch({ brightness: Math.round(value) })}
-                  step={1}
+                  onChange={(brightness) => settings.setDraftPatch({ brightness })}
                   thumbTintColor={theme.colors.textPrimary}
                   value={settings.draft.brightness}
                 />

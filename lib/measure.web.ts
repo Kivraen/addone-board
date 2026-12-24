@@ -1,9 +1,14 @@
 // Tells the page's visit counter (web/measure/measure.js) what the app knows: the screen and the steps.
 // The counter decides whether anything is sent, and sees presses by itself.
 
-const queue = (): unknown[][] => {
+const tell = (entry: unknown[]) => {
   const page = window as unknown as { addoneMeasure?: unknown[][] };
-  return (page.addoneMeasure ??= []);
+  try {
+    (page.addoneMeasure ??= []).push(entry);
+  } catch (error) {
+    // Counting never stops the app.
+    console.warn("Not counted:", error);
+  }
 };
 
 /** Set by web/app/build.mjs when the build has a Google Analytics ID. */
@@ -14,16 +19,19 @@ const KEPT = ["completion_path", "connection_path", "entry_point", "next_state",
 
 /** The route's pattern, such as "devices/[deviceId]/history", never its address. */
 export function measureScreen(pattern: string) {
-  if (canMeasure) queue().push(["screen", `/${pattern}`]);
+  if (canMeasure) tell(["screen", `/${pattern}`]);
 }
 
 export function measureEvent(name: string, properties: Record<string, unknown> = {}) {
   if (!canMeasure) return;
   const kept = Object.fromEntries(KEPT.filter((key) => typeof properties[key] === "string").map((key) => [key, properties[key]]));
   // Google Analytics takes only letters, digits and underscores.
-  queue().push(["event", name.replace(/[^a-z0-9]+/gi, "_").toLowerCase(), kept]);
+  tell(["event", name.replace(/[^a-z0-9]+/gi, "_").toLowerCase(), kept]);
 }
 
+/** For a button that shows what a person typed: its words are never sent, even when they are also in our code. */
+export const HOLDS_A_NAME = { dataSet: { measurePrivate: "" } };
+
 export function askAboutMeasuring() {
-  queue().push(["ask"]);
+  tell(["ask"]);
 }

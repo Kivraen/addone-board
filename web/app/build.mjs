@@ -13,9 +13,10 @@
 // index.html, because the app reads its route from the address.
 
 import { spawnSync } from "node:child_process";
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { brotliCompressSync, constants } from "node:zlib";
 
 import { labelsIn, measureScript, readMeasureId, sourcesUnder } from "../measure/build.mjs";
 import { buildPage } from "../setup/build.mjs";
@@ -79,11 +80,35 @@ export function finishIndexHtml(html, { basePath, csp, measure = null }) {
     `<link rel="apple-touch-icon" href="${basePath}/icons/app-icon.png">`,
     // The mark in place while the app downloads. The app draws the same one over it (components/app/boot-screen.tsx).
     `<style>#root:empty{background:url("${START_MARK}") center/120px auto no-repeat}</style>`,
-    "<style>html,body{background:#090A0B}:focus-visible{outline:2px solid #A5F6CE;outline-offset:2px}input:focus-visible,textarea:focus-visible{outline:none}" +
+    "<style>html,body{background:#090A0B}:focus-visible{outline:2px solid #F9F9F9;outline-offset:2px}input:focus-visible,textarea:focus-visible{outline:none}" +
       // An iPhone zooms the page in when a field's text is under 16 px, and part of the screen ends up outside.
       "@media (pointer:coarse){input:not([autocomplete=one-time-code]),textarea{font-size:16px!important}}</style>",
   ].join("\n    ");
   return html.replace(viewport, head);
+}
+
+const COMPRESSED = /\.(css|html|ico|js|json|svg|ttf|wasm|webmanifest)$/;
+// Below this the header costs as much as it saves.
+const WORTH_COMPRESSING = 1024;
+
+/**
+ * Puts a Brotli copy (`name.br`) beside every text, font and WebAssembly file, for the server to send as it is
+ * (`precompressed` in deploy/web-app/Caddyfile). About a quarter smaller than what the server can do while someone waits.
+ * Runs last: a file changed after this would still be served from its old copy.
+ */
+export function compressFiles(dir) {
+  const written = [];
+  for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+    const file = path.join(entry.parentPath, entry.name);
+    // The firmware files are small, checked by their hash, and fetched once.
+    if (!entry.isFile() || !COMPRESSED.test(entry.name) || file.includes(`${path.sep}firmware${path.sep}`)) continue;
+    const source = readFileSync(file);
+    if (source.length < WORTH_COMPRESSING) continue;
+    const params = { [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_LGWIN]: 22, [constants.BROTLI_PARAM_SIZE_HINT]: source.length };
+    writeFileSync(`${file}.br`, brotliCompressSync(source, { params }));
+    written.push(path.relative(dir, `${file}.br`));
+  }
+  return written;
 }
 
 export function buildWebApp(outDir = path.join(HERE, "dist"), { basePath = process.env.ADDONE_WEB_BASE_PATH ?? DEFAULT_BASE_PATH, config = readWebAppConfig(), firmwareDir = process.env.ADDONE_WEB_FIRMWARE_DIR } = {}) {
@@ -97,7 +122,6 @@ export function buildWebApp(outDir = path.join(HERE, "dist"), { basePath = proce
     // A build never picks up a developer's .env files.
     EXPO_NO_DOTENV: "1",
     EXPO_NO_TELEMETRY: "1",
-    EXPO_PUBLIC_POSTHOG_API_KEY: "",
     EXPO_PUBLIC_WEB_MEASURE: measureId ? "1" : "",
     EXPO_PUBLIC_SENTRY_DSN: errorReports.dsn,
     EXPO_PUBLIC_SUPABASE_ANON_KEY: config.supabaseAnonKey,
@@ -134,6 +158,7 @@ export function buildWebApp(outDir = path.join(HERE, "dist"), { basePath = proce
   const teamId = process.env.ADDONE_APPLE_TEAM_ID;
   if (teamId) writeFileSync(path.join(outDir, "apple-app-site-association"), JSON.stringify(appleAppSiteAssociation(teamId)), "utf8");
   rmSync(path.join(outDir, "metadata.json"), { force: true });
+  compressFiles(outDir);
   return { basePath, origin: config.origin };
 }
 

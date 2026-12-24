@@ -5,6 +5,19 @@ title = "AddOne"
 [extend]
 useDefault = true
 
+# Gitleaks has no rule for Supabase's own keys.
+[[rules]]
+id = "supabase-secret-key"
+description = "Supabase secret key: full access to the database"
+regex = '''\bsb_secret_[A-Za-z0-9_-]{20,}'''
+keywords = ["sb_secret_"]
+
+[[rules]]
+id = "supabase-access-token"
+description = "Supabase account token: controls whole projects"
+regex = '''\bsbp_(?:[a-z0-9]+_)?[a-f0-9]{40}\b'''
+keywords = ["sbp_"]
+
 [allowlist]
 description = "Made-up test values, and the key that is public by design"
 paths = [
@@ -12,6 +25,8 @@ paths = [
   '''^(.*/)?web/setup/setup-config\.json$''',
 ]
 regexes = [
+  # Supabase's publishable keys are public by design
+  '''^sb_publishable_[A-Za-z0-9_-]+$''',
   # Made-up keys in the setup tests and the pretend board
   '''^5d0a97c1e4b86f23a1d47be09c35f682$''',
   '''^0123456789abcdef0123456789abcdef$''',

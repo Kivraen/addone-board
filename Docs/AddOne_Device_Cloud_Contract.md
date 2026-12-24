@@ -17,7 +17,7 @@ For the low-latency device delivery lane, see AddOne_Device_Realtime_Transport.m
 
 ## Identity Model
 
-Status (2026-12-13): R2 Phase A and the Phase B database part (R4) are applied to the dev project only, not to production, and have not run on hardware yet. The Phase B broker and gateway parts are built and not deployed.
+Status (2026-12-24): R2 Phase A and Phase B (R4) are live since 2026-12-23, also on hardware. Self-built (`AK_`) boards get a broker login like every other board.
 
 ### Two kinds of board ID
 - `AO_<MAC>`: the ID of every board made before R2 and of every board that has been claimed under old firmware. It is `AO_` plus the chip MAC. The ID is not a secret.
@@ -413,8 +413,8 @@ Purpose:
   - optional `request_id`, `command_id`, and `requested_at` when a persisted install request exists
 - keeps rollout eligibility authoritative on the HTTPS control plane rather than on MQTT
 - enforces the locked `T-038` contract:
-  - only one active forward release per `channel + hardware_profile`
-  - partition layout: a release for `addone-dual-ota-v1` (at most 1,310,720 bytes) suits every board; one for `addone-dual-ota-v2` (at most 2,031,616 bytes) suits only boards with that layout, which come from a USB flash of 2.0.0 or later. While a v2 release is the active one, v1 boards on that channel get no updates (`firmware/OTA_SAFETY_CONTRACT.md`, "Storage Baseline")
+  - only one active forward release per `channel + hardware_profile + minimum_partition_layout`
+  - partition layout: a release for `addone-dual-ota-v1` (at most 1,310,720 bytes) suits every board; one for `addone-dual-ota-v2` (at most 2,031,616 bytes) suits only boards with that layout, which come from a USB flash of 2.0.0 or later. While a v2 release is the active one, v1 boards on that channel get no updates
   - forward-only installs by default
   - explicit previous-stable rollback only when the current confirmed release is marked `rolled_back`
   - no second OTA target while a different OTA is already in progress
@@ -555,8 +555,38 @@ Operator functions (service role): `operator_revoke_device_identity(device_id, r
 - `set_day_state` and `apply_history_draft` carry `base_revision` so the device can reject stale requests.
 - `enter_wifi_recovery` is a deliberate owner-triggered command that tells the device to stop normal cloud control and start its temporary `AddOne-XXXX` AP without clearing ownership, history, or settings.
 - `begin_firmware_update` now exists as a normal cloud command, but the command is only an install trigger; the device must still re-check release eligibility over authenticated HTTPS before downloading or rebooting into a staged image
+- from `20261224120000` on, a channel and hardware profile can have one active release per partition layout. A board is offered the one for its own layout; a v2 board without one is offered the v1 release. The first v2 release names the active v1 release as `previous_stable_release_id`
 - operator rollout state changes should go through the service-role rollout functions above instead of direct `firmware_releases` or `firmware_release_rollout_allowlist` edits
 - Firmware should tolerate receiving the same command more than once.
+
+### `apply_board_art`: art after a check-in
+
+After a check-in a board can play an animation, then show art, a clock or the number of lit days until the next day or for a while, then its days again. After the animation the days stay for 2.5 seconds with today lit, then change light by light into the art. The board keeps the choice and one piece of art, and plays both without the server. Only a board whose snapshot has `settings.art_caps` of 1 or more takes the command. The app sends it with `send_board_art_from_app(p_device_id, p_choice)`, owner only. Every field is optional; a missing one stays as it is.
+
+| Field | Value |
+|---|---|
+| `show` | `off`, `clock`, `number` or `piece` |
+| `minutes` | 1 to 60, or 0 until the next day. A new board: `off`, 0 |
+| `day`, `goal`, `extra` | the animation for any day, the day that reaches the goal, and days past it: 0 automatic (another one each day, stronger ones for the goal and past it), 255 none, else its number in `firmware/src/checkin_animation.h` + 1 |
+| `tone` | no longer used: celebrations take the board's own colours. The server still accepts 0 to 3, the board ignores it |
+| `hour12` | `true` for a 12-hour clock |
+| `piece`, `data` | a name (up to 32 of `a-z 0-9 - _`) and the pictures, always together |
+| `try` | `true`: plays this for 10 seconds and keeps nothing |
+| `stop` | `true`, alone: ends what plays now |
+| `expires_at` | set by the server on `try` and `stop`, 60 seconds ahead |
+
+`data` is base64url without padding: byte 0 is 1; byte 1 the number of pictures, 1 to 32; bytes 2 and 3 the milliseconds per picture, 40 to 2000, low byte first; byte 4 says how they play (below); then 16 colours of 3 bytes, the first one dark; then 84 bytes per picture, 168 lights row by row, two per byte, the first in the high half. At most 2,741 bytes.
+
+| Byte 4 | Meaning |
+|---|---|
+| bit 0 | fades from one picture to the next |
+| bits 1 to 5 | times 2: the seconds the first picture rests before the pictures run through once more, up to 62 (the very first rest is at most 2 seconds) |
+| bit 6 | colour 15 is a star: each of its lights glows and dims slowly by itself |
+| bit 7 | a story: the pictures are spread over the hours until the board's next day, each fading slowly into the next |
+
+For a story bytes 2 and 3 are the minute of the day it starts (0 to 1439), so that its pictures follow the clock, or 2000: it starts with the check-in. The server's lower limit of 40 applies to both. A story keeps its place over a try-out and over a change of `minutes`. A try-out and the app's preview run a whole story in 8 seconds.
+
+Art shows only while today is done: after each check-in, and at once when a command with `show` arrives on a day that is already done. A press ends it and leaves the day done. A new day, taking the day back, a restart and an update end it too. A friend's flash plays over it, and so does a try-out; both then give way to it again. A press during a try-out ends it; it is today's check-in only if today is not done yet. The app sets `day`, `goal` and `extra` to 0 (automatic), or all three to one animation, which then also plays when the board is full, or all three to 255. The snapshot reports the choice as `settings.art`, without `data`. While the board plays after a check-in it also has `playing_s`, the seconds since the check-in, or since a new choice showed, when the report was made. Art with `minutes` counts from its last start, so also from the end of a try-out or a new length. A piece named `daily_...` means that the owner wants another one each day; once today is done the app sends the next day's piece, without `show`, which today needs the app to be opened.
 
 ## When the board calls the server (firmware 2.0.0)
 
@@ -577,7 +607,7 @@ Board, app and database must agree on the local day: the wall date, minus one da
 - Gaza and Hebron are right to 2036.
 - Morocco's one-hour change during Ramadan is not followed.
 
-The app and the account path of the setup page still offer the older short list, so that boards on older firmware are never sent a name they do not know.
+The app offers every zone only to a board whose snapshot carries `settings.tz_table`; any other board gets the older short list, so it is never sent a name it does not know. The claim (`p_bootstrap_timezone`) and the account path of the setup page still use the short list for every board.
 
 ## Firmware Expectations
 - R2 Phase A firmware is built and tested on the host only. It has not run on hardware.
@@ -605,7 +635,7 @@ The app and the account path of the setup page still offer the older short list,
   - process realtime commands immediately when online
   - periodically pull commands only as fallback / backlog recovery
   - ack command results
-  - upload runtime snapshots after accepted runtime changes and after reconnect
+  - upload runtime snapshots after accepted runtime changes, after reconnect, and when the live connection breaks (what was sent just before may be lost)
   - treat `begin_firmware_update` as a nudge only, then re-check the target over authenticated HTTPS before download or reboot
   - persist the confirmed firmware `release_id` locally after a healthy OTA boot so later release checks and explicit rollback targeting stay aligned with the control plane
   - report OTA progress through `report_device_ota_progress(...)` for `available`, `requested`, `downloading`, `downloaded`, `verifying`, `staged`, `rebooting`, `pending_confirm`, `succeeded`, and terminal rollback or failure states when the network path is available
@@ -623,7 +653,7 @@ The app and the account path of the setup page still offer the older short list,
   - periodic `check_device_firmware_release(...)` discovery
   - `begin_firmware_update` command nudges that re-check the control plane before install
   - inactive-slot application-image staging over CA-validated HTTPS
-  - local boot confirmation with the locked `120` second pending-confirm window
+  - local boot confirmation after a `45` second pending-confirm window (`firmware/OTA_SAFETY_CONTRACT.md`)
   - automatic rollback reporting when a provisional image fails to confirm
 - A dedicated realtime transport contract now exists for MQTT-based online command delivery, with fallback polling retained for reliability.
 - The gateway now handles MQTT command publish plus MQTT ack, presence, day-event, and runtime-snapshot forwarding back into the existing Supabase RPC surface.
@@ -639,5 +669,5 @@ The app and the account path of the setup page still offer the older short list,
   - `begin_firmware_update(...)` plus `device_commands.kind = begin_firmware_update` is the trigger path
 - The remaining firmware gap is custom reward asset sync and end-to-end hardware validation.
 - Developer testing helpers still exist for manual staging checks, but firmware now owns the intended claim / heartbeat / snapshot runtime path.
-- R2 board identity, Phase A: migrations `20261213100000` to `20261213109000`, firmware identity code and host tests, SQL security tests. Applied to the dev project on 2026-12-13; not in production; not run on hardware. The shipped app (v1.0.2) cannot set up an `AK_` board; that needs a client that binds the session (the R5 app or the setup page).
-- Phase B (broker hardening, R4): migration `20261214100000` is on dev; the broker and sync-service changes are built, not deployed (`deploy/beta-vps/README.md`, "Phase B deploy"). Self-built boards get no broker login until `broker_login_for_self_registered_enabled` is turned on; they work over HTTPS polling meanwhile.
+- R2 board identity, Phase A: migrations `20261213100000` to `20261213109000`, firmware identity code and host tests, SQL security tests. Live since 2026-12-23. The shipped app (v1.0.2) cannot set up an `AK_` board; that needs a client that binds the session (the R5 app or the setup page).
+- Phase B (broker hardening, R4): live since 2026-12-23, and `broker_login_for_self_registered_enabled` is on, so self-built boards have the live connection. Turned off, new boards get no broker login and ask over HTTPS instead: every 5 s for two minutes after a start, a press or a command, otherwise every `idle_poll_seconds`.

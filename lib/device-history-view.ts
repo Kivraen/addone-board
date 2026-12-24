@@ -155,6 +155,15 @@ function currentLocalDate(device: Pick<AddOneDevice, "dateGrid" | "today">) {
   return device.dateGrid?.[device.today.weekIndex]?.[device.today.dayIndex] ?? null;
 }
 
+/** Starting a new habit begins a new history. A missing start time says nothing, so it passes. */
+export function isSameHabit(
+  before: Pick<AddOneDevice, "historyEraStartedAt">,
+  current: Pick<AddOneDevice, "historyEraStartedAt">,
+) {
+  if (!before.historyEraStartedAt || !current.historyEraStartedAt) return true;
+  return Date.parse(before.historyEraStartedAt) === Date.parse(current.historyEraStartedAt);
+}
+
 export function createTodayToggleSession(
   device: AddOneDevice,
   params: {

@@ -55,7 +55,8 @@ export function validateSetupConfig(raw, { allowProduction = false } = {}) {
   if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash || (url.pathname !== "/" && url.pathname !== "")) {
     throw new Error("supabaseUrl must be a bare https:// origin.");
   }
-  const payload = jwtPayload(supabaseAnonKey);
+  // A new public key (sb_publishable_...) names no role and no project, so its start is all there is to check.
+  const payload = /^sb_publishable_[A-Za-z0-9_-]+$/.test(supabaseAnonKey ?? "") ? { role: "anon" } : jwtPayload(supabaseAnonKey);
   if (!payload) throw new Error("supabaseAnonKey is not a Supabase key.");
   if (payload.role !== "anon") throw new Error(`supabaseAnonKey must be the public anon key (this one is "${payload.role}").`);
   const hostRef = url.hostname.endsWith(".supabase.co") ? url.hostname.split(".")[0] : null;

@@ -85,7 +85,7 @@ test("a bare board: connect, check, install with erase, firmware installed", asy
   assert.deepEqual(seen, ["choose_path", "connecting", "probing", "plan_ready", "flashing", "reading_board", "signing_in"]);
   assert.equal(done.state.ctx.flashed, true);
   assert.equal(done.state.ctx.flashProgress, 1);
-  assert.equal(done.state.ctx.info.firmware_version, "2.1.3");
+  assert.equal(done.state.ctx.info.firmware_version, "2.2.1");
   assert.equal(done.state.ctx.hardwareUid, "AK_FAKE0123456789ABCDEF01");
   assert.equal(board.world.erased, 1);
   runner.dispose();
@@ -104,17 +104,25 @@ test("a board already on this version writes nothing", async () => {
   runner.dispose();
 });
 
-test("a newer board is refused until the user picks Start fresh", async () => {
-  const { board, runner } = await runnerFor("newer");
+test("a newer board goes on without a write; the older release needs Start fresh", async () => {
+  const { board, runner, seen } = await runnerFor("newer");
   runner.start();
   await until(runner, inState("plan_ready"));
   runner.accept({ erase: false });
-  assert.equal(runner.snapshot().state.ctx.choiceError, "downgrade_needs_erase");
+  const on = await until(runner, inState("signing_in"));
+  assert.equal(on.state.ctx.flashed, false);
+  assert.ok(!seen.includes("flashing"));
   assert.equal(board.world.writes, 0);
-  runner.accept({ erase: true });
-  await until(runner, inState("signing_in"));
-  assert.equal(board.world.erased, 1);
+  assert.equal(board.world.erased, 0);
   runner.dispose();
+
+  const again = await runnerFor("newer");
+  again.runner.start();
+  await until(again.runner, inState("plan_ready"));
+  again.runner.accept({ erase: true });
+  await until(again.runner, inState("signing_in"));
+  assert.equal(again.board.world.erased, 1);
+  again.runner.dispose();
 });
 
 test("unidentified data is never erased unless the user chooses to", async () => {
@@ -357,7 +365,7 @@ test("a stray Try again or Connect while writing does not freeze the progress", 
     runner[stray]();
     const end = await until(runner, inState("signing_in"), 8000);
     assert.equal(end.state.ctx.flashProgress, 1, stray);
-    assert.equal(board.world.firmwareVersion, "2.1.3", stray);
+    assert.equal(board.world.firmwareVersion, "2.2.1", stray);
     runner.dispose();
   }
 });

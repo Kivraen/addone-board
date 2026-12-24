@@ -12,19 +12,25 @@ export function boardFrame(
   cells: PixelCellState[][],
   palette: BoardPalette,
   today: TodayPointer,
-  options?: { simple?: boolean },
+  /** `tableLight`, 0 to 1: the lights themselves stay dark and only their light on the table shows. */
+  options?: { simple?: boolean; tableLight?: number },
 ) {
   const simple = options?.simple === true;
+  const tableLight = options?.tableLight;
   const columns = Array.from({ length: 21 }, (_, col) => {
     let word = 0;
     for (let day = 0; day < 7; day++) {
       if (cells[day]?.[col] === "done") word |= 1 << day;
     }
     const result = cells[7]?.[col];
-    if (simple) return word | (result === "done" ? 128 : 0);
-    return word | (result === "weekSuccess" ? 128 : result === "weekFail" ? 256 : 0);
+    const status = simple ? (result === "done" ? 128 : 0) : result === "weekSuccess" ? 128 : result === "weekFail" ? 256 : 0;
+    return tableLight === undefined ? word | status : (word << 11) | (status << 2);
   });
-  const rgb = (hex: string) => parseInt(hex.replace(/^#/, ""), 16) || 0;
+  const rgb = (hex: string) => {
+    const value = parseInt(hex.replace(/^#/, ""), 16) || 0;
+    if (tableLight === undefined) return value;
+    return [16, 8, 0].reduce((sum, shift) => sum + (Math.round(((value >> shift) & 255) * tableLight) << shift), 0);
+  };
   const todayIndex = simple
     ? today.dayIndex >= 0 && today.dayIndex < 7
       ? today.weekIndex * 7 + today.dayIndex

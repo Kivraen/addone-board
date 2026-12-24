@@ -96,7 +96,7 @@ openai_api_key = "env(OPENAI_API_KEY)"
 
 # Email testing server. Emails sent with the local dev setup are not actually sent - rather, they
 # are monitored, and you can view the emails that would have been sent from the web interface.
-[inbucket]
+[local_smtp]
 enabled = true
 # Port to use for the email testing server web interface.
 port = 54324
@@ -374,6 +374,20 @@ deno_version = 2
 
 # [edge_runtime.secrets]
 # secret_key = "env(SECRET_VALUE)"
+
+# These four check their own token, or are opened from a link in an email. Without
+# this a deploy turns the platform's sign-in check back on and they answer 401.
+[functions.brevo-lifecycle-sync]
+verify_jwt = false
+
+[functions.brevo-webhook]
+verify_jwt = false
+
+[functions.email-preferences]
+verify_jwt = false
+
+[functions.feedback-survey]
+verify_jwt = false
 
 [analytics]
 enabled = true

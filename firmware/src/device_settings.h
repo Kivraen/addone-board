@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Arduino.h>
+#include <ArduinoJson.h>
 
 #include "config.h"
 
@@ -39,6 +40,10 @@ struct DeviceSettingsSyncPayload {
   String weeklyTargetEffectiveWeekStart{};
   uint8_t brightness = 70;
   uint8_t weeklyTarget = Config::kDefaultWeeklyMinimum;
+
+  // The one reading of a settings payload, whichever way it came.
+  void read(JsonObjectConst from);
+  bool any() const;
 };
 
 struct DeviceSettingsState {

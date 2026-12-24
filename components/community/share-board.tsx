@@ -1,10 +1,10 @@
 // A followed board as a picture to send: the board, whose it is and its numbers.
 
 import { Image } from "expo-image";
-import * as FileSystem from "expo-file-system/legacy";
+import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { Share, Text, View } from "react-native";
+import { Share, Text, View, type ViewInstance } from "react-native";
 import { captureRef, releaseCapture } from "react-native-view-shot";
 
 import { BoardPhoto } from "@/components/board/board-photo";
@@ -34,11 +34,10 @@ function toFileUri(uri: string) {
 
 /** The system deletes a capture when it likes, so the share sheet gets its own copy. */
 async function copyForSharing(uri: string) {
-  if (!FileSystem.cacheDirectory) return toFileUri(uri);
-  const target = `${FileSystem.cacheDirectory}shared-board-${Date.now()}.png`;
-  await FileSystem.copyAsync({ from: toFileUri(uri), to: target });
+  const copy = new File(Paths.cache, `shared-board-${Date.now()}.png`);
+  await new File(toFileUri(uri)).copy(copy);
   releaseCapture(uri);
-  return target;
+  return copy.uri;
 }
 
 function BoardPicture({ board, onReady }: { board: SharedBoard; onReady: () => void }) {
@@ -78,7 +77,7 @@ function BoardPicture({ board, onReady }: { board: SharedBoard; onReady: () => v
 /** `element` has to be on the page: the picture is drawn there, off screen, only while sharing. */
 export function useShareBoard(board: SharedBoard): { busy: boolean; element: ReactNode; share: () => void } {
   const isMounted = useIsMountedRef();
-  const picture = useRef<View>(null);
+  const picture = useRef<ViewInstance>(null);
   const [busy, setBusy] = useState(false);
   const readyRef = useRef<() => void>(() => undefined);
   const [onReady] = useState(() => () => readyRef.current());

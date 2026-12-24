@@ -6,10 +6,13 @@ import { PropsWithChildren, createContext, useContext, useEffect, useMemo, useRe
 import { ADDONE_PRIVACY_VERSION, ADDONE_TERMS_VERSION } from "@/constants/legal";
 import { clearDialogs } from "@/lib/dialog";
 import { AppRuntimeMode, appRuntimeMode } from "@/lib/env";
+import { keptBoards } from "@/lib/kept-boards-storage";
 import { hasRememberedLegalAcceptance, rememberLegalAcceptance } from "@/lib/legal-acceptance-memory";
 import { loadReviewerPreviewEnabled, persistReviewerPreviewEnabled } from "@/lib/reviewer-access";
-import { analytics, syncObservabilityIdentity } from "@/lib/observability";
+import { resetSampleProfile } from "@/lib/sample-profile";
+import { analytics, failures, syncObservabilityIdentity } from "@/lib/observability";
 import { getSupabaseClient, readStoredSession } from "@/lib/supabase";
+import { withReadLimit } from "@/lib/read-limit";
 import { recoverStoredSession } from "@/lib/stored-session";
 import { webAppAddress } from "@/lib/web-app";
 import {
@@ -17,16 +20,18 @@ import {
   recordProfileLegalAcceptance,
   resetAddOneRepositoryLocalState,
 } from "@/lib/supabase/addone-repository";
+import { useAddOneStore } from "@/store/addone-store";
+import { useBoardArtStore } from "@/store/board-art-store";
 import { useDeviceHistorySyncStore } from "@/store/device-history-sync-store";
 import { useDeviceSettingsDraftStore } from "@/store/device-settings-draft-store";
 import { resetPersistedAppUiState } from "@/store/app-ui-store";
+import { usePaletteHistoryStore } from "@/store/palette-history-store";
 
 type AuthStatus = "loading" | "signedOut" | "signedIn" | "demo";
 type LegalAcceptanceStatus = "checking" | "required" | "accepted";
 
 const AUTH_REQUEST_TIMEOUT_MS = 15_000;
 const LEGAL_CHECK_RETRY_MS = 5_000;
-const LEGAL_CHECK_PATIENCE_MS = 3_000;
 const STORED_SESSION_RETRY_MS = 2_000;
 const START_PATIENCE_MS = 4_000;
 // This provider appears only after the check for a too old version, and that wait counts too.
@@ -103,7 +108,8 @@ function normalizeAuthRequestError(error: unknown) {
 }
 
 function hasAcceptedCurrentLegalVersions(termsVersion?: string | null, privacyVersion?: string | null) {
-  return termsVersion === ADDONE_TERMS_VERSION && privacyVersion === ADDONE_PRIVACY_VERSION;
+  // The versions are dates. A newer one was accepted in a newer app: don't ask again for the older text.
+  return (termsVersion ?? "") >= ADDONE_TERMS_VERSION && (privacyVersion ?? "") >= ADDONE_PRIVACY_VERSION;
 }
 
 async function withAuthRequestTimeout<T>(request: Promise<T>, timeoutMs = AUTH_REQUEST_TIMEOUT_MS) {
@@ -123,6 +129,14 @@ async function withAuthRequestTimeout<T>(request: Promise<T>, timeoutMs = AUTH_R
       clearTimeout(timeoutId);
     }
   }
+}
+
+/** The sample always opens fresh: what was changed, typed or drawn in it before is gone. */
+function resetSample() {
+  useAddOneStore.setState(useAddOneStore.getInitialState(), true);
+  useBoardArtStore.setState({ runs: {}, sampleSettings: {} });
+  useBoardArtStore.getState().forgetDrawings("sample");
+  resetSampleProfile();
 }
 
 export function AuthProvider({ children }: PropsWithChildren) {
@@ -154,9 +168,19 @@ export function AuthProvider({ children }: PropsWithChildren) {
     clearDialogs();
     queryClient.clear();
     resetAddOneRepositoryLocalState();
-    useDeviceSettingsDraftStore.getState().clearDraft();
+    useDeviceSettingsDraftStore.getState().forgetAll();
+    usePaletteHistoryStore.getState().forgetAll();
     useDeviceHistorySyncStore.setState({ pendingMirrorByDevice: {} });
+    await forgetKeptBoards();
     await resetPersistedAppUiState();
+  }
+
+  // Also on its own: a sign-in refused at the start was never a session here, so nothing is torn down,
+  // but the boards and colors of the last time are still on the device.
+  function forgetKeptBoards() {
+    usePaletteHistoryStore.getState().forgetAll();
+    // Never fails: the other cleanup goes on if the phone's storage does.
+    return keptBoards.forget().catch((error) => failures.note(error, "kept boards"));
   }
 
   useEffect(() => {
@@ -244,6 +268,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
       const stored = found.session;
       settled = true;
+      if (!stored) void forgetKeptBoards();
       sessionRef.current = stored;
       setSession(stored);
       setPendingEmail(stored?.user.email ?? null);
@@ -276,6 +301,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
           return;
         }
         settled = true;
+        if (!data.session) void forgetKeptBoards();
 
         // Already in the app after a slow start: checking the terms again would close the open screen.
         const isSameUser = Boolean(data.session) && sessionRef.current?.user.id === data.session?.user.id;
@@ -301,10 +327,13 @@ export function AuthProvider({ children }: PropsWithChildren) {
         // unreachable, the app still boots — the check fails silently and
         // the user gets the normal retry-on-use path.
         if (data.session) {
+          const checked = data.session;
+          // A slow answer is about this sign-in only, never about one that came after it.
+          const isCurrent = () => sessionRef.current?.user.id === checked.user.id && sessionRef.current.access_token === checked.access_token;
           void supabase.auth
-            .getUser()
+            .getUser(checked.access_token)
             .then(async ({ error: userError }) => {
-              if (!mounted || !userError) {
+              if (!mounted || !userError || !isCurrent()) {
                 return;
               }
 
@@ -319,7 +348,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
               if (sessionGone) {
                 await supabase.auth.signOut({ scope: "local" }).catch(() => {});
-                if (!mounted) {
+                // Signing out has ended this one through the listener below; a newer sign-in stays.
+                if (!mounted || (sessionRef.current && !isCurrent())) {
                   return;
                 }
                 sessionRef.current = null;
@@ -371,8 +401,13 @@ export function AuthProvider({ children }: PropsWithChildren) {
       // survive into the next signedIn on the same install.
       if (previousSession && !nextSession) {
         void teardownSignedInState();
+      } else if (event === "SIGNED_OUT") {
+        void forgetKeptBoards();
       } else if (previousSession && !sameSignedInUser) {
+        // Another account without signing out in between, for example from another browser tab.
         clearDialogs();
+        useDeviceSettingsDraftStore.getState().forgetAll();
+        usePaletteHistoryStore.getState().forgetAll();
       }
 
       setSession(nextSession);
@@ -414,7 +449,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
     async function checkLegalAcceptance(isRetry: boolean) {
       try {
-        const acceptance = await fetchProfileLegalAcceptance({ userId });
+        const acceptance = await withReadLimit(fetchProfileLegalAcceptance({ userId }));
         if (cancelled) {
           return;
         }
@@ -452,16 +487,15 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
     void checkLegalAcceptance(false);
 
-    // Without a connection the check above can take half a minute to give up.
-    const patienceTimer = setTimeout(async () => {
-      if ((await hasRememberedLegalAcceptance(userId)) && !cancelled) {
+    // Accepted on this device before, these very versions: the app opens, and the check above goes on.
+    void hasRememberedLegalAcceptance(userId).then((remembered) => {
+      if (remembered && !cancelled) {
         setLegalAcceptanceStatus((current) => (current === "checking" ? "accepted" : current));
       }
-    }, LEGAL_CHECK_PATIENCE_MS);
+    });
 
     return () => {
       cancelled = true;
-      clearTimeout(patienceTimer);
       if (retryTimer) {
         clearTimeout(retryTimer);
       }
@@ -487,17 +521,17 @@ export function AuthProvider({ children }: PropsWithChildren) {
       }
 
       try {
-        const currentUserId = session?.user.id ?? (await supabase.auth.getUser()).data.user?.id ?? null;
+        const currentUserId = session?.user.id ?? (await withAuthRequestTimeout(supabase.auth.getUser())).data.user?.id ?? null;
         if (!currentUserId) {
           return "AddOne could not confirm your account session. Please sign in again.";
         }
 
-        await recordProfileLegalAcceptance({
+        await withAuthRequestTimeout(recordProfileLegalAcceptance({
           privacyVersion: ADDONE_PRIVACY_VERSION,
           source,
           termsVersion: ADDONE_TERMS_VERSION,
           userId: currentUserId,
-        });
+        }));
 
         acceptedUserIdRef.current = currentUserId;
         void rememberLegalAcceptance(currentUserId);
@@ -520,6 +554,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       }
     },
     async enterReviewerPreview() {
+      resetSample();
       setReviewerPreviewEnabled(true);
       setSession(null);
       setPendingEmail(null);
@@ -535,6 +570,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       // Use the shared teardown so the demo cache (and any leftover state
       // from a prior signed-in session) is cleared identically.
       await teardownSignedInState();
+      resetSample();
       await persistReviewerPreviewEnabled(false);
 
       if (supabase) {

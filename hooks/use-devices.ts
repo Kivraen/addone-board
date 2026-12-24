@@ -1,18 +1,21 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { onlineManager, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   applyDeviceSettingsFromApp,
   applyHistoryDraftFromApp,
+  boardsFromKeptRows,
   enterWifiRecoveryFromApp,
   fetchDeviceCommandStatus,
   fetchOwnedDevices,
+  lastOwnedBoardRows,
   queueFriendCelebrationPreviewFromApp,
   recordFirstHabitCreatedForEmailLifecycle,
   removeDeviceFromAccountFromApp,
   resetDeviceHistoryFromApp,
   restoreOwnedBoardToDeviceFromApp,
   restoreBoardSnapshotToDeviceFromApp,
+  RESTORE_ALREADY_DONE,
   restoreRecoveringBoardToDeviceFromApp,
   requestDeviceFactoryResetFromApp,
   requestRuntimeSnapshotFromApp,
@@ -21,8 +24,9 @@ import {
   setDayStateFromApp,
 } from "@/lib/supabase/addone-repository";
 import { addOneQueryKeys } from "@/lib/addone-query-keys";
-import { DEVICE_OFFLINE_CONFIRMATION_MS, latestConnectionActivityAt } from "@/lib/device-connection";
+import { connectionGraceState, DEVICE_OFFLINE_CONFIRMATION_MS, latestConnectionActivityAt } from "@/lib/device-connection";
 import { resolveBoardMode, resolveCurrentWeekTarget } from "@/lib/board";
+import { boardFollowsZone } from "@/lib/board-time-zones";
 import { recipeIdForMode } from "@/lib/board-recipe";
 import {
   createDeviceCommandLanes,
@@ -34,6 +38,7 @@ import {
 import {
   DEVICE_OFFLINE_MESSAGE,
   NO_ACTIVE_DEVICE_MESSAGE,
+  PlainError,
   requireConfirmed as requireConfirmedOutcome,
   requireRestored as requireRestoredOutcome,
   SNAPSHOT_REFRESH_TIMEOUT_MESSAGE,
@@ -43,9 +48,11 @@ import {
   deviceMatchesPendingMirror,
   getDayStateByLocalDate,
 } from "@/lib/device-history-view";
+import { keptBoards } from "@/lib/kept-boards-storage";
 import { areCustomPalettesEqual, sanitizeCustomPalette } from "@/lib/device-settings";
 import { type HistorySave, requireSameHabit } from "@/lib/history-save";
 import { analytics, failures } from "@/lib/observability";
+import { withReadLimit } from "@/lib/read-limit";
 import { findUnfinishedSetup } from "@/lib/owned-boards";
 import {
   displayOwnedDevice,
@@ -120,6 +127,8 @@ function sleep(ms: number) {
 }
 
 const DEVICE_SNAPSHOT_SELF_HEAL_MS = 30_000;
+/** So long an answer is good enough to send a check-in on: the list is read again that often anyway. */
+const RECENT_ANSWER_MS = DEVICE_SNAPSHOT_SELF_HEAL_MS + 5_000;
 const ONBOARDING_DEVICE_COMMAND_WAIT_TIMEOUT_MS = 30_000;
 
 // One lane per device, shared by every useDeviceActions instance, so today toggles for a
@@ -307,7 +316,7 @@ function useOwnedDeviceReadModel() {
 
   const devicesQuery = useQuery({
     enabled: mode === "cloud" && status === "signedIn" && !!user?.id,
-    queryFn: () => fetchOwnedDevices({ userId: user!.id }),
+    queryFn: () => withReadLimit(fetchOwnedDevices({ userId: user!.id })),
     queryKey: addOneQueryKeys.devices(user?.id),
     // Realtime invalidates on changes; this is a self-heal in case a realtime event is missed.
     refetchInterval: mode === "cloud" && status === "signedIn" ? DEVICE_SNAPSHOT_SELF_HEAL_MS : false,
@@ -321,11 +330,23 @@ function useOwnedDeviceReadModel() {
     gcTime: 5 * 60_000,
   });
 
+  // Boards kept from the last time (useOwnedDeviceListOwner) have no time of an answer.
+  const hasAnswer = devicesQuery.data !== undefined && devicesQuery.dataUpdatedAt > 0;
+  const isKept = devicesQuery.data !== undefined && !hasAnswer;
+  const isCheckingKept = isKept && devicesQuery.fetchStatus === "fetching";
+  // The phone has no connection: what it last heard says nothing about now.
+  const isCutOff = devicesQuery.fetchStatus === "paused";
+  // Whether a kept board is connected isn't known: "checking" until the answer, "offline" when none comes.
+  const cloudDevices = useMemo(() => {
+    const known = devicesQuery.data ?? [];
+    return isKept || isCutOff ? known.map((device): AddOneDevice => ({ ...device, isLive: isCheckingKept, syncState: isCheckingKept ? "syncing" : "offline" })) : known;
+  }, [devicesQuery.data, isCheckingKept, isCutOff, isKept]);
+
   const model = resolveOwnedDeviceReadModel({
-    fetched: mode === "demo" ? demoDevices : devicesQuery.data ?? [],
+    fetched: mode === "demo" ? demoDevices : cloudDevices,
     // Data, not status: a failed refetch keeps the cached list (still loaded); a first fetch
     // that is pending or failed has none (not loaded, so nothing is cleaned up or corrected).
-    loaded: mode === "demo" || devicesQuery.data !== undefined,
+    loaded: mode === "demo" || hasAnswer,
     mode,
     now: Date.now(),
     overlays: {
@@ -353,22 +374,63 @@ function useOwnedDeviceReadModel() {
       activeDeviceId: model.activeDevice?.id ?? null,
       allDevices: model.allDevices,
       devices: model.devices,
-      // False until a first list arrived, also while a phone without a connection isn't even asking.
-      hasLoaded: mode !== "cloud" || devicesQuery.data !== undefined,
+      // False until a first list arrived, also while a phone without a connection isn't even asking,
+      // and while `devices` are those kept from the last time.
+      hasLoaded: mode !== "cloud" || hasAnswer,
+      // Asking again, or waiting for a connection to do so: the list shown is the last known one.
+      isAsking: mode === "cloud" && devicesQuery.fetchStatus !== "idle",
       isAuthenticated,
+      // The phone itself has no internet.
+      isCutOff: mode === "cloud" && isCutOff,
+      lastAnswerAt: devicesQuery.dataUpdatedAt,
       isError: mode === "cloud" ? devicesQuery.isError : false,
       error: mode === "cloud" ? devicesQuery.error : null,
       isLoading: mode === "cloud" ? devicesQuery.isLoading : false,
       refetch: mode === "cloud" ? devicesQuery.refetch : null,
       mode,
       setActiveDevice: mode === "demo" ? setDemoActiveDevice : setCloudActiveDeviceId,
-      unfinishedSetup: mode === "cloud" ? findUnfinishedSetup(devicesQuery.data ?? []) : null,
+      unfinishedSetup: mode === "cloud" && hasAnswer ? findUnfinishedSetup(devicesQuery.data ?? []) : null,
     },
   };
 }
 
 export function useDevices() {
   return useOwnedDeviceReadModel().result;
+}
+
+/** Opens the app with the boards of the last time, and keeps the newest ones for the next time. */
+function useKeptBoards() {
+  const { mode, status, user } = useAuth();
+  const queryClient = useQueryClient();
+  const userId = mode === "cloud" && status === "signedIn" ? user?.id : undefined;
+  const { data, dataUpdatedAt } = useQuery<AddOneDevice[]>({
+    // Only reads what useDevices fetched. Without a function of its own, a development build shows a red bar.
+    enabled: false,
+    queryFn: () => withReadLimit(fetchOwnedDevices({ userId: userId! })),
+    queryKey: addOneQueryKeys.devices(userId),
+  });
+
+  useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+    void (async () => {
+      const rows = await keptBoards.read(userId);
+      if (!rows || cancelled) return;
+      const key = addOneQueryKeys.devices(userId);
+      if (queryClient.getQueryData(key) !== undefined) return;
+      // The read already under way goes on: "never answered" stays true until it does.
+      queryClient.setQueryData(key, boardsFromKeptRows(userId, rows), { updatedAt: 0 });
+    })().catch((error) => failures.note(error, "kept boards"));
+    return () => {
+      cancelled = true;
+    };
+  }, [queryClient, userId]);
+
+  useEffect(() => {
+    if (!userId || !data || dataUpdatedAt === 0) return;
+    const rows = lastOwnedBoardRows(userId);
+    void (rows ? keptBoards.keep(userId, rows) : keptBoards.forget()).catch((error) => failures.note(error, "kept boards"));
+  }, [data, dataUpdatedAt, userId]);
 }
 
 /**
@@ -378,6 +440,7 @@ export function useDevices() {
  */
 export function useOwnedDeviceListOwner() {
   const { model, result } = useOwnedDeviceReadModel();
+  useKeptBoards();
   const clearTodayToggleSession = useAppUiStore((state) => state.clearTodayToggleSession);
   const clearConnectivityIssue = useAppUiStore((state) => state.clearConnectivityIssue);
   const clearRuntimeConflictRecovery = useAppUiStore((state) => state.clearRuntimeConflictRecovery);
@@ -483,9 +546,14 @@ export function useDeviceActions() {
       };
     }
 
+    // A read asked for without a connection would wait until it is back, and the check-in with it.
+    if (!onlineManager.isOnline()) {
+      return { devices: getCachedDevices(), source: "cache" };
+    }
+
     try {
       const devices = await queryClient.fetchQuery({
-        queryFn: () => fetchOwnedDevices({ userId: user.id }),
+        queryFn: () => withReadLimit(fetchOwnedDevices({ userId: user.id })),
         queryKey: addOneQueryKeys.devices(user.id),
         staleTime: 0,
       });
@@ -638,49 +706,63 @@ export function useDeviceActions() {
   };
 
   const refreshRuntimeMutation = useMutation({
+    networkMode: "always",
     mutationFn: requestRuntimeSnapshotFromApp,
   });
 
   const setDayStateMutation = useMutation({
+    networkMode: "always",
     mutationFn: setDayStateFromApp,
   });
 
   const historyDraftMutation = useMutation({
+    networkMode: "always",
     mutationFn: applyHistoryDraftFromApp,
   });
   const restoreBoardSnapshotMutation = useMutation({
+    networkMode: "always",
     mutationFn: restoreBoardSnapshotToDeviceFromApp,
   });
   const restoreRecoveringBoardMutation = useMutation({
+    networkMode: "always",
     mutationFn: restoreRecoveringBoardToDeviceFromApp,
   });
   const restoreOwnedBoardMutation = useMutation({
+    networkMode: "always",
     mutationFn: restoreOwnedBoardToDeviceFromApp,
   });
 
   const applySettingsMutation = useMutation({
+    networkMode: "always",
     mutationFn: ({ deviceId, patch }: { deviceId: string; patch: DeviceSettingsPatch }) =>
       applyDeviceSettingsFromApp(deviceId, patch),
   });
   const wifiRecoveryMutation = useMutation({
+    networkMode: "always",
     mutationFn: enterWifiRecoveryFromApp,
   });
   const factoryResetMutation = useMutation({
+    networkMode: "always",
     mutationFn: requestDeviceFactoryResetFromApp,
   });
   const resetHistoryMutation = useMutation({
+    networkMode: "always",
     mutationFn: resetDeviceHistoryFromApp,
   });
   const saveHabitMetadataMutation = useMutation({
+    networkMode: "always",
     mutationFn: saveActiveHabitMetadataFromApp,
   });
   const setHabitStartDateMutation = useMutation({
+    networkMode: "always",
     mutationFn: setActiveHabitStartDateFromApp,
   });
   const removeFromAppMutation = useMutation({
+    networkMode: "always",
     mutationFn: removeDeviceFromAccountFromApp,
   });
   const celebrationPreviewMutation = useMutation({
+    networkMode: "always",
     mutationFn: queueFriendCelebrationPreviewFromApp,
   });
 
@@ -722,6 +804,18 @@ export function useDeviceActions() {
         },
         fetch: async (deviceId) => (await loadLatestDevices()).devices.find((device) => device.id === deviceId) ?? null,
         invalidate: invalidateCloudDevices,
+        recent: (deviceId) => {
+          const state = user?.id ? queryClient.getQueryState<AddOneDevice[]>(addOneQueryKeys.devices(user.id)) : undefined;
+          if (mode !== "cloud" || !state?.data || state.status !== "success" || state.isInvalidated || state.fetchFailureCount > 0) {
+            return null;
+          }
+          if (Date.now() - state.dataUpdatedAt > RECENT_ANSWER_MS) {
+            return null;
+          }
+          const id = deviceId ?? resolveLatestDevice(deviceId)?.id;
+          const device = state.data.find((candidate) => candidate.id === id);
+          return device?.isLive && connectionGraceState(device) !== "offline" ? device : null;
+        },
         peek: (deviceId) => getCachedDevices().find((device) => device.id === deviceId) ?? null,
         resolve: async (deviceId, { fresh }) => {
           const current = resolveLatestDevice(deviceId);
@@ -816,6 +910,11 @@ export function useDeviceActions() {
     const outcome = requireConfirmed(
       await commands.run<Awaited<ReturnType<typeof saveActiveHabitMetadataFromApp>>>({
         plan: (targetDevice) => {
+          // Chosen before the board went back to older software. During setup the board hasn't said yet what it knows.
+          const { timezone } = normalizedSettingsPatch;
+          if (timezone && !allowPendingConnectivity && !boardFollowsZone(targetDevice, timezone)) {
+            throw new PlainError("This board’s software doesn’t know that time zone. Choose another one, then try again.");
+          }
           const desiredMode = params.boardMode ?? resolveBoardMode(targetDevice);
           const modeChanged = desiredMode !== resolveBoardMode(targetDevice);
           // Simple has no goal on the board; Goal confirms the goal it was given.
@@ -870,6 +969,7 @@ export function useDeviceActions() {
         },
         target: {
           deviceId: params.deviceId,
+          fresh: "unless_recent",
           // Only edits the board has to apply need a live board.
           requireLive: (device) =>
             !allowPendingConnectivity &&
@@ -1032,7 +1132,7 @@ export function useDeviceActions() {
         }),
         // Onboarding can reach the final step before MQTT is ready. Queue first, then
         // wait through that reconnect window instead of rejecting the write immediately.
-        target: { deviceId, requireLive: !options?.allowPendingConnectivity },
+        target: { deviceId, fresh: "unless_recent", requireLive: !options?.allowPendingConnectivity },
       }),
       { timeout: "The device did not confirm the updated settings in time." },
     );
@@ -1133,10 +1233,11 @@ export function useDeviceActions() {
 
   const restoreRecoveringBoard = async (deviceId?: string) => {
     requireRestored(
-      await commands.run({
+      await commands.run<Awaited<ReturnType<typeof restoreRecoveringBoardToDeviceFromApp>>>({
         plan: () => ({
           confirm: {
             matches: (device) => device.recoveryState === "ready",
+            required: (sent) => sent.receipt.status !== RESTORE_ALREADY_DONE,
             timeoutMs: ONBOARDING_DEVICE_COMMAND_WAIT_TIMEOUT_MS,
           },
           send: async ({ deviceId: targetDeviceId }) => {
@@ -1162,10 +1263,11 @@ export function useDeviceActions() {
       await commands.run<Awaited<ReturnType<typeof restoreOwnedBoardToDeviceFromApp>>>({
         plan: (targetDevice) => {
           const mirrorSourceDevice =
-            (params.sourceDeviceId ? devices.find((device) => device.id === params.sourceDeviceId) ?? null : null) ??
+            (params.sourceDeviceId ? devices.find((device) => device.id === params.sourceDeviceId) : undefined) ??
             (params.sourceBoardId
-              ? devices.find((device) => device.boardId === params.sourceBoardId && device.id !== targetDevice.id) ?? null
-              : null);
+              ? devices.find((device) => device.boardId === params.sourceBoardId && device.id !== targetDevice.id)
+              : undefined) ??
+            null;
           const expectedMirror = mirrorSourceDevice ? buildExpectedRestoreMirrorFromDevice(mirrorSourceDevice) : null;
 
           return {
@@ -1339,17 +1441,17 @@ export function useDeviceActions() {
     factoryResetAndRemove: async (deviceId: string, confirmed: { reset: boolean }) => {
       const targetDevice = await resolveFreshDevice(deviceId);
       if (!targetDevice) {
-        throw new Error("No AddOne device is active.");
+        throw new Error(NO_ACTIVE_DEVICE_MESSAGE);
       }
 
       if (targetDevice.accountRemovalState === "pending_device_reset") {
-        throw new Error("Removal is already in progress for this board.");
+        throw new PlainError("Removal is already in progress for this board.");
       }
 
       const remoteReset = targetDevice.isLive;
       // The question said whether the board is reset. If that changed since, it is asked again.
       if (remoteReset !== confirmed.reset) {
-        throw new Error(
+        throw new PlainError(
           remoteReset
             ? "It came back online just now. Remove it again, and it is reset too."
             : "It went offline just now, so it can’t be reset. Try again.",

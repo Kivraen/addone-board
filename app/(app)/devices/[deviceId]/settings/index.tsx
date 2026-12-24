@@ -1,6 +1,7 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useMemo } from "react";
-import { InteractionManager, View } from "react-native";
+import { useIsFocused } from "expo-router/react-navigation";
+import { useEffect, useMemo, useState } from "react";
+import { Platform, View } from "react-native";
 
 import { StudioBack } from "@/components/app/studio-controls";
 import { BoardPhoto } from "@/components/board/board-photo";
@@ -18,15 +19,20 @@ import {
 } from "@/components/settings/device-settings-scaffold";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/use-auth";
+import { artTitle, useBoardArt } from "@/hooks/use-board-art";
 import { useDeviceActions, useDevices } from "@/hooks/use-devices";
+import { useWebUnsavedGuard } from "@/hooks/use-web-unsaved-guard";
+import { plainProblem } from "@/lib/device-command-messages";
 import { buildBoardCells, getMergedPalette } from "@/lib/board";
 import { isDeviceControlReady, isDeviceRecovering, listReplacementRestoreCandidates, needsDeviceRecovery } from "@/lib/device-recovery";
 import { isDevicePendingRemoval } from "@/lib/device-removal";
-import { deviceHistoryPath, deviceRecoveryPath, deviceResetHistoryPath, deviceRestorePath, deviceSettingsSectionPath } from "@/lib/device-routes";
+import { afterCheckInPath, deviceHistoryPath, deviceRecoveryPath, deviceResetHistoryPath, deviceRestorePath, deviceSettingsSectionPath } from "@/lib/device-routes";
 import { getPaletteLabel } from "@/lib/device-settings";
 import { showDialog } from "@/lib/dialog";
 import { showProblem } from "@/lib/problem-dialog";
+import { whenIdle } from "@/lib/when-idle";
 import { useBoardStyle } from "@/store/board-style";
+import { hasUnsentChanges, useDeviceSettingsDraftStore } from "@/store/device-settings-draft-store";
 import { EMPTY_DEVICE_PALETTE_LABELS, usePaletteLabelStore } from "@/store/palette-label-store";
 import { DeviceFirmwareProofScenario } from "@/types/addone";
 
@@ -45,10 +51,30 @@ function normalizeFirmwareProofState(value: string | string[] | undefined): Devi
   }
 }
 
+/** In front, and long enough that the browser has finished the step that led here. */
+function useSettledFocus() {
+  const focused = useIsFocused();
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    if (!focused) return;
+    const timer = setTimeout(() => setSettled(true), 300);
+    return () => {
+      clearTimeout(timer);
+      setSettled(false);
+    };
+  }, [focused]);
+  return focused && settled;
+}
+
 export default function DeviceSettingsOverviewRoute() {
   const device = useRoutedDevice();
   const style = useBoardStyle();
+  const art = useBoardArt(device);
   const router = useRouter();
+  // Only here: from the pages behind this one, the browser's Back leads here and loses nothing.
+  const holdsPage = useDeviceSettingsDraftStore((state) => hasUnsentChanges(state) && state.deviceId === device.id);
+  const guardsBrowserBack = useSettledFocus();
+  useWebUnsavedGuard(holdsPage && guardsBrowserBack, () => (router.canGoBack() ? router.back() : router.replace("/")));
   const paletteLabels = usePaletteLabelStore(
     (state) => state.labelsByDeviceId[device.id] ?? EMPTY_DEVICE_PALETTE_LABELS,
   );
@@ -83,9 +109,13 @@ export default function DeviceSettingsOverviewRoute() {
         style: "destructive",
         text: confirmLabel,
         onPress: () => {
+          // The board leaves, so nothing on this page can still be sent to it or asked about.
+          const open = useDeviceSettingsDraftStore.getState();
+          const unsent = open.deviceId === device.id && hasUnsentChanges(open) ? open.draft : null;
+          open.resetToBase();
           void factoryResetAndRemove(device.id, { reset: device.isLive }).then(
             () => {
-              InteractionManager.runAfterInteractions(() => {
+              whenIdle(() => {
                 if (router.canGoBack()) {
                   router.back();
                   return;
@@ -95,9 +125,12 @@ export default function DeviceSettingsOverviewRoute() {
               });
             },
             (error: unknown) => {
+              // It stays, and so does what was changed on it.
+              const now = useDeviceSettingsDraftStore.getState();
+              if (unsent && now.deviceId === device.id && !hasUnsentChanges(now)) now.setDraftPatch(unsent);
               showProblem(
                 "The board wasn’t removed",
-                error instanceof Error ? error.message : "Check your connection and try again.",
+                plainProblem(error, "Check your connection and try again."),
                 error,
               );
             },
@@ -159,6 +192,7 @@ export default function DeviceSettingsOverviewRoute() {
                       : `${settings.draft.weeklyTarget} days a week`
                 }
               />
+              {art.supported ? <SettingsRow onPress={() => router.push(afterCheckInPath(device.id))} title="Animations and art" value={artTitle(art.settings)} /> : null}
               <SettingsRow onPress={() => router.push(deviceHistoryPath(device.id))} title="History" />
               <SettingsRow
                 busy={isResettingHistory}
@@ -172,7 +206,7 @@ export default function DeviceSettingsOverviewRoute() {
             {supportsBoardMotion ? (
               <SettingsGroup title="On this iPhone">
                 <SettingsSwitchRow detail="Tilt the phone to look around the board on Home." onChange={style.setTilt} title="Tilt effect" value={style.tilt} />
-                <SettingsSwitchRow detail="Only on Home, for looks." onChange={style.setGraphite} title="Graphite case" value={style.graphite} />
+                <SettingsSwitchRow detail={Platform.OS === "ios" ? "On Home and the Board widget." : "Only on Home, for looks."} onChange={style.setGraphite} title="Graphite case" value={style.graphite} />
               </SettingsGroup>
             ) : null}
 

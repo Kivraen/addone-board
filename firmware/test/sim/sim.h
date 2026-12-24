@@ -27,7 +27,10 @@ public:
   IPAddress localIP() const { return connected_ ? IPAddress(192, 168, 50, 23) : IPAddress(); }
   void persistent(bool) {}
   void setScanMethod(wifi_scan_method_t) {}
-  void setMinSecurity(wifi_auth_mode_t) {}
+  bool enableSTA(bool) { return mode(mode_ == WIFI_MODE_AP || mode_ == WIFI_MODE_APSTA ? WIFI_MODE_APSTA : WIFI_MODE_STA); }
+  void setMinSecurity(wifi_auth_mode_t lowest) { lowest_ = lowest; }
+  esp_err_t getConfig(wifi_config_t* conf);
+  esp_err_t setConfig(const wifi_config_t* conf);
   bool setHostname(const char*) { return true; }
   template <typename... A> wifi_event_id_t onEvent(A&&...) { return 1; }
   template <typename... A> int16_t scanNetworks(A&&...) { return 1; }
@@ -40,7 +43,12 @@ public:
 
   volatile bool joined_ = false;  // `{"bench":"join","ms":1}`: a phone on the hotspot
 
+  // How the home network in the air protects itself; the radio's own rule (a
+  // network below the config's lowest security is not found) is copied here.
+  volatile int airAuth_ = WIFI_AUTH_WPA2_PSK;
+
 private:
+  wifi_auth_mode_t lowest_ = WIFI_AUTH_WPA2_PSK;
   wifi_mode_t mode_ = WIFI_MODE_NULL;
   volatile bool connected_ = false;
   uint32_t joinedAtMs_ = 0;  // a join takes a moment, as on the radio
@@ -50,8 +58,8 @@ extern SimWiFi simWiFi;
 #define WiFi simWiFi
 
 #define esp_wifi_disconnect() (simWiFi.disconnect(), ESP_OK)
-#define esp_wifi_get_config(i, c) (ESP_FAIL)
-#define esp_wifi_set_config(i, c) (ESP_OK)
+#define esp_wifi_get_config(i, c) (simWiFi.getConfig(c))
+#define esp_wifi_set_config(i, c) (simWiFi.setConfig(c))
 #define esp_wifi_set_storage(s) (ESP_OK)
 #define esp_wifi_scan_stop() (ESP_OK)
 
@@ -65,6 +73,8 @@ extern SimMdns simMdns;
 
 struct SimLights : CFastLED {
   void show() {}
+  // The real one shows right away and would start the real light driver.
+  void clear(bool = false) { if (size()) clearData(); }
 };
 extern SimLights simLights;
 #define FastLED simLights

@@ -11,7 +11,7 @@ The firmware is C++ with Arduino on a classic ESP32 (4 MB flash), built with Pla
 - **The loop never waits.** `FirmwareApp::loop()` reads the button and draws the lights. Slow work goes in small steps or in the background task, or presses get lost.
 - **Mind the power.** The panel is held to `kSafeMaxBrightness` (40 of 255) and 1,800 mA in `include/config.h`. Raising either needs a stronger supply and thicker wires. Read the wiring part of the build guide first.
 - **Leave the core alone if the board should be able to join an account.** What that is, and why: [Docs/CORE.md](../Docs/CORE.md). Check it with `node tools/firmware-core/check.mjs`. Everything else is yours.
-- **Name your version `2.1.4-mine.1`.** Then our updates over the internet never replace it (`Docs/CORE.md`, "Version").
+- **Name your version `2.2.2-mine.1`.** Then our updates over the internet never replace it (`Docs/CORE.md`, "Version").
 - **No secrets in the code.** `include/cloud_config.public.h` is public: it holds the server's address and its public key, never a password.
 
 ## Pins and parts
@@ -25,7 +25,7 @@ All in `include/config.h`.
 | Clock chip DS3231, I2C | SDA 21, SCL 22 |
 | Light sensor TEMT6000, optional, off on a new board | GPIO 34 |
 
-**The button's timings that are already taken:** a press shorter than 5 seconds marks or unmarks today. Holding it for 5 seconds opens the board's own Wi-Fi. While power comes on, holding it for 10 to 15 seconds clears the habit, the days, the settings and the Wi-Fi, and longer starts a full wipe that asks for another hold. During setup, a press only confirms the code. The numbers are in `include/config.h`.
+**The button's timings that are already taken:** a press shorter than 5 seconds marks or unmarks today. Holding it for 5 seconds opens the board's own Wi-Fi. While power comes on, holding it for 10 to 45 seconds clears the habit, the days, the settings and the Wi-Fi. From 15 seconds on, the board then waits 10 seconds for one more hold, which also erases everything else it has stored. The days are gone without that second hold too. During setup, a press only confirms the code. The numbers are in `include/config.h`.
 
 Another panel size takes the board out of the core, and is more than `kPanelRows` and `kPanelCols`: the layout in `src/board_layout.*`, the storage in `src/habit_core.*` and the app all assume 21 weeks of 7 days plus a status row.
 
@@ -65,7 +65,7 @@ This is the way to put your own build on any board. [How to go back to the origi
 
 `-t upload` keeps the days and settings on a board that already runs 2.0.0. If an upload breaks off, try another cable or port first.
 
-Power, on a board that is already wired: pull the 5 V supply out of the wall first, and only then plug in USB. When you are done, USB out first, then the supply back in. A finished board keeps its other plugs on; the lights then get their power over USB. Don't run a finished board from a computer's USB port at full brightness. If the board keeps restarting, or the computer warns about USB power, take the panel's 5V and GPIO 5 plugs off while USB is in. A board you are still building keeps those two off until its first power-on.
+Power, on a board that is already wired: pull the 5 V supply out of the wall first, and only then plug in USB. When you are done, USB out first, then the supply back in. A finished board keeps its other plugs on; the lights then get their power over USB. Don't run a finished board from a computer's USB port at full brightness. If the board keeps restarting, or the computer warns about USB power, unplug USB, take the panel's three plugs (5V, GND and GPIO 5) off the expansion board, and plug USB in again. Never pull them while the board has power. A board you are still building keeps those three off until its first power-on.
 
 Give your version a higher number in `platformio.ini` (`ADDONE_FIRMWARE_VERSION`, the one under `[env:addone-esp32dev-public]`). A board refuses an older one over its own Wi-Fi.
 

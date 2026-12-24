@@ -83,6 +83,7 @@ void ButtonInput::clearTimedReleases() {
 
 void ButtonInput::ignoreHeldPress() {
   taskENTER_CRITICAL(&pressMux_);
+  pendingPressCount_ = 0;
   if (pressInProgress_) {
     ignorePress_ = true;
   } else if (lastRawPressed_) {
@@ -135,9 +136,8 @@ void ButtonInput::pollTask_() {
         const bool ignored = ignorePress_;
         pressInProgress_ = false;
         ignorePress_ = false;
-        taskEXIT_CRITICAL(&pressMux_);
+        // Counted before the lock opens: a press is always either in progress or counted.
         if (!ignored && !longHoldReported_ && pressDurationMs >= Config::kButtonDebounceMs) {
-          taskENTER_CRITICAL(&pressMux_);
           if (pendingPressCount_ < 255) {
             pendingPressCount_++;
           }
@@ -151,8 +151,8 @@ void ButtonInput::pollTask_() {
           }
           timedDownMs_[slot] = static_cast<uint32_t>(pressDownEdgeMs_);
           timedUpMs_[slot] = static_cast<uint32_t>(lastRawChangeAtMs_);
-          taskEXIT_CRITICAL(&pressMux_);
         }
+        taskEXIT_CRITICAL(&pressMux_);
         longHoldReported_ = false;
       }
     }

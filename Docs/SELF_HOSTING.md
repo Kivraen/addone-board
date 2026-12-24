@@ -14,7 +14,7 @@ You do not need this to use AddOne. A board you build works with the app on the 
 | Your own app build | Only for the app | The App Store app only talks to the project's own server |
 | MQTT broker and gateway | No | Makes app changes reach boards instantly. Without it, boards ask the server for changes from time to time, so they arrive later |
 
-Also install Node 22, [PlatformIO](https://platformio.org/install/cli) and git.
+Also install Node 22 (22.13 or newer) or Node 24 (24.3 or newer), [PlatformIO](https://platformio.org/install/cli) and git.
 
 ## 1. Database
 
@@ -55,6 +55,8 @@ Fill it in:
 - `kSupabaseRootCaPem`: leave it as it is. It already trusts the certificate authorities Supabase uses.
 - `kMqttBrokerHost`: set it to `""` unless you run a broker (step 6).
 
+In `firmware/include/release_keys.h`, set both keys to `""`, which switches the signature check off, or to your own from `node tools/firmware-release/sign.mjs new-key <file>`. Save that file outside the repository and keep it private: whoever has it can sign updates for your boards. With our keys in place, your boards take updates from your server only when they are signed by this project.
+
 Then build it and pack it for the setup page:
 
 ```sh
@@ -62,9 +64,9 @@ Then build it and pack it for the setup page:
 node tools/firmware-release/make-web-release.mjs \
   --build-dir firmware/.pio/build/addone-esp32dev-public \
   --boot-app0 ~/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin \
-  --version 2.1.3 --out web-release/2.1.3
+  --version 2.2.1 --out web-release/2.2.1
 node tools/firmware-release/make-web-release.mjs point-latest \
-  --firmware-dir web-release --version 2.1.3
+  --firmware-dir web-release --version 2.2.1
 ```
 
 Use the version set for `addone-esp32dev-public` in `firmware/platformio.ini`.

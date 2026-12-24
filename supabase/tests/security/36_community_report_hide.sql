@@ -2,7 +2,7 @@
 --
 -- Only joined, active reporters whose account is at least 7 days old and who
 -- are not blocked by the person count towards the automatic hide; the hide
--- lasts 7 days pending review, queues a support alert, and lifts by itself
+-- lasts 90 days pending review, queues a support alert, and lifts by itself
 -- unless a moderator confirmed it; leaving and joining again does not clear
 -- a confirmed hide.
 --
@@ -116,9 +116,9 @@ select pg_temp.report_by(array[52], 1);
 select pg_temp.assert(pg_temp.status(1) = 'hidden', 'legitimate path broken: three eligible reporters did not hide the person');
 select pg_temp.assert(
   (select source = 'auto' and lifted_at is null
-          and expires_at between now() + interval '6 days 23 hours' and now() + interval '7 days 1 hour'
+          and expires_at between now() + interval '89 days 23 hours' and now() + interval '90 days 1 hour'
    from public.community_hides where user_id = pg_temp.u(1)),
-  'the automatic hide has no 7-day review time'
+  'the automatic hide does not wait 90 days for a review'
 );
 select pg_temp.assert(
   (select count(*) from public.community_support_alerts where user_id = pg_temp.u(1) and kind = 'auto_hide' and notify_state = 'pending') = 1,

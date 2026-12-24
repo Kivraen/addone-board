@@ -3,6 +3,7 @@ import "react-native-url-polyfill/auto";
 import { createClient, Session } from "@supabase/supabase-js";
 
 import { keepSignInOnServerFaults } from "@/lib/auth-fetch";
+import { connectionFetch } from "@/lib/connection-fetch";
 import { runtimeConfig } from "@/lib/env";
 import { Database } from "@/lib/supabase/database.types";
 import { supabaseStorage } from "@/lib/supabase-storage";
@@ -23,9 +24,11 @@ export function getSupabaseClient() {
         persistSession: true,
         storage: supabaseStorage,
       },
+      // The app repeats failed reads itself. The library's own repeats (three more
+      // tries over 7 seconds) would come on top, and "Couldn't reach AddOne" far too late.
+      db: { retry: false },
       global: {
-        // Looked up at each call: error reporting may replace fetch after this.
-        fetch: keepSignInOnServerFaults((input, init) => fetch(input, init)),
+        fetch: keepSignInOnServerFaults(connectionFetch),
         headers: {
           "X-Client-Info": process.env.EXPO_OS === "web" ? "addone-web" : "addone-mobile",
         },

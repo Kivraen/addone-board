@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 
 import { useAuth } from "@/hooks/use-auth";
 import { addOneQueryKeys } from "@/lib/addone-query-keys";
+import { sessionEndsWithin } from "@/lib/device-onboarding-session";
 import {
   bindDeviceOnboardingSession,
   cancelDeviceOnboardingSession,
@@ -121,28 +122,33 @@ export function useOnboarding(options?: {
     queryFn: () => fetchLatestActiveDeviceOnboardingSession(user!.id, flowKind),
     queryKey: activeOnboardingSessionQueryKey,
   });
+  // One that is about to run out is dropped below; resuming it here would bring it back without end.
+  const latestActiveSession =
+    latestActiveSessionQuery.data && !sessionEndsWithin(latestActiveSessionQuery.data, discardLocalSessionWhenExpiresSoonMs)
+      ? latestActiveSessionQuery.data
+      : null;
 
   const sessionId =
     mode === "demo"
       ? demoSession?.id ?? null
       : localCloudSessionId ??
         (resumeStoredLocalSession && activeOnboardingFlowKind === flowKind ? activeOnboardingSessionId : null) ??
-        (autoResumeLatestActiveSession ? latestActiveSessionQuery.data?.id ?? null : null);
+        (autoResumeLatestActiveSession ? latestActiveSession?.id ?? null : null);
 
   useEffect(() => {
     if (!persistLocalSession) {
       return;
     }
 
-    if (!activeOnboardingSessionId && latestActiveSessionQuery.data?.id) {
+    if (!activeOnboardingSessionId && latestActiveSession?.id) {
       setActiveOnboardingSession({
         claimToken: null,
         deviceId: null,
         flowKind,
-        sessionId: latestActiveSessionQuery.data.id,
+        sessionId: latestActiveSession.id,
       });
     }
-  }, [activeOnboardingSessionId, flowKind, latestActiveSessionQuery.data?.id, persistLocalSession, setActiveOnboardingSession]);
+  }, [activeOnboardingSessionId, flowKind, latestActiveSession?.id, persistLocalSession, setActiveOnboardingSession]);
 
   const onboardingSessionQuery = useQuery({
     enabled: mode === "cloud" && status === "signedIn" && !!sessionId,
@@ -162,7 +168,7 @@ export function useOnboarding(options?: {
   const session =
     mode === "demo"
       ? demoSession
-      : onboardingSessionQuery.data ?? (sessionId === latestActiveSessionQuery.data?.id ? latestActiveSessionQuery.data : null);
+      : onboardingSessionQuery.data ?? (sessionId === latestActiveSession?.id ? latestActiveSession : null);
 
   useEffect(() => {
     if (!autoClearFinalizedSession) {
@@ -219,14 +225,11 @@ export function useOnboarding(options?: {
       !session ||
       session.id !== activeOnboardingSessionId ||
       session.isExpired ||
-      session.status === "claimed" ||
-      !discardLocalSessionWhenExpiresSoonMs
+      // One made on this page is kept: the board may be using it, and with a phone clock that is
+      // ten minutes fast each new one would be dropped at once.
+      session.id === localCloudSessionId ||
+      !sessionEndsWithin(session, discardLocalSessionWhenExpiresSoonMs)
     ) {
-      return;
-    }
-
-    const remainingMs = new Date(session.expiresAt).getTime() - Date.now();
-    if (!Number.isFinite(remainingMs) || remainingMs > discardLocalSessionWhenExpiresSoonMs) {
       return;
     }
 
@@ -237,6 +240,7 @@ export function useOnboarding(options?: {
     activeOnboardingSessionId,
     clearOnboardingSession,
     discardLocalSessionWhenExpiresSoonMs,
+    localCloudSessionId,
     mode,
     session,
   ]);

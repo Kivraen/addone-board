@@ -1,92 +1,45 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useMemo } from "react";
 
 import { useAuth } from "@/hooks/use-auth";
+import { sortBoardsByOrder } from "@/lib/friends-state";
 import { SharedBoard } from "@/types/addone";
 
 const FRIENDS_BOARD_ORDER_KEY = "addone:friends-board-order";
+const NO_ORDER: string[] = [];
 
-function sortBoardsByOrder(boards: SharedBoard[], orderedIds: string[]) {
-  if (orderedIds.length === 0) {
-    return boards;
+async function readOrder(storageKey: string): Promise<string[]> {
+  try {
+    const parsed = JSON.parse((await AsyncStorage.getItem(storageKey)) ?? "[]");
+    return Array.isArray(parsed) ? parsed.filter((entry): entry is string => typeof entry === "string") : NO_ORDER;
+  } catch {
+    // Unreadable: the boards keep the order they come in.
+    return NO_ORDER;
   }
-
-  const orderMap = new Map(orderedIds.map((id, index) => [id, index]));
-  return [...boards].sort((left, right) => {
-    const leftIndex = orderMap.get(left.id);
-    const rightIndex = orderMap.get(right.id);
-
-    if (leftIndex === undefined && rightIndex === undefined) {
-      return 0;
-    }
-    if (leftIndex === undefined) {
-      return 1;
-    }
-    if (rightIndex === undefined) {
-      return -1;
-    }
-
-    return leftIndex - rightIndex;
-  });
 }
 
+/** The order someone gave the boards they follow, kept on this device. */
 export function useFriendsBoardOrder(boards: SharedBoard[]) {
   const { mode, user } = useAuth();
-  const [orderedIds, setOrderedIds] = useState<string[]>([]);
+  const queryClient = useQueryClient();
   const storageKey = `${FRIENDS_BOARD_ORDER_KEY}:${mode === "demo" ? "demo" : user?.id ?? "guest"}`;
+  const queryKey = useMemo(() => ["friends-board-order", storageKey], [storageKey]);
+  const { data } = useQuery({ gcTime: Infinity, networkMode: "always", queryFn: () => readOrder(storageKey), queryKey, retry: false, staleTime: Infinity });
 
-  useEffect(() => {
-    let cancelled = false;
-
-    void AsyncStorage.getItem(storageKey)
-      .then((value) => {
-        if (cancelled || !value) {
-          return;
-        }
-
-        try {
-          const parsed = JSON.parse(value);
-          if (Array.isArray(parsed)) {
-            setOrderedIds(parsed.filter((entry): entry is string => typeof entry === "string"));
-          }
-        } catch {
-          // Ignore malformed local ordering and fall back to natural order.
-        }
-      })
-      .catch(() => {
-        // Ignore local persistence failures and keep natural order.
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [storageKey]);
-
-  const orderedBoards = useMemo(() => sortBoardsByOrder(boards, orderedIds), [boards, orderedIds]);
-
-  useEffect(() => {
-    const visibleIds = new Set(boards.map((board) => board.id));
-    const nextIds = orderedIds.filter((id) => visibleIds.has(id));
-
-    if (nextIds.length === orderedIds.length) {
-      return;
-    }
-
-    setOrderedIds(nextIds);
-    void AsyncStorage.setItem(storageKey, JSON.stringify(nextIds)).catch(() => {
-      // Ignore local persistence failures.
-    });
-  }, [boards, orderedIds, storageKey]);
+  const orderedBoards = useMemo(() => sortBoardsByOrder(boards, data ?? NO_ORDER), [boards, data]);
 
   const saveBoardOrder = useCallback(
     async (nextIds: string[]) => {
-      setOrderedIds(nextIds);
+      queryClient.setQueryData(queryKey, nextIds);
       await AsyncStorage.setItem(storageKey, JSON.stringify(nextIds));
     },
-    [storageKey],
+    [queryClient, queryKey, storageKey],
   );
 
   return {
+    /** Before this, the boards may still change places. */
+    isLoaded: data !== undefined,
     orderedBoards,
     saveBoardOrder,
   };

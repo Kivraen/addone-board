@@ -852,7 +852,8 @@ test("not loaded still displays nothing: no active board while the list is unkno
 
 test("the owner hook reads the load state from the query's data, not its status", async () => {
   const source = await readFile(path.resolve("hooks/use-devices.ts"), "utf8");
-  assert.match(source, /loaded: mode === "demo" \|\| devicesQuery\.data !== undefined/);
+  assert.match(source, /hasAnswer = devicesQuery\.data !== undefined && devicesQuery\.dataUpdatedAt > 0;/);
+  assert.match(source, /loaded: mode === "demo" \|\| hasAnswer/);
 });
 
 runTable(
@@ -971,7 +972,6 @@ runTable(
     assert.deepEqual(
       subscriptions.planOwnedChannels({
         instanceId: "abc123",
-        ownedBoardIdsKey: "b1",
         ownedDeviceIdsKey: "d1",
         signedIn: true,
         userId: "u1",
@@ -982,10 +982,9 @@ runTable(
   },
 );
 
-test("owned channels: one membership channel, one per device, one per board, each exactly once", () => {
+test("owned channels: one membership channel, one per device, each exactly once", () => {
   const channels = subscriptions.planOwnedChannels({
     instanceId: "abc123",
-    ownedBoardIdsKey: "b1",
     ownedDeviceIdsKey: "d1,d2",
     signedIn: true,
     userId: "u1",
@@ -1007,11 +1006,6 @@ test("owned channels: one membership channel, one per device, one per board, eac
       name: "owned-device-runtime:d2:abc123",
       refreshOnSubscribed: null,
     },
-    {
-      bindings: ["board_habit_eras|board_id=eq.b1|keep_in_flight", "board_weekly_target_changes|board_id=eq.b1|keep_in_flight"],
-      name: "owned-board-history:b1:abc123",
-      refreshOnSubscribed: null,
-    },
   ]);
   assert.equal(new Set(channels.map((channel) => channel.name)).size, channels.length);
 });
@@ -1019,7 +1013,6 @@ test("owned channels: one membership channel, one per device, one per board, eac
 test("owned channels with no boards yet: the membership channel alone, so a first board is noticed", () => {
   const channels = subscriptions.planOwnedChannels({
     instanceId: "abc123",
-    ownedBoardIdsKey: "",
     ownedDeviceIdsKey: "",
     signedIn: true,
     userId: "u1",
@@ -1034,12 +1027,12 @@ test("owned channels with no boards yet: the membership channel alone, so a firs
 test("two runs of the same plan share no channel name, so a re-created channel is never the one still leaving", () => {
   const plan = (instanceId) => [
     subscriptions.planUserChannel({ instanceId, legalAccepted: true, listedDeviceIdsKey: "d1", signedIn: true, userId: "u1" }),
-    ...subscriptions.planOwnedChannels({ instanceId, ownedBoardIdsKey: "b1", ownedDeviceIdsKey: "d1", signedIn: true, userId: "u1" }),
+    ...subscriptions.planOwnedChannels({ instanceId, ownedDeviceIdsKey: "d1", signedIn: true, userId: "u1" }),
   ];
   const first = plan("abc123-1");
   const second = plan("abc123-2");
 
-  assert.equal(first.length, 4);
+  assert.equal(first.length, 3);
   // Same tables and filters...
   assert.deepEqual(
     first.map((channel) => describeChannel(channel).bindings),

@@ -17,12 +17,18 @@ interface DeviceSettingsDraftState {
   baseDraft: DeviceSettingsDraft | null;
   deviceId: string | null;
   draft: DeviceSettingsDraft | null;
+  /** What each board was sent and has not answered yet. */
+  sending: Record<string, DeviceSettingsDraft>;
   sourceKey: string | null;
   statusError: string | null;
   statusMessage: string | null;
   clearDraft: () => void;
+  endSending: (deviceId: string) => void;
+  /** For the next person on this phone: nothing of the last one, not even what is on its way. */
+  forgetAll: () => void;
   initializeFromDevice: (device: AddOneDevice, sourceKey: string, minimumGoal?: string) => void;
-  markCommitted: (sourceKey?: string | null) => void;
+  /** `sent` is saved now. What was changed since, or on another board, stays unsaved. */
+  markCommitted: (deviceId: string, sent: DeviceSettingsDraft, sourceKey?: string | null) => void;
   resetToBase: () => void;
   setColorRole: (role: EditablePaletteRole, color: string) => void;
   resetColorRole: (role: EditablePaletteRole) => void;
@@ -30,14 +36,26 @@ interface DeviceSettingsDraftState {
   setDraftPatch: (patch: Partial<DeviceSettingsDraft>) => void;
   setPalettePreset: (paletteId: string) => void;
   setStatusError: (value: string | null) => void;
+  startSending: (deviceId: string, sent: DeviceSettingsDraft) => void;
   setStatusMessage: (value: string | null) => void;
   syncFromDeviceIfClean: (device: AddOneDevice, sourceKey: string, minimumGoal?: string) => void;
 }
+
+/** Changes nobody has sent yet. What is on its way to the board is not among them. */
+export function hasUnsentChanges({ baseDraft, deviceId, draft, sending }: Pick<DeviceSettingsDraftState, "baseDraft" | "deviceId" | "draft" | "sending">) {
+  if (!baseDraft || !draft || areSettingsDraftsEqual(baseDraft, draft)) return false;
+  const sent = deviceId ? sending[deviceId] : undefined;
+  return !sent || !areSettingsDraftsEqual(sent, draft);
+}
+
+/** False once someone signed out: a late answer is then nobody's business here. */
+export const isStillSending = (deviceId: string, sent: DeviceSettingsDraft) => useDeviceSettingsDraftStore.getState().sending[deviceId] === sent;
 
 export const useDeviceSettingsDraftStore = create<DeviceSettingsDraftState>((set, get) => ({
   baseDraft: null,
   deviceId: null,
   draft: null,
+  sending: {},
   sourceKey: null,
   statusError: null,
   statusMessage: null,
@@ -50,25 +68,33 @@ export const useDeviceSettingsDraftStore = create<DeviceSettingsDraftState>((set
       statusError: null,
       statusMessage: null,
     }),
+  endSending: (deviceId) =>
+    set(({ sending }) => ({ sending: Object.fromEntries(Object.entries(sending).filter(([id]) => id !== deviceId)) })),
+  forgetAll: () => {
+    get().clearDraft();
+    set({ sending: {} });
+  },
+  startSending: (deviceId, sent) => set(({ sending }) => ({ sending: { ...sending, [deviceId]: sent } })),
   initializeFromDevice: (device, sourceKey, minimumGoal = "") => {
     const nextDraft = createSettingsDraftFromDevice(device, minimumGoal);
     set({
       baseDraft: nextDraft,
       deviceId: device.id,
-      draft: nextDraft,
+      // Opened again before the board has answered: still what was chosen, not the values from before.
+      draft: get().sending[device.id] ?? nextDraft,
       sourceKey,
       statusError: null,
       statusMessage: null,
     });
   },
-  markCommitted: (sourceKey) =>
+  markCommitted: (deviceId, sent, sourceKey) =>
     set((state) => {
-      if (!state.draft) {
+      if (!state.draft || state.deviceId !== deviceId) {
         return {};
       }
 
       return {
-        baseDraft: state.draft,
+        baseDraft: sent,
         sourceKey: sourceKey ?? state.sourceKey,
         statusError: null,
       };
@@ -169,7 +195,7 @@ export const useDeviceSettingsDraftStore = create<DeviceSettingsDraftState>((set
     }
 
     if (state.deviceId !== device.id) {
-      if (areSettingsDraftsEqual(state.baseDraft, state.draft)) {
+      if (!hasUnsentChanges(state)) {
         state.initializeFromDevice(device, sourceKey, minimumGoal);
       }
       return;

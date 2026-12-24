@@ -97,7 +97,6 @@ constexpr uint8_t kI2cSdaPin = 21;
 constexpr uint8_t kI2cSclPin = 22;
 constexpr uint32_t kI2cClockHz = 100000;
 
-constexpr uint16_t kRewardAutoDismissMs = 2500;
 constexpr bool kFriendCelebrationDailyDedupeEnabled = false;
 constexpr unsigned long kFriendCelebrationStableMs = 5000;
 constexpr unsigned long kFriendCelebrationEmitWindowMs = 60000;

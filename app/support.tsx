@@ -34,7 +34,7 @@ export default function SupportRoute() {
         <SettingsRow onPress={() => writeMail(buildSupportMailto())} title="Get help by email" />
         <SettingsRow onPress={() => writeMail(buildFeedbackMailto())} title="Send feedback" />
       </SettingsGroup>
-      <SettingsGroup footer="Removes your account and its data after 7 days.">
+      <SettingsGroup footer="Your profile and boards go at once, the account after 7 days.">
         <SettingsRow destructive onPress={() => router.push("/account-deletion")} title="Delete account" />
       </SettingsGroup>
     </CommunityScreen>

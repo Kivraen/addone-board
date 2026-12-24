@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Platform } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Application from "expo-application";
 
 import { followReleaseGate } from "@/lib/release-gate";
@@ -17,6 +18,8 @@ export type ReleaseGate = {
 
 const FALLBACK_INSTALLED_VERSION = "0.0.0";
 const GATE_PATIENCE_MS = 3_000;
+/** The version the server last allowed on this phone. */
+const ALLOWED_VERSION_KEY = "addone-allowed-version";
 
 function parseSemver(value: string | null | undefined): [number, number, number] | null {
   if (!value) {
@@ -100,6 +103,7 @@ export function useReleaseGate(): ReleaseGate {
         const message = data?.force_update_message ?? null;
 
         const shouldForce = minVersion ? isBelow(installedVersion, minVersion) : false;
+        void (shouldForce ? AsyncStorage.removeItem(ALLOWED_VERSION_KEY) : AsyncStorage.setItem(ALLOWED_VERSION_KEY, installedVersion)).catch(() => undefined);
         setGate({
           status: shouldForce ? "force-update" : "ok",
           installedVersion,
@@ -110,6 +114,7 @@ export function useReleaseGate(): ReleaseGate {
       },
       onUnavailable: failOpen,
       patienceMs: GATE_PATIENCE_MS,
+      wasAllowed: async () => (await AsyncStorage.getItem(ALLOWED_VERSION_KEY)) === installedVersion,
     });
   }, [installedVersion, nativeVersion]);
 

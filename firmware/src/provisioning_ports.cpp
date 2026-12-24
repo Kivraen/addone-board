@@ -42,8 +42,19 @@ bool commit(const Handle& handle, esp_err_t written) {
   return written == ESP_OK && nvs_commit(handle.get()) == ESP_OK;
 }
 
+// A network saved with a password is joined only when it asks for one: an open
+// copy of its name, put up by somebody nearby, is left alone. Same rule as
+// WiFi.setMinSecurity below, which counts only for joins with a password.
+constexpr wifi_auth_mode_t kLowestSecurity = WIFI_AUTH_WPA_PSK;
+
+void refuseOpenCopy(wifi_config_t& conf) {
+  if (conf.sta.password[0] != '\0' && conf.sta.threshold.authmode < kLowestSecurity) {
+    conf.sta.threshold.authmode = kLowestSecurity;
+  }
+}
+
 // What WiFi.begin(ssid, pass) sets with the hotspot's settings (all-channel
-// scan, lowest security accepted), so the mirror equals the running config.
+// scan, lowest security), so the mirror equals the running config.
 void staConfigFor(const ProvisioningService::Network& network, wifi_config_t& conf) {
   memset(&conf, 0, sizeof(conf));
   strncpy(reinterpret_cast<char*>(conf.sta.ssid), network.ssid, sizeof(conf.sta.ssid));
@@ -52,6 +63,7 @@ void staConfigFor(const ProvisioningService::Network& network, wifi_config_t& co
   conf.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
   conf.sta.threshold.rssi = -127;
   conf.sta.threshold.authmode = WIFI_AUTH_OPEN;
+  refuseOpenCopy(conf);
   conf.sta.pmf_cfg.capable = true;
   conf.sta.pmf_cfg.required = false;
 }
@@ -238,7 +250,7 @@ void ArduinoWifi::begin() {
   // when the driver initialises (WiFiGeneric.cpp wifiLowLevelInit).
   WiFi.persistent(false);
   WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
-  WiFi.setMinSecurity(WIFI_AUTH_OPEN);
+  WiFi.setMinSecurity(kLowestSecurity);
   if (!reasons_) {
     reasons_ = xQueueCreate(16, sizeof(uint8_t));
     WiFi.onEvent(
@@ -293,7 +305,21 @@ public:
     WiFi.mode(WIFI_OFF);
     return WiFi.mode(mode == WIFI_MODE_NULL ? WIFI_STA : mode);
   }
-  void begin() override { WiFi.begin(); }
+  void begin() override {
+    // Firmware before 2.2.1 stored this config with no lowest security. Only
+    // the running copy changes: storage is RAM.
+    wifi_config_t conf;
+    if (WiFi.enableSTA(true) && esp_wifi_get_config(WIFI_IF_STA, &conf) == ESP_OK &&
+        conf.sta.password[0] != '\0' && conf.sta.threshold.authmode < kLowestSecurity) {
+      refuseOpenCopy(conf);
+      esp_wifi_disconnect();
+      if (esp_wifi_set_config(WIFI_IF_STA, &conf) != ESP_OK) {
+        Serial.println("Setup: could not set the lowest Wi-Fi security for the stored network.");
+      }
+    }
+    ProvisioningService::secureZero(&conf, sizeof(conf));
+    WiFi.begin();
+  }
 
 private:
   wifi_config_t& snapshot_;
@@ -323,7 +349,14 @@ bool ArduinoWifi::writesToFlash() {
 }
 
 bool ArduinoWifi::popDisconnect(uint8_t& reason) {
-  return reasons_ && xQueueReceive(reasons_, &reason, 0) == pdTRUE;
+  if (!reasons_ || xQueueReceive(reasons_, &reason, 0) != pdTRUE) {
+    return false;
+  }
+  if (reason == WIFI_REASON_NO_AP_FOUND) {
+    // The driver gives the same reason for both.
+    Serial.println("Wi-Fi: network not found, or it asks for no password (or only WEP) although one is saved.");
+  }
+  return true;
 }
 
 // --- CloudClaimer -------------------------------------------------------------------

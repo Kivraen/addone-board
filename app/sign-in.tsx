@@ -3,6 +3,7 @@ import { type PropsWithChildren, type RefObject, useEffect, useLayoutEffect, use
 import {
   AppState,
   Keyboard,
+  Linking,
   NativeScrollEvent,
   NativeSyntheticEvent,
   Pressable,
@@ -10,8 +11,7 @@ import {
   Text,
   TextInput,
   useWindowDimensions,
-  View,
-} from "react-native";
+  View, type ViewInstance, type ScrollViewInstance, type TextInputInstance } from "react-native";
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withTiming } from "react-native-reanimated";
 
 import { LegalConsentRow } from "@/components/app/legal-consent-row";
@@ -19,9 +19,11 @@ import { AddOneLogoWordmark } from "@/components/branding/addone-logo";
 import { ScreenScrollView } from "@/components/layout/screen-frame";
 import { Button } from "@/components/ui/button";
 import { TextField } from "@/components/ui/text-field";
-import { ADDONE_SUPPORT_EMAIL } from "@/constants/external-links";
+import { ADDONE_LEARN_MORE_URL, ADDONE_SUPPORT_EMAIL } from "@/constants/external-links";
 import { theme } from "@/constants/theme";
 import { useAuth } from "@/hooks/use-auth";
+import { announce } from "@/lib/announce";
+import { plainProblem } from "@/lib/device-command-messages";
 import { showDialog } from "@/lib/dialog";
 import { getReturnPath } from "@/lib/return-path";
 import { isEmailPendingDeletion } from "@/lib/supabase/addone-repository";
@@ -44,6 +46,13 @@ const REVIEW_PREVIEW_LONG_PRESS_MS = 1200;
 const REVIEWER_PREVIEW_EMAIL = "appreview@justadd.one";
 const IOS_APP_RETURN_SCROLL_RESTORE_DELAY_MS = 160;
 
+const ACCEPTANCE_PROBLEM = "Your agreement to the terms couldn’t be saved. Try again.";
+
+/** The app's own sentences (auth-provider) stay; a server's own text is never shown. */
+function plainAuthError(error: string, fallback: string) {
+  return /AddOne|internet connection|Your account/.test(error) ? error : plainProblem(new Error(error), fallback);
+}
+
 function formatOtpRequestError(error: string) {
   const normalized = error.toLowerCase();
 
@@ -59,18 +68,23 @@ function formatOtpRequestError(error: string) {
     return "Enter a valid email address.";
   }
 
-  return error;
+  return plainAuthError(error, "The code couldn’t be sent. Try again in a minute.");
 }
 
 function formatOtpVerificationError(error: string) {
   const normalized = error.toLowerCase();
+
+  // The code may have reached the server, and it works only once.
+  if (normalized.startsWith("timed out")) {
+    return "AddOne didn’t answer. Try again, or request a new code if this one no longer works.";
+  }
 
   // The server gives one answer for a wrong code and an old one.
   if (normalized.includes("expired") || normalized.includes("invalid")) {
     return "That code is wrong or too old. Check the newest email, or request a new code.";
   }
 
-  return error;
+  return plainAuthError(error, "That didn’t work. Try again, or request a new code.");
 }
 
 /** A problem takes the place of the line under the title: always in sight, and nothing moves. */
@@ -97,13 +111,21 @@ function StepHeading({ body, error, title }: { body: string; error: string | nul
 }
 
 /** In a browser without moving the page to it: the fields are in sight already. */
-function focusField(field: TextInput | null) {
+function focusField(field: TextInputInstance | null) {
   if (process.env.EXPO_OS === "web") (field as unknown as HTMLElement | null)?.focus({ preventScroll: true });
   else field?.focus();
 }
 
+function QuietLink({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="link" onPress={onPress} style={({ pressed }) => ({ minHeight: 44, minWidth: 44, alignItems: "center", justifyContent: "center", opacity: pressed ? 0.6 : 1 })}>
+      <Text style={{ color: theme.colors.textSecondary, fontSize: 14, lineHeight: 20, fontWeight: "500" }}>{label}</Text>
+    </Pressable>
+  );
+}
+
 function showDeletionNotice() {
-  showDialog("This account is being deleted", `You can’t sign in to it any more. To keep it, email ${ADDONE_SUPPORT_EMAIL} before the 7 days are over.`);
+  showDialog("This account is being deleted", `You can’t sign in to it any more. To keep it, empty as it is now, email ${ADDONE_SUPPORT_EMAIL} before the 7 days are over.`);
 }
 
 /** A browser counts an open keyboard off the window's height; the form must not move because of it. */
@@ -117,12 +139,12 @@ function useHeightWithoutKeyboard() {
   return full.height;
 }
 
-function setReachable(step: View | null, reachable: boolean) {
+function setReachable(step: ViewInstance | null, reachable: boolean) {
   if (process.env.EXPO_OS === "web" && step) (step as unknown as HTMLElement).inert = !reachable;
 }
 
 /** One of the two steps: slides a little and fades as the other takes its place. */
-function Step({ active, children, from, gap, ref }: PropsWithChildren<{ active: boolean; from: -1 | 1; gap: number; ref: RefObject<View | null> }>) {
+function Step({ active, children, from, gap, ref }: PropsWithChildren<{ active: boolean; from: -1 | 1; gap: number; ref: RefObject<ViewInstance | null> }>) {
   const reduced = useReducedMotion();
   const shown = useSharedValue(active ? 1 : 0);
   useEffect(() => {
@@ -167,17 +189,22 @@ export default function SignInScreen() {
   const [step, setStep] = useState<"email" | "otp">("email");
   const [resendCooldown, setResendCooldown] = useState(0);
   const windowHeight = useHeightWithoutKeyboard();
-  const emailRef = useRef<TextInput | null>(null);
-  const codeRef = useRef<TextInput | null>(null);
+  const emailRef = useRef<TextInputInstance | null>(null);
+  const codeRef = useRef<TextInputInstance | null>(null);
   const triedCodeRef = useRef("");
   const lastCodeRef = useRef<{ email: string; sentAt: number } | null>(null);
-  const emailStepRef = useRef<View | null>(null);
-  const codeStepRef = useRef<View | null>(null);
-  const scrollRef = useRef<ScrollView | null>(null);
+  const emailStepRef = useRef<ViewInstance | null>(null);
+  const codeStepRef = useRef<ViewInstance | null>(null);
+  const scrollRef = useRef<ScrollViewInstance | null>(null);
   const lastScrollOffsetYRef = useRef(0);
   const returnPathRef = useRef<string | null>(null);
   const lastAppStateRef = useRef(AppState.currentState);
   const restoreScrollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // An iPhone doesn't read out texts that change by themselves; browsers and Android do (StepHeading).
+  useEffect(() => {
+    if (IS_IOS && error) announce(error);
+  }, [error]);
 
   // Controlled mount reveal. `entering={FadeIn}` via Reanimated's gesture
   // API was tangling with the root Stack's fade animation — children kept
@@ -233,7 +260,7 @@ export default function SignInScreen() {
       const previousAppState = lastAppStateRef.current;
       lastAppStateRef.current = nextAppState;
 
-      if (!/inactive|background/.test(previousAppState) || nextAppState !== "active") {
+      if (!/inactive|background/.test(previousAppState ?? "") || nextAppState !== "active") {
         return;
       }
 
@@ -256,7 +283,11 @@ export default function SignInScreen() {
 
   async function handleSendOtp() {
     const nextEmail = email.trim().toLowerCase();
-    if (!nextEmail || !hasAcceptedLegal || isSendingOtp || isResendBlocked) {
+    if (!nextEmail || isSendingOtp || isResendBlocked) {
+      return;
+    }
+    if (!hasAcceptedLegal) {
+      setError("Agree to the terms first: tap the circle below.");
       return;
     }
 
@@ -269,17 +300,13 @@ export default function SignInScreen() {
     if (nextEmail === REVIEWER_PREVIEW_EMAIL) {
       Keyboard.dismiss();
       showDialog(
-        "Open demo preview?",
-        "This bypasses sign-in and shows AddOne with sample data. Use the menu to exit demo and return to the real sign-in.",
+        "Open the sample board?",
+        "It needs no account, and nothing in it is saved.",
         [
           { style: "cancel", text: "Cancel" },
           {
-            text: "Open demo",
-            onPress: () => {
-              void enterReviewerPreview().then(() => {
-                router.replace("/");
-              });
-            },
+            text: "Open",
+            onPress: openSample,
           },
         ],
       );
@@ -360,15 +387,15 @@ export default function SignInScreen() {
         return;
       }
 
+      // The code is used up now, so a problem here must not sign out: the terms page asks again.
+      // The message is for an account that is gone, which has no session any more.
       const acceptanceError = await acceptCurrentLegalDocuments("sign_in");
       if (acceptanceError) {
-        await signOut();
-        setError(acceptanceError);
+        setError(plainAuthError(acceptanceError, ACCEPTANCE_PROBLEM));
         return;
       }
     } catch (error) {
-      await signOut();
-      setError(error instanceof Error ? error.message : "AddOne could not record your legal acceptance. Please try again.");
+      setError(plainProblem(error, ACCEPTANCE_PROBLEM));
     } finally {
       setIsFinalizingLegalAcceptance(false);
     }
@@ -380,6 +407,12 @@ export default function SignInScreen() {
     triedCodeRef.current = normalizedCode;
     void handleVerifyOtp();
   }, [isOtpStep, normalizedCode]);
+
+  // Sample boards and people that live in the app: no account, no server, nothing is saved.
+  function openSample() {
+    Keyboard.dismiss();
+    void enterReviewerPreview().then(() => router.replace("/"));
+  }
 
   function handleOpenReviewPreview() {
     router.push("/review-preview");
@@ -441,7 +474,7 @@ export default function SignInScreen() {
               {/* Both steps are always there, one over the other, so nothing around them moves. */}
               <View>
                 <Step active={!isOtpStep} from={-1} gap={isTight ? 12 : 20} ref={emailStepRef}>
-                  <StepHeading error={isOtpStep ? null : error} body="We email you a code. There is no password." title="Sign in" />
+                  <StepHeading error={isOtpStep ? null : error} body={"We email you a code, no password.\nNew here? It makes your account."} title="Sign in to AddOne" />
                   <View style={{ gap: isTight ? 12 : 18 }}>
                     <TextField
                       accessibilityLabel="Email"
@@ -474,11 +507,27 @@ export default function SignInScreen() {
                       }}
                     />
                     <Button
-                      disabled={!trimmedEmail || !hasAcceptedLegal || isResendBlocked}
+                      disabled={!trimmedEmail || isResendBlocked}
                       label="Send code"
                       loading={isSendingOtp}
                       onPress={() => void handleSendOtp()}
                     />
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={openSample}
+                      style={({ pressed }) => ({ minHeight: 44, alignItems: "center", justifyContent: "center", opacity: pressed ? 0.6 : 1 })}
+                    >
+                      <Text style={{ color: theme.colors.textSecondary, fontSize: 15, lineHeight: 20, letterSpacing: -0.15 }}>Look around with a sample board</Text>
+                    </Pressable>
+                    <View style={{ alignItems: "center", gap: 4 }}>
+                      <Text style={{ color: theme.colors.textTertiary, fontSize: 14, lineHeight: 20, textAlign: "center" }}>
+                        AddOne tracks a habit, one light for each day, on a board you build yourself.
+                      </Text>
+                      <View style={{ flexDirection: "row", gap: 28 }}>
+                        <QuietLink label="justadd.one" onPress={() => void Linking.openURL(ADDONE_LEARN_MORE_URL).catch(() => undefined)} />
+                        <QuietLink label="Help" onPress={() => router.push("/support")} />
+                      </View>
+                    </View>
                   </View>
                 </Step>
 

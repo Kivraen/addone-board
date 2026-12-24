@@ -1,6 +1,6 @@
-import { useNavigation, usePreventRemove } from "@react-navigation/native";
+import { useNavigation, usePreventRemove } from "expo-router/react-navigation";
 import * as ImagePicker from "expo-image-picker";
-import { useNavigationContainerRef, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Keyboard, useWindowDimensions, View } from "react-native";
 
@@ -15,6 +15,7 @@ import { useIsMountedRef } from "@/hooks/use-is-mounted-ref";
 import { useSocialProfile } from "@/hooks/use-social-profile";
 import { useSwipeBackLock } from "@/hooks/use-swipe-back-lock";
 import { useWebUnsavedGuard } from "@/hooks/use-web-unsaved-guard";
+import { plainProblem } from "@/lib/device-command-messages";
 import { checkNames, classifyCommunityError, communityChangeFromProfile, handleChangeAvailableOn, NAME_PROBLEMS, profileStatusField, profileStatusMessage, shownNameNote } from "@/lib/community/rules";
 import { showDialog, showMenu } from "@/lib/dialog";
 import { triggerNavigationHaptic, triggerPrimaryActionFailureHaptic, triggerPrimaryActionSuccessHaptic } from "@/lib/haptics";
@@ -85,7 +86,6 @@ function validateDraft(draft: ProfileDraft): { errors: ProfileDraftErrors; paylo
 /** First name, last name, username and photo. A page of its own, so Back leads to Profile and asks before edits are lost. */
 export function EditProfileScreen() {
   const navigation = useNavigation();
-  const rootNavigation = useNavigationContainerRef();
   const router = useRouter();
   const isMountedRef = useIsMountedRef();
   const wide = isWideWebLayout(useWindowDimensions().width);
@@ -123,7 +123,7 @@ export function EditProfileScreen() {
   const latestGoBack = useRef(goBack);
   latestGoBack.current = goBack;
 
-  usePreventRemove(holdsPage, ({ data }) => {
+  usePreventRemove(holdsPage, ({ repeat }) => {
     Keyboard.dismiss();
     if (isBusy) return;
     showDialog("Discard changes?", "Your changes to your profile will be lost.", [
@@ -136,8 +136,7 @@ export function EditProfileScreen() {
           setPendingAvatar(null);
           setClearAvatar(false);
           if (navigation.canGoBack()) {
-            // Sent from this page, a step meant for the pages around it would be ignored.
-            rootNavigation.dispatch(data.action);
+            repeat();
           } else {
             setIsLeaving(true);
           }
@@ -160,7 +159,7 @@ export function EditProfileScreen() {
     } catch (error) {
       triggerPrimaryActionFailureHaptic();
       if (isMountedRef.current) {
-        setFormError(error instanceof Error ? error.message : "We couldn't open that picture.");
+        setFormError(plainProblem(error, "We couldn't open that picture. Try another one."));
       }
       return;
     }
@@ -311,9 +310,7 @@ export function EditProfileScreen() {
           ? "We couldn't save your profile right now. Please try again later."
           : isUsernameConflictError(error)
             ? "That username is already in use. Choose a different handle."
-            : error instanceof Error
-              ? error.message
-              : "We couldn't save your profile.",
+            : plainProblem(error, "We couldn't save your profile. Try again."),
       );
     }
   }

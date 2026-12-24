@@ -3,8 +3,10 @@
 The AddOne app for browsers. It is the same Expo code as the iPhone app; files ending in `.web.ts` or `.web.tsx` hold what differs. It is at [app.justadd.one](https://app.justadd.one), with its own copy of the setup page at `/setup/`.
 
 - Build: `node web/app/build.mjs` (writes `web/app/dist/`, about 30 seconds)
-- Work on it: `npx expo start --web` under Node 22
+- Work on it: `npx expo start --web` under Node 22.13+ or 24.3+
 - Settings: the same cloud settings as the setup page (`web/setup/config.mjs`). `ADDONE_WEB_BASE_PATH` serves it from a path, such as `/app`.
+
+Beside each large text, font and WebAssembly file the build writes a Brotli copy (`.br`). A server that does not know them can ignore them.
 
 The output is static. A server must send `index.html` for every unknown path, because the app reads its screen from the address, and a real 404 for missing files under `_expo/`, `assets/`, `icons/` and `vendor/`.
 
@@ -15,11 +17,15 @@ ADDONE_WEB_FIRMWARE_DIR=<firmware folder> node web/app/build.mjs
 node web/app/serve.mjs            # http://localhost:8090, setup page at /setup/
 ```
 
-The firmware folder is the one the setup page installs from (`web/setup/README.md`, "Hosting"); without it, setup works only on boards that already run AddOne.
+The firmware folder is the one the setup page installs from (`web/setup/README.md`, "Hosting"); without it, the setup page stops after the check with "No firmware is available right now", also for boards that already run AddOne.
 
 Chrome allows USB on `localhost`, so a board can be set up from there. A phone on the same Wi-Fi can open the app at the address the command prints; USB setup works only on the computer itself. It uses the dev project unless the setup config says otherwise.
 
+Only the screens, with a sample board and no account or server: `node web/app/sample.mjs` (http://localhost:8091).
+
 ## What differs from the iPhone app
+
+Error reports: the browser version uses `@sentry/browser` directly (`lib/observability/sentry-sdk.web.ts`), without the screen recordings and feedback form that `@sentry/react-native` brings. Keep its version equal to the one `@sentry/react-native` asks for.
 
 | iPhone app | In a browser |
 |---|---|

@@ -1,13 +1,14 @@
-import { createClient } from "npm:@supabase/supabase-js@2.98.0";
+import { createClient } from "npm:@supabase/supabase-js@2.121.0";
 
 import {
   corsHeaders,
   jsonResponse,
   sha256Hex,
 } from "../_shared/email-utils.ts";
+import { serverKey } from "../_shared/server-key.ts";
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
-const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+const serviceRoleKey = serverKey((name) => Deno.env.get(name));
 const webhookToken = Deno.env.get("BREVO_WEBHOOK_TOKEN")?.trim() ?? "";
 const supabase = createClient(supabaseUrl, serviceRoleKey, {
   auth: {
@@ -36,6 +37,13 @@ const storedEvents = new Set([
   "softBounce",
 ]);
 
+// Brevo names these one way where a webhook is set up and another way in what it sends.
+const sentNames: Record<string, string> = {
+  hard_bounce: "hardBounce",
+  invalid_email: "invalid",
+  soft_bounce: "softBounce",
+};
+
 function normalizeEvents(payload: unknown) {
   if (Array.isArray(payload)) {
     return payload;
@@ -50,7 +58,7 @@ function normalizeEvents(payload: unknown) {
 
 function getEventType(event: Record<string, unknown>) {
   const raw = event.event ?? event.type ?? event.eventType;
-  return typeof raw === "string" ? raw : null;
+  return typeof raw === "string" ? sentNames[raw] ?? raw : null;
 }
 
 function getEmail(event: Record<string, unknown>) {

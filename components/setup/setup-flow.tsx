@@ -10,8 +10,10 @@ import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { TextField } from "@/components/ui/text-field";
 import { theme } from "@/constants/theme";
+import { useAnnounce } from "@/hooks/use-announce";
 import { withAlpha } from "@/lib/color";
 import { showDialog } from "@/lib/dialog";
+import { HOLDS_A_NAME } from "@/lib/measure";
 
 // The parts every setup and Wi-Fi recovery step is made of.
 
@@ -47,7 +49,7 @@ function StepMark({ filled }: { filled: boolean }) {
   const fill = useAnimatedStyle(() => ({ opacity: withTiming(filled ? 1 : 0, { duration: reduced ? 0 : 320 }) }), [filled, reduced]);
   return (
     <View style={{ width: 22, height: 5, borderRadius: 2.5, overflow: "hidden", backgroundColor: withAlpha(theme.colors.textPrimary, 0.16) }}>
-      <Animated.View style={[{ flex: 1, backgroundColor: theme.colors.accentSuccess }, fill]} />
+      <Animated.View style={[{ flex: 1, backgroundColor: theme.colors.accent }, fill]} />
     </View>
   );
 }
@@ -116,8 +118,9 @@ export function SetupBodyText({ children }: { children: string }) {
 }
 
 export function SetupError({ children }: { children: string }) {
+  useAnnounce(children);
   return (
-    <Text accessibilityLiveRegion="polite" accessibilityRole="alert" style={{ color: theme.colors.statusErrorMuted, fontSize: 15, lineHeight: 21 }}>
+    <Text style={{ color: theme.colors.statusErrorMuted, fontSize: 15, lineHeight: 21 }}>
       {children}
     </Text>
   );
@@ -137,7 +140,7 @@ export function SetupFeedbackOverlay({ body, onClose, title, visible }: { body?:
 
 function ProgressGlyph({ state }: { state: SetupProgressState }) {
   if (state === "active") return <ActivityIndicator color={theme.colors.textPrimary} size="small" />;
-  if (state === "complete") return <Icon color={theme.colors.accentSuccess} name="check" size={16} weight="semibold" />;
+  if (state === "complete") return <Icon color={theme.colors.accent} name="check" size={16} weight="semibold" />;
   return null;
 }
 
@@ -205,7 +208,7 @@ const FIELD_SURFACE = {
 
 export function SetupSelectionField({ disabled = false, onPress, placeholder, value }: { disabled?: boolean; onPress: () => void; placeholder: string; value: string }) {
   return (
-    <Pressable accessibilityLabel={value ? `${placeholder}, ${value}` : placeholder} accessibilityRole="button" disabled={disabled} onPress={onPress} style={({ pressed }) => ({ ...FIELD_SURFACE, opacity: disabled ? 0.5 : pressed ? 0.7 : 1 })}>
+    <Pressable {...(value ? HOLDS_A_NAME : null)} accessibilityLabel={value ? `${placeholder}, ${value}` : placeholder} accessibilityRole="button" disabled={disabled} onPress={onPress} style={({ pressed }) => ({ ...FIELD_SURFACE, opacity: disabled ? 0.5 : pressed ? 0.7 : 1 })}>
       <Text numberOfLines={1} style={{ flex: 1, color: value ? theme.colors.textPrimary : theme.colors.textMuted, fontSize: 17, letterSpacing: -0.3 }}>
         {value || placeholder}
       </Text>

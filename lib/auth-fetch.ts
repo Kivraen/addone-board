@@ -1,6 +1,6 @@
-// supabase-js erases the sign-in after every refused refresh except 502, 503 and 504. So a busy
-// or broken server (500, 429, Cloudflare's 520 to 530, a web page instead of an answer) signs
-// people out for good. Only the sign-in service's own "no" may do that.
+// supabase-js erases the sign-in after a refused refresh, also when the refusal is only "too many
+// tries" (429) or a web page instead of an answer (a firewall's 403). That signs people out for
+// good. Only the sign-in service's own "no" may do that.
 
 type Fetch = typeof fetch;
 

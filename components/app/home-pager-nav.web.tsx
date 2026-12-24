@@ -1,5 +1,5 @@
-import { Ionicons } from "@expo/vector-icons";
-import { useIsFocused } from "@react-navigation/native";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import { useIsFocused } from "expo-router/react-navigation";
 import { useEffect, useRef } from "react";
 import { Pressable, View, useWindowDimensions } from "react-native";
 

@@ -41,6 +41,8 @@ final class AddOneBoardView: ExpoView, MTKViewDelegate {
     private var sensors: CMMotionManager?
     private var reference: CMAttitude?
     private var calibration = BoardCalibration()
+    // Beside the case there is only about this share of the width.
+    private let sideFade: NSNumber = 0.045
     private var link: CADisplayLink?
     private var pose = SIMD2<Float>.zero
     private var target = SIMD2<Float>.zero
@@ -74,10 +76,33 @@ final class AddOneBoardView: ExpoView, MTKViewDelegate {
         super.layoutSubviews()
         canvas.frame = bounds
         canvas.layer.mask?.frame = bounds
+        fadeSides()
+    }
+
+    // The room around the board ends at the screen's sides. Where the page is narrower than the
+    // screen (iPhone Duo), it fades out instead. The canvas already has the mask for top and bottom.
+    private func fadeSides() {
+        let insets = window?.safeAreaInsets ?? .zero
+        let hasSpareWidth = insets.left + insets.right > 0 || (window?.bounds.width ?? 0) > 520
+        guard hasSpareWidth, bounds.width > 0 else {
+            layer.mask = nil
+            return
+        }
+        let fade = layer.mask as? CAGradientLayer ?? CAGradientLayer()
+        fade.startPoint = CGPoint(x: 0, y: 0.5)
+        fade.endPoint = CGPoint(x: 1, y: 0.5)
+        fade.colors = [UIColor.clear.cgColor,UIColor.black.cgColor,UIColor.black.cgColor,UIColor.clear.cgColor]
+        fade.locations = [0,sideFade,NSNumber(value: 1 - sideFade.doubleValue),1]
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        fade.frame = bounds
+        CATransaction.commit()
+        layer.mask = fade
     }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        fadeSides()
         let center = NotificationCenter.default
         center.removeObserver(self, name: UIScene.didActivateNotification, object: nil)
         center.removeObserver(self, name: UIScene.willDeactivateNotification, object: nil)

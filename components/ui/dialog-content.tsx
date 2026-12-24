@@ -1,15 +1,16 @@
 import { useEffect, useRef } from "react";
-import { type AlertButton, Text, type TextStyle, View } from "react-native";
+import { type AlertButton, Text, type TextStyle, View, type TextInstance } from "react-native";
 
 import { Button } from "@/components/ui/button";
 import { theme } from "@/constants/theme";
 import type { DialogRequest } from "@/lib/dialog";
+import { SECTION_HEADING } from "@/lib/web-a11y";
 
 // The title takes the focus only so it is read first: a ring around it would look like a field.
 const QUIET_FOCUS = process.env.EXPO_OS === "web" ? ({ outlineStyle: "none" } as unknown as TextStyle) : null;
 
 export function DialogHeading({ children, message }: { children: string; message?: string }) {
-  const title = useRef<Text>(null);
+  const title = useRef<TextInstance>(null);
   // In a browser the keyboard starts at the question, not on a button that acts.
   useEffect(() => {
     if (process.env.EXPO_OS === "web") (title.current as unknown as { focus?: (options: object) => void } | null)?.focus?.({ preventScroll: true });
@@ -17,7 +18,7 @@ export function DialogHeading({ children, message }: { children: string; message
   return (
     <View style={{ gap: 8 }}>
       <Text
-        accessibilityRole="header"
+        {...SECTION_HEADING} accessibilityRole="header"
         ref={title}
         style={[{ color: theme.colors.textPrimary, fontSize: 24, lineHeight: 29, fontWeight: "600", letterSpacing: -0.6 }, QUIET_FOCUS]}
         {...(process.env.EXPO_OS === "web" ? ({ tabIndex: -1 } as object) : {})}

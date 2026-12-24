@@ -43,16 +43,14 @@ export function onePerOwner<T extends { ownerUserId?: string | null }>(sorted: T
 
 /**
  * Everyone is for meeting people, so it leaves out who I already follow.
- * Someone followed from this list keeps their place in it, with the button
- * turned to Following, until the page is opened again.
+ * Who is in the list already keeps their place until the page is opened again:
+ * a newer order from the server doesn't move it under the reader. That goes for
+ * someone followed from it too, with the button turned to Following.
  */
 export function toMeet<T extends { boardId: string; isFollowing: boolean }>(boards: T[], before: string[]): T[] {
-  const list = boards.filter((board) => !board.isFollowing);
-  before.forEach((boardId, index) => {
-    const followed = boards.find((board) => board.isFollowing && board.boardId === boardId);
-    if (followed) list.splice(index, 0, followed);
-  });
-  return list;
+  const byId = new Map(boards.map((board) => [board.boardId, board]));
+  const kept = new Set(before);
+  return [...before.flatMap((boardId) => byId.get(boardId) ?? []), ...boards.filter((board) => !board.isFollowing && !kept.has(board.boardId))];
 }
 
 /** First names in a small space; the @username where two people share one. */

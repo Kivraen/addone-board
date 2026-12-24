@@ -291,7 +291,35 @@ export function getDeviceTimezoneDateParts(timezoneValue: string, date = new Dat
   };
 }
 
-export function getDeviceTimezoneStatus(value: string, date = new Date()): DeviceTimezoneStatus {
+/** A board can follow a zone that this phone's system has no rules for: then the phone's own time. */
+function wallTime(timezoneValue: string, date: Date) {
+  try {
+    const { hour, minute } = getDeviceTimezoneDateParts(timezoneValue, date);
+    return { hour, minute };
+  } catch {
+    return { hour: date.getHours(), minute: date.getMinutes() };
+  }
+}
+
+/** The time on a board's wall, for drawing many times a second: the zone is asked once a minute. */
+export function deviceClock(timezoneValue: string) {
+  let asked = { at: Number.NaN, hour: 0, minute: 0 };
+  return (now: number) => {
+    const at = Math.floor(now / 60_000);
+    if (asked.at !== at) {
+      asked = { at, ...wallTime(timezoneValue, new Date(now)) };
+    }
+    return { hour: asked.hour, minute: asked.minute };
+  };
+}
+
+/** "Europe/Berlin" is "Berlin", "America/Argentina/Salta" is "Salta". */
+export function placeOfZone(name: string) {
+  return name.slice(name.lastIndexOf("/") + 1).replace(/_/g, " ");
+}
+
+/** `knows`: whether this board follows a name beyond the short list (lib/board-time-zones.ts). */
+export function getDeviceTimezoneStatus(value: string, { date = new Date(), knows }: { date?: Date; knows?: (name: string) => boolean } = {}): DeviceTimezoneStatus {
   const normalized = normalizeTimezoneValue(value);
   if (!normalized) {
       return {
@@ -339,6 +367,17 @@ export function getDeviceTimezoneStatus(value: string, date = new Date()): Devic
     };
   }
 
+  if (knows?.(normalized)) {
+    return {
+      code: normalized,
+      kind: "regional",
+      label: placeOfZone(normalized),
+      supportedInBeta: true,
+      value: normalized,
+      warning: null,
+    };
+  }
+
   if (isValidIanaTimezone(normalized)) {
     const offsetLabel = formatUtcOffset(getCurrentUtcOffsetMinutesForIana(normalized, date));
     return {
@@ -361,8 +400,10 @@ export function getDeviceTimezoneStatus(value: string, date = new Date()): Devic
   };
 }
 
-export function resolvePhoneTimezoneForDevice(phoneTimezone: string, date = new Date()): PhoneTimezoneResolution {
-  const normalized = normalizeTimezoneValue(phoneTimezone);
+export function resolvePhoneTimezoneForDevice(phoneTimezone: string, date = new Date(), knows?: (name: string) => boolean): PhoneTimezoneResolution {
+  const reported = normalizeTimezoneValue(phoneTimezone);
+  // Many phones still say it the old way, which older boards don't know.
+  const normalized = reported === "Europe/Kiev" ? "Europe/Kyiv" : reported;
   const supportedRegional = SUPPORTED_REGIONAL_TIMEZONE_MAP.get(normalized);
   if (supportedRegional) {
     return {
@@ -382,6 +423,17 @@ export function resolvePhoneTimezoneForDevice(phoneTimezone: string, date = new 
       note: "Phone default: UTC",
       phoneTimezone: normalized,
       resolvedValue: "UTC",
+      usesFallback: false,
+    };
+  }
+
+  if (knows?.(normalized)) {
+    return {
+      kind: "regional",
+      label: placeOfZone(normalized),
+      note: `Phone default: ${placeOfZone(normalized)}`,
+      phoneTimezone: normalized,
+      resolvedValue: normalized,
       usesFallback: false,
     };
   }

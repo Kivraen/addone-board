@@ -1,6 +1,8 @@
 import { Switch } from "react-native";
 
 import { theme } from "@/constants/theme";
+import { useAccent } from "@/hooks/use-accent";
+import { onAccent } from "@/lib/accent";
 import { withAlpha } from "@/lib/color";
 
 export interface ToggleProps {
@@ -13,14 +15,15 @@ export interface ToggleProps {
 
 /** On or off: the system's own switch. */
 export function Toggle({ disabled, label, onChange, value }: ToggleProps) {
+  const accent = useAccent();
   return (
     <Switch
       accessibilityLabel={label}
       disabled={disabled}
       ios_backgroundColor={withAlpha(theme.colors.textPrimary, 0.16)}
       onValueChange={onChange}
-      thumbColor="#FFFFFF"
-      trackColor={{ false: withAlpha(theme.colors.textPrimary, 0.16), true: theme.colors.accentSuccess }}
+      thumbColor={value ? onAccent(accent) : "#FFFFFF"}
+      trackColor={{ false: withAlpha(theme.colors.textPrimary, 0.16), true: accent }}
       value={value}
     />
   );

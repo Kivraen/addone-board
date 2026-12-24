@@ -25,6 +25,8 @@ export type HomeDesignProps = {
   note: string | null;
   error: boolean;
   recovery: boolean;
+  /** Set while the board is offline: the status is a button that explains it. */
+  onStatus?: () => void;
   onSettings: () => void;
   onHistory: () => void;
   onRecovery: () => void;
@@ -39,12 +41,11 @@ export function HomeDesign(p: HomeDesignProps) {
   const side = p.action ? 0 : Math.round(Math.min(width, 520) * 0.062);
   const notice = p.note ? (
     <Text
-      accessibilityRole="alert"
       style={{
         marginHorizontal: side,
         fontSize: 15,
         lineHeight: 21,
-        color: p.error ? "#F5897D" : p.state === "done" ? "#A5F6CE" : "#ADAFB4",
+        color: p.error ? "#F5897D" : "#ADAFB4",
       }}
     >
       {p.note}

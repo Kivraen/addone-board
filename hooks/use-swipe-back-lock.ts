@@ -1,4 +1,4 @@
-import { useNavigation } from "@react-navigation/native";
+import { useNavigation } from "expo-router/react-navigation";
 import { useEffect } from "react";
 
 /**
@@ -9,8 +9,10 @@ export function useSwipeBackLock(locked: boolean) {
   const navigation = useNavigation();
   useEffect(() => {
     if (!locked || process.env.EXPO_OS !== "ios") return;
-    const pages = [navigation, navigation.getParent()];
-    pages.forEach((page) => page?.setOptions({ gestureEnabled: false }));
-    return () => pages.forEach((page) => page?.setOptions({ gestureEnabled: true }));
+    // Every group around it: the swipe works from anywhere on the page, for each of them.
+    const pages: (typeof navigation)[] = [];
+    for (let page: typeof navigation | undefined = navigation; page; page = page.getParent()) pages.push(page);
+    pages.forEach((page) => page.setOptions({ gestureEnabled: false }));
+    return () => pages.forEach((page) => page.setOptions({ gestureEnabled: true }));
   }, [locked, navigation]);
 }

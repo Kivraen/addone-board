@@ -14,7 +14,7 @@ Thank you for wanting to help. You do not have to write code: photos of your bui
 
 ## Your first change
 
-No board, no account and no server needed. You need [Node 22](https://nodejs.org) and git.
+No board, no account and no server needed. You need [Node 22 (22.13 or newer) or Node 24 (24.3 or newer)](https://nodejs.org) and git.
 
 1. **Get your copy.** Press **Fork** on GitHub, then:
 
@@ -52,6 +52,7 @@ A pull request that touches the core needs an issue first, because it affects ev
 This repository is public. What you push can be copied within seconds, and deleting it does not take it back.
 
 - Never commit keys, passwords, tokens, `.env` files, backups, logs with user data, email addresses, board IDs, Wi-Fi names or other people's names. Remove the location from photos, and look for all of this in screenshots.
+- Share what others need, not more. A comment, commit message or issue says what the code does. It doesn't say how to misuse it, or who uses AddOne.
 - Your own keys belong in the ignored `.env` files. The `*.example` files show the names.
 - Every push and pull request is scanned for secrets. You can run the same scan before you commit: `gitleaks git --staged`.
 - **Pushed a secret by accident?** Replace it at the service that issued it first, then remove it from the files. If it is one of the project's, tell us [privately](SECURITY.md).

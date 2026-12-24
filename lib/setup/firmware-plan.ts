@@ -294,22 +294,39 @@ export function planFirmware(probe: ProbeResult, release: FirmwareRelease, { acc
   }
 
   const tableMatches = partitionTableMatches(probe.partitionTable, release.partitionTable);
-
-  if (isStorageBlank(probe.storage)) {
-    // Nothing to lose. A different table makes the erase required as well.
-    return { ...base, erasePreTicked: true, eraseRequired: !tableMatches, kind: "install" };
-  }
-
-  let growsSlots = false;
-  if (!tableMatches) {
-    // A mismatch over data that is there counts only when a second read agrees
-    // byte for byte: one bad read must not lead to an erase.
+  const blank = isStorageBlank(probe.storage);
+  const own = boardVersion !== null && isOwnFirmware(boardVersion);
+  if (!tableMatches && (own || !blank)) {
+    // A mismatch over something that is there counts only when a second read
+    // agrees byte for byte: one bad read must not lead to an erase.
     const reread = probe.partitionTableReread;
     if (!reread || reread.length !== probe.partitionTable.length || !sameBytes(reread, probe.partitionTable)) {
       return { ...base, eraseOffered: false, kind: "probe_incomplete", retry: "reread_table" };
     }
-    growsSlots = canGrowSlots(probe.partitionTable, release.partitionTable);
   }
+
+  const mayHaveAccount = !accounts && probe.info?.ready_for_tracking !== false;
+  // Firmware the owner changed (Docs/CORE.md), before an install, an erase or an
+  // update is offered: it stays and can join as it is. Replacing it is a choice of its own.
+  if (own) {
+    const fits = tableMatches || canGrowSlots(probe.partitionTable, release.partitionTable);
+    const ownWarnings: FlashWarning[] = ["own_firmware", ...(fits ? [] : (["own_layout"] as const)), ...(mayHaveAccount ? (["may_have_account"] as const) : [])];
+    return { ...base, kind: "none", warnings: [...warnings, ...ownWarnings] };
+  }
+
+  if (blank) {
+    // Nothing to lose. A different table makes the erase required as well.
+    return { ...base, erasePreTicked: true, eraseRequired: !tableMatches, kind: "install" };
+  }
+
+  const comparison = compareFirmwareVersions(release.version, boardVersion);
+  if (addOneSeen && comparison === -1 && !mayHaveAccount) {
+    // Newer than this page, whatever its layout: it stays as it is and goes on
+    // to its Wi-Fi. Only an erase puts the older release on it.
+    return { ...base, kind: "newer" };
+  }
+
+  const growsSlots = !tableMatches && canGrowSlots(probe.partitionTable, release.partitionTable);
   if (!tableMatches && !growsSlots) {
     // A different layout breaks OTA and may not match our storage area, so no
     // update without erase. Erasing data that is there stays the user's own
@@ -320,8 +337,6 @@ export function planFirmware(probe: ProbeResult, release: FirmwareRelease, { acc
   if (!addOneSeen) {
     return { ...base, askKeepOrErase: true, kind: "install" };
   }
-  const comparison = compareFirmwareVersions(release.version, boardVersion);
-  const mayHaveAccount = !accounts && probe.info?.ready_for_tracking !== false;
   if (mayHaveAccount && (comparison !== 0 || growsSlots)) {
     return { ...base, eraseRequired: true, kind: "install", warnings: [...warnings, "may_have_account"] };
   }
@@ -338,14 +353,19 @@ export function planFirmware(probe: ProbeResult, release: FirmwareRelease, { acc
     // writing it again without an erase is not offered.
     return { ...base, kind: "none", warnings: mayHaveAccount ? [...warnings, "may_have_account"] : warnings };
   }
-  if (comparison >= 0) {
-    return { ...base, kind: "update" };
-  }
-  // Firmware the owner changed (Docs/CORE.md): it stays and can join as it is.
-  if (boardVersion && /-mine\b/.test(boardVersion)) {
-    return { ...base, kind: "none", warnings: [...warnings, "own_firmware"] };
-  }
-  return { ...base, kind: "refuse_downgrade" };
+  return { ...base, kind: "update" };
+}
+
+function isOwnFirmware(version: string): boolean {
+  return /-mine\b/.test(version);
+}
+
+// Our release may go over the owner's firmware and keep what is stored, as an
+// update would. A lower number or another layout needs an erase, as for any board.
+export function canReplaceOwnFirmware(plan: FlashPlan): boolean {
+  if (!plan.warnings.includes("own_firmware") || plan.warnings.includes("own_layout") || plan.warnings.includes("may_have_account")) return false;
+  const comparison = compareFirmwareVersions(plan.releaseVersion, plan.boardVersion);
+  return comparison !== null && comparison >= 0;
 }
 
 // Whether the user's choice may go ahead. `erase` is the box as the user left it.
@@ -360,12 +380,12 @@ export function checkPlanChoice(plan: FlashPlan, choice: { erase: boolean; reins
   if (plan.eraseRequired && !choice.erase) {
     return { ok: false, reason: "erase_required" };
   }
-  if (plan.kind === "refuse_downgrade" && !choice.erase) {
-    return { ok: false, reason: "downgrade_needs_erase" };
+  if (plan.kind === "newer" && !choice.erase) {
+    return choice.reinstall ? { ok: false, reason: "downgrade_needs_erase" } : { ok: true, writes: false };
   }
   if (plan.kind === "none" && !choice.erase) {
     if (!choice.reinstall) return { ok: true, writes: false };
-    if (plan.warnings.includes("may_have_account") || plan.warnings.includes("own_firmware")) return { ok: false, reason: "erase_required" };
+    if (plan.warnings.includes("may_have_account") || (plan.warnings.includes("own_firmware") && !canReplaceOwnFirmware(plan))) return { ok: false, reason: "erase_required" };
   }
   return { ok: true, writes: true };
 }

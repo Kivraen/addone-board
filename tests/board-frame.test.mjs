@@ -24,3 +24,17 @@ test("the renderer preserves derived historical results, black LEDs and unfinish
   const frame = boardFrame(cells,palette,today);
   assert.deepEqual(frame.slice(0,4),[255,256,128,0]);
 });
+
+test("under a picture the lights are dark and only the table keeps their light",()=>{
+  const cells = Array.from({length:8},()=>Array(21).fill("socket"));
+  cells[0][0]="done";
+  cells[6][0]="done";
+  cells[7][0]="weekSuccess";
+  cells[7][1]="weekFail";
+  const frame = boardFrame(cells,palette,today,{tableLight:0.5});
+  // Bits 0 to 8 light the board: none. The table reads the days from bit 11 and the weeks from bit 9.
+  assert.deepEqual(frame.slice(0,2),[((1|64)<<11)|512,1024]);
+  assert.ok(frame.slice(0,21).every((word)=>(word&511)===0));
+  assert.deepEqual(frame.slice(21,24),[0x1b4180,0x808080,0]);
+  assert.deepEqual(boardFrame(cells,palette,today,{tableLight:0}).slice(21,24),[0,0,0]);
+});

@@ -97,8 +97,6 @@ enum class SubmitResult : uint8_t { Accepted = 0, Busy, PairingRequired, Storage
 class Board {
 public:
   virtual ~Board() {}
-  // Design 3.3: ready for tracking AND an operating token.
-  virtual bool boardSetUp() = 0;
   // The exact hardware_uid /info reports; 0 when the board has none.
   virtual size_t hardwareUid(char* out, size_t capacity) = 0;
   // Not during an update's boot check, a factory reset, a wipe or bench QA.
@@ -139,7 +137,6 @@ public:
 
 private:
   void syncUid_();
-  void sessionV1_(const char* body, size_t length, Response& out);
   void sessionV2_(const char* body, size_t length, Response& out);
   void submit_(ProvisioningCore::Source source, Response& out);
   void wipeScratch_();

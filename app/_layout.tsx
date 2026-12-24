@@ -1,4 +1,4 @@
-import { DarkTheme, type Theme, ThemeProvider } from "@react-navigation/native";
+import { DarkTheme, type Theme, ThemeProvider } from "expo-router/react-navigation";
 import { useFonts } from "expo-font";
 import { isLiquidGlassAvailable } from "expo-glass-effect";
 import { Stack } from "expo-router";
@@ -11,6 +11,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AppErrorBoundary } from "@/components/app/app-error-boundary";
 import { BootOverlay, BootScreen } from "@/components/app/boot-screen";
 import { DialogHost } from "@/components/app/dialog-host";
+import { HomeWidgetSync } from "@/components/app/home-widget-sync";
 import { ScreenTracker } from "@/components/app/screen-tracker";
 import { StackMotion } from "@/components/app/stack-motion";
 import { WebFrame } from "@/components/app/web-frame";
@@ -44,9 +45,8 @@ const NAVIGATION_THEME: Theme = {
 };
 
 function RootLayout() {
-  const [loaded] = useFonts({
-    Rubik: require("../assets/fonts/rubik.ttf"),
-  });
+  // Only Android writes with it (constants/theme.ts). A browser would load it before showing anything.
+  const [loaded] = useFonts(process.env.EXPO_OS === "android" ? { Rubik: require("../assets/fonts/rubik.ttf") } : {});
   const [deadlineReached, setDeadlineReached] = useState(false);
   const canRender = loaded || deadlineReached;
 
@@ -86,6 +86,7 @@ function RootLayout() {
                     <Stack.Screen name="auth/callback" />
                     <Stack.Screen name="privacy" />
                     <Stack.Screen name="terms" />
+                    <Stack.Screen name="licenses" />
                     <Stack.Screen name="support" />
                     <Stack.Screen name="report-problem" />
                     <Stack.Screen name="email-preferences" />
@@ -105,6 +106,7 @@ function RootLayout() {
                 </WebFrame>
               </ThemeProvider>
               <ScreenTracker />
+              <HomeWidgetSync />
               <WebDocumentTitle />
               <DialogHost />
             </AppProviders>

@@ -97,6 +97,21 @@ test("the question is asked once, and only of someone who has a board", () => {
   assert.equal(rules.shouldAskToShow(null), false, "not known yet: don't ask");
 });
 
+test("nothing of other people is read or shown before someone with a board has answered", () => {
+  const choice = { answered: false, shown: false, boards: 1, needsName: false, firstBoard: true };
+  const base = { available: true, choice, choiceFailed: false, isLoadingMe: false };
+  const state = (change) => rules.peopleGateState({ ...base, ...change });
+  assert.equal(state({}), "ask");
+  assert.equal(state({ choice: { ...choice, answered: true } }), "open", "hidden is an answer too");
+  assert.equal(state({ choice: { ...choice, answered: true, shown: true } }), "open");
+  assert.equal(state({ choice: { ...choice, boards: 0 } }), "open", "no board, nothing to ask");
+  assert.equal(state({ choice: null }), "loading");
+  assert.equal(state({ choice: null, choiceFailed: true }), "failed", "a failed read doesn't open the page");
+  assert.equal(state({ choiceFailed: true }), "ask", "what was read before still counts");
+  assert.equal(state({ available: false, isLoadingMe: true }), "loading");
+  assert.equal(state({ available: false, choice: null }), "open", "the community is off");
+});
+
 test("a new person's first board is shown; anyone who had a board is asked instead", () => {
   const choice = { answered: false, shown: false, boards: 1, needsName: false, firstBoard: true };
   assert.equal(rules.newBoardVisibility({ choice, hadEarlierBoard: false }), "shown");
@@ -864,4 +879,23 @@ test("community boards: no synthetic id or board id reaches a device call", asyn
 test("removing a follower says who still sees the board", () => {
   assert.match(rules.removeFollowerCopy(true), /still see your board/);
   assert.match(rules.removeFollowerCopy(false), /shown to everyone, they can still see it/);
+});
+
+test("a read that never answers fails after a while, with its own words", async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "addone-read-limit-"));
+  try {
+    const source = await readFile("lib/read-limit.ts", "utf8");
+    const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 } });
+    await writeFile(path.join(dir, "read-limit.mjs"), outputText, "utf8");
+    const { NoAnswerError, withReadLimit } = await import(pathToFileURL(path.join(dir, "read-limit.mjs")).href);
+    assert.equal(await withReadLimit(Promise.resolve(3), 20), 3);
+    await assert.rejects(withReadLimit(Promise.reject(new Error("refused")), 20), /refused/);
+    const failed = await withReadLimit(new Promise(() => {}), 20).catch((error) => error);
+    assert.ok(failed instanceof NoAnswerError);
+    const problem = rules.classifyCommunityError(failed);
+    assert.equal(problem.title, "Couldn’t reach AddOne");
+    assert.equal(problem.canRetry, true);
+  } finally {
+    await rm(dir, { force: true, recursive: true });
+  }
 });

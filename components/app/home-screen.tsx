@@ -1,7 +1,7 @@
 import * as Linking from "expo-linking";
-import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import { type Href, useRouter } from "expo-router";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -12,15 +12,19 @@ import {
   Text,
   View,
   useWindowDimensions,
+  type ViewInstance,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { checkInProblem, isLostConnection } from "@/lib/device-command-messages";
 import { showProblem } from "@/lib/problem-dialog";
 import { BootScreen } from "@/components/app/boot-screen";
+import { BoardLights } from "@/components/board/board-lights";
 import { BoardPhoto } from "@/components/board/board-photo";
 import { LiveBoard } from "@/components/board/live-board";
-import { useNavigation } from "@react-navigation/native";
+import { useNavigation } from "expo-router/react-navigation";
 import { HomeDesign, homeBackground } from "./home-designs";
+import { StatusLabel } from "./studio-home";
 import { HomeBoardPager, type HomePagerPageProps } from "./home-board-pager";
 import { HOME_PAGER_NAV_HEIGHT, HomePagerNav } from "./home-pager-nav";
 import { DockFeedback, DockAction, dockHeight, dockInset } from "@/components/app/ios-dock";
@@ -28,13 +32,16 @@ import { Button } from "@/components/ui/button";
 import { RecordButton } from "@/components/ui/record-button";
 import { ScreenScrollView } from "@/components/layout/screen-frame";
 import type { PrimaryActionState } from "@/components/ui/primary-action-button";
-import { ADDONE_LEARN_MORE_URL } from "@/constants/external-links";
+import { ADDONE_BUILD_URL } from "@/constants/external-links";
 import { boardPalettes } from "@/constants/palettes";
 import { theme } from "@/constants/theme";
+import { useArtAfterCheckIn, useArtRun, useArtScene } from "@/hooks/use-board-art";
 import { useDeviceActions, useDevices, useDisplayedDevice } from "@/hooks/use-devices";
 import { useOnboarding } from "@/hooks/use-onboarding";
 import { buildBoardCells, getMergedPalette, getTodayHighlight, isSimpleBoard } from "@/lib/board";
 import { simpleBoardStats } from "@/lib/board-stats";
+import { boardAccent } from "@/lib/device-accent";
+import { AccentProvider } from "@/hooks/use-accent";
 import { DEVICE_HEARTBEAT_INTERVAL_MS, latestConnectionActivityAt } from "@/lib/device-connection";
 import { isDevicePendingRemoval } from "@/lib/device-removal";
 import { isDeviceControlReady, isDeviceRecovering, needsDeviceRecovery } from "@/lib/device-recovery";
@@ -48,14 +55,19 @@ import {
   showsHomePageDots,
 } from "@/lib/owned-boards";
 import { useStartBoardSetup } from "@/hooks/use-start-board-setup";
+import { showBoardOffline } from "@/components/devices/board-offline-sheet";
 import { deviceHistoryPath, deviceRecoveryPath, deviceSettingsPath } from "@/lib/device-routes";
 import { isWideWebLayout, usesDock } from "@/lib/web-layout";
 import { BOARD_PHOTO_HEIGHT, BOARD_PHOTO_WIDTH } from "@/lib/board-photo";
-import { cannotReachBoards } from "@/lib/home-boards";
+import { announce } from "@/lib/announce";
+import { cannotReachBoards, hasNoConnection } from "@/lib/home-boards";
+import { getLogicalToday } from "@/lib/runtime-board-projection";
 import { homeHabitNameLabel, homeMinimumGoalLabel } from "@/lib/habit-details";
 import { triggerPrimaryActionFailureHaptic, triggerPrimaryActionSuccessHaptic } from "@/lib/haptics";
 import { analytics } from "@/lib/observability";
 import { STARTUP_MARK_COLOR, startupMarkCells } from "@/lib/startup-mark";
+import { homeLook } from "@/lib/board-art/after-checkin";
+import { useBoardArtStore } from "@/store/board-art-store";
 import { useAppUiStore } from "@/store/app-ui-store";
 import { AddOneDevice, DeviceHistoryFreshnessState } from "@/types/addone";
 import { useAuth } from "@/hooks/use-auth";
@@ -64,7 +76,7 @@ const CLAIMED_SESSION_DEVICE_GRACE_MS = 15_000;
 /** After this long without the boards, Home says so. The logo alone looks like a freeze. */
 const BOARDS_PATIENCE_MS = 8_000;
 type HomeHeaderConnectionState =
-  "online" | "verifying-board" | "recovering" | "needs-recovery" | "checking-connection" | "offline" | "removing";
+  "online" | "no-connection" | "verifying-board" | "recovering" | "needs-recovery" | "checking-connection" | "offline" | "removing";
 const EMPTY_HOME_PALETTE = { ...boardPalettes[0], dayOn: STARTUP_MARK_COLOR };
 
 // Module-level latch: flips true the first time Home rendered with real data
@@ -76,7 +88,12 @@ let HAS_RENDERED_HOME_READY = false;
 function headerConnectionState(
   device: AddOneDevice,
   freshnessState: DeviceHistoryFreshnessState,
+  noConnection = false,
 ): HomeHeaderConnectionState {
+  if (noConnection) {
+    return "no-connection";
+  }
+
   if (isDevicePendingRemoval(device)) {
     return "removing";
   }
@@ -100,22 +117,19 @@ function headerConnectionState(
   return freshnessState === "mirror_pending" ? "verifying-board" : "online";
 }
 
-function boardButtonState(
-  device: AddOneDevice,
-  options?: {
-    isApplying?: boolean;
-    isLocked?: boolean;
-  },
-): PrimaryActionState {
-  if (options?.isApplying) {
-    return "applying";
-  }
+function isTodayDone(device: AddOneDevice, canCheckIn: boolean) {
+  // What was last heard may be from yesterday: then it says nothing about today.
+  if (!canCheckIn && getLogicalToday(device.timezone, device.resetTime) !== device.logicalToday) return false;
+  return device.days[device.today.weekIndex][device.today.dayIndex];
+}
 
-  if (options?.isLocked || !isDeviceControlReady(device)) {
-    return "disabled";
-  }
-
-  return device.days[device.today.weekIndex][device.today.dayIndex] ? "done" : "notDone";
+/** In a browser a page beside the one on screen can't be reached with the Tab key either. */
+function useReachableOnlyWhen(active: boolean) {
+  const ref = useRef<ViewInstance | null>(null);
+  useLayoutEffect(() => {
+    if (process.env.EXPO_OS === "web" && ref.current) (ref.current as unknown as HTMLElement).inert = !active;
+  }, [active]);
+  return ref;
 }
 
 function Metric({ label, value, total }: { label: string; value: number; total?: number | null }) {
@@ -156,19 +170,19 @@ function Metric({ label, value, total }: { label: string; value: number; total?:
   );
 }
 
-/** Stays true until the boards arrive, so a new try doesn't bring the logo back. */
-function useHasGivenUp({ hasLoaded, isError }: { hasLoaded: boolean; isError: boolean }) {
+/** Stays true until an answer arrives, so a new try doesn't bring the logo back. */
+function useHasGivenUp({ isAnswered, isError }: { isAnswered: boolean; isError: boolean }) {
   const [hasGivenUp, setHasGivenUp] = useState(false);
 
   useEffect(() => {
-    if (hasLoaded || isError) {
-      setHasGivenUp(!hasLoaded);
+    if (isAnswered || isError) {
+      setHasGivenUp(isError);
       return;
     }
 
     const timer = setTimeout(() => setHasGivenUp(true), BOARDS_PATIENCE_MS);
     return () => clearTimeout(timer);
-  }, [hasLoaded, isError]);
+  }, [isAnswered, isError]);
 
   return hasGivenUp;
 }
@@ -257,13 +271,19 @@ export function HomeScreen() {
     activeDevice,
     devices,
     hasLoaded,
+    isAsking,
+    isCutOff,
+    lastAnswerAt,
     isError,
     refetch: refetchDevices,
     setActiveDevice,
     unfinishedSetup,
   } = useDevices();
-  const isLoading = !hasLoaded && !isError;
-  const hasGivenUp = useHasGivenUp({ hasLoaded, isError });
+  // Boards kept from the last time are shown while the newest ones are on their way.
+  const isLoading = !hasLoaded && !isError && devices.length === 0;
+  const isAnswered = hasLoaded && !isAsking;
+  const hasGivenUp = useHasGivenUp({ isAnswered, isError });
+  const noConnection = hasNoConnection({ hasGivenUp, hasLoaded, isCutOff, isError });
   const { isReviewerPreview, mode, signOut } = useAuth();
   const { clearLocalOnboardingSession, isLoading: isOnboardingLoading, session: onboardingSession } = useOnboarding();
   const { refreshDevices, refreshRuntimeSnapshot, toggleToday } = useDeviceActions();
@@ -309,7 +329,7 @@ export function HomeScreen() {
 
   const effectiveDevice = historyView?.device ?? null;
   const headerStatusState = effectiveDevice
-    ? headerConnectionState(effectiveDevice, historyView?.freshnessState ?? "fully_settled")
+    ? headerConnectionState(effectiveDevice, historyView?.freshnessState ?? "fully_settled", noConnection)
     : null;
   const claimedSessionIsFresh = useMemo(() => {
     if (onboardingSession?.status !== "claimed" || !onboardingSession.claimedAt) {
@@ -329,8 +349,9 @@ export function HomeScreen() {
 
   // Snapshot upkeep runs for the selected board only, as it always has: off-screen pages add no
   // requests or timers.
+  // Not for a board kept from the last time either: what it says about itself may be old.
   useEffect(() => {
-    if (!activeDevice) {
+    if (!activeDevice || !hasLoaded) {
       return;
     }
 
@@ -359,13 +380,14 @@ export function HomeScreen() {
           return next;
         });
       });
-  }, [activeDevice, refreshRuntimeSnapshot]);
+  }, [activeDevice, hasLoaded, refreshRuntimeSnapshot]);
 
   const activeStaleRefreshInFlight = !!activeDevice && !!staleRefreshDeviceIds[activeDevice.id];
 
   useEffect(() => {
     if (
       !activeDevice ||
+      !hasLoaded ||
       !isDeviceControlReady(activeDevice) ||
       headerStatusState !== "checking-connection" ||
       manualRefreshInFlight ||
@@ -394,7 +416,7 @@ export function HomeScreen() {
     }).catch((error) => {
       console.warn("Failed to confirm device reachability from home", error);
     });
-  }, [activeDevice, activeStaleRefreshInFlight, headerStatusState, manualRefreshInFlight, refreshRuntimeSnapshot]);
+  }, [activeDevice, activeStaleRefreshInFlight, hasLoaded, headerStatusState, manualRefreshInFlight, refreshRuntimeSnapshot]);
 
   const pages = useMemo(() => buildHomePages(devices.map((device) => device.id)), [devices]);
   const pageIndex = homePageIndex(pages, visiblePageKey, activeDevice?.id ?? null);
@@ -526,7 +548,7 @@ export function HomeScreen() {
     isReviewerPreview,
   ]);
 
-  if (cannotReachBoards({ hasBoard: !!effectiveDevice, hasGivenUp, hasLoaded, isError })) {
+  if (cannotReachBoards({ hasBoard: !!effectiveDevice, hasGivenUp, isAnswered, isError })) {
     return <DeviceFetchErrorScreen onRetry={refetchDevices} />;
   }
 
@@ -602,11 +624,12 @@ export function HomeScreen() {
             <Button
               label="No board yet? See how to build one"
               onPress={() => {
-                analytics.trackLearnMoreCtaTapped({ destination_url: ADDONE_LEARN_MORE_URL, entry_point: "home_no_device" });
-                openExternalUrl(ADDONE_LEARN_MORE_URL);
+                analytics.trackLearnMoreCtaTapped({ destination_url: ADDONE_BUILD_URL, entry_point: "home_no_device" });
+                openExternalUrl(ADDONE_BUILD_URL);
               }}
               tone="secondary"
             />
+            <Button label="See other people’s boards" onPress={() => router.navigate("/friends?tab=everyone" as Href)} tone="secondary" />
           </View>
           {mode === "cloud" ? (
             <Text style={{ color: theme.colors.textTertiary, fontSize: 14, lineHeight: 20 }}>
@@ -665,18 +688,23 @@ export function HomeScreen() {
 
     const device = devices.find((candidate) => candidate.id === page.deviceId);
     return device ? (
-      <HomeBoardPage
-        active={active}
-        device={device}
-        hasDock={hasDock}
-        isPaging={pagerMoving}
-        minHeight={pageMinHeight}
-        near={near}
-        ownsDock={dockDeviceId === device.id}
-        pullRefreshing={active && activeShowsPullRefresh}
-        staleRefreshInFlight={!!staleRefreshDeviceIds[device.id]}
-        toggleToday={toggleToday}
-      />
+      // Pages are drawn before they are selected: each has its own board's color, also while it slides in.
+      <AccentProvider color={boardAccent(device)}>
+        <HomeBoardPage
+          active={active}
+          device={device}
+          hasDock={hasDock}
+          isPaging={pagerMoving}
+          minHeight={pageMinHeight}
+          near={near}
+          lastAnswerAt={lastAnswerAt}
+          noConnection={noConnection}
+          ownsDock={dockDeviceId === device.id}
+          pullRefreshing={active && activeShowsPullRefresh}
+          staleRefreshInFlight={!!staleRefreshDeviceIds[device.id]}
+          toggleToday={toggleToday}
+        />
+      </AccentProvider>
     ) : null;
   };
 
@@ -719,7 +747,7 @@ export function HomeScreen() {
           <Text
             style={{ fontSize: 13, color: theme.colors.textSecondary }}
           >
-            Sample board · Preview details and exit
+            Sample board, nothing is saved · Leave
           </Text>
         </Pressable>
       )}
@@ -737,6 +765,8 @@ function HomeBoardPage({
   isPaging,
   minHeight,
   near,
+  lastAnswerAt,
+  noConnection,
   ownsDock,
   pullRefreshing,
   staleRefreshInFlight,
@@ -748,12 +778,16 @@ function HomeBoardPage({
   isPaging: boolean;
   minHeight: number;
   near: boolean;
+  /** When AddOne last answered with the boards. */
+  lastAnswerAt: number;
+  noConnection: boolean;
   /** This page's board owns the dock's check-in (it is the board page on screen). */
   ownsDock: boolean;
   pullRefreshing: boolean;
   staleRefreshInFlight: boolean;
   toggleToday: (deviceId: string) => Promise<void>;
 }) {
+  const pageRef = useReachableOnlyWhen(active);
   const homeNavigation = useNavigation();
   const router = useRouter();
   const { width, height } = useWindowDimensions();
@@ -771,6 +805,14 @@ function HomeBoardPage({
   activeRef.current = active;
   const [todayActionInFlight, setTodayActionInFlight] = useState(false);
   const [todayToggleError, setTodayToggleError] = useState<string | null>(null);
+  // Set for a check-in that failed without a connection. The next answer shows whether it was saved.
+  const lostConnectionAtRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (lostConnectionAtRef.current !== null && lastAnswerAt > lostConnectionAtRef.current) {
+      lostConnectionAtRef.current = null;
+      setTodayToggleError(null);
+    }
+  }, [lastAnswerAt]);
 
   // As before, an error note does not follow the user to another board and back.
   useEffect(() => {
@@ -786,9 +828,13 @@ function HomeBoardPage({
   }, [activeTodayTogglePhase]);
 
   const device = historyView?.device ?? listedDevice;
-  const headerStatusState = headerConnectionState(device, historyView?.freshnessState ?? "fully_settled");
+  const headerStatusState = headerConnectionState(device, historyView?.freshnessState ?? "fully_settled", noConnection);
   const palette = useMemo(() => getMergedPalette(device.paletteId, device.customPalette), [device]);
   const cells = useMemo(() => buildBoardCells(device), [device]);
+  // The board's animation and art after a check-in, played here beside it.
+  useArtAfterCheckIn(device, cells);
+  const run = useBoardArtStore((state) => state.runs[device.id]);
+  const art = useArtRun(useMemo(() => (run ? homeLook(run) : null), [run]), useArtScene(device));
   const simple = isSimpleBoard(device);
   const simpleStats = useMemo(() => (simple ? simpleBoardStats(device) : null), [device, simple]);
   const boardToday = useMemo(() => {
@@ -803,11 +849,21 @@ function HomeBoardPage({
     todayActionInFlight || activeTodayTogglePhase === "applying" || activeTodayTogglePhase === "awaiting_confirmation";
   const hasActiveTodayToggleSession = activeTodayTogglePhase !== null;
   const isTodayToggleLocked = staleRefreshInFlight || todayActionInFlight || hasActiveTodayToggleSession;
-  const todayState = boardButtonState(device, {
-    isApplying: isTodayApplying,
-    isLocked: staleRefreshInFlight,
-  });
-  const recovery = ["offline", "needs-recovery", "recovering"].includes(headerStatusState);
+  const canCheckIn = isDeviceControlReady(device) && !noConnection;
+  const doneToday = isTodayDone(device, canCheckIn);
+  // A day that is done looks done, also while it can't be changed.
+  const todayState: PrimaryActionState = isTodayApplying
+    ? "applying"
+    : doneToday
+      ? "done"
+      : canCheckIn && !staleRefreshInFlight
+        ? "notDone"
+        : "disabled";
+  const isCheckInLocked = isTodayToggleLocked || !canCheckIn;
+  // A board that is away explains itself behind its "Offline" label. Only a board that was reset needs a step on the page.
+  const offline = headerStatusState === "offline";
+  const recovery = ["needs-recovery", "recovering"].includes(headerStatusState);
+  const openOffline = offline ? () => showBoardOffline(() => router.push(deviceRecoveryPath(device.id))) : undefined;
   const note =
     todayToggleError ||
     (activeTodayTogglePhase === "awaiting_confirmation"
@@ -816,24 +872,27 @@ function HomeBoardPage({
         ? "Waiting for the board to confirm removal."
         : headerStatusState === "recovering"
           ? "Restoring your board. Controls will return after it syncs."
-          : recovery
-            ? "Showing your last synced history. Reconnect to make changes."
-            : null);
+          : headerStatusState === "no-connection"
+            ? "Can't reach AddOne. Showing your last days."
+            : recovery
+              ? "Showing your last synced history."
+              : null);
   const headerStatusColor =
     headerStatusState === "online"
-      ? theme.colors.accentSuccess
-      : headerStatusState === "checking-connection" || headerStatusState === "offline"
+      ? boardAccent(device)
+      : ["checking-connection", "offline", "no-connection"].includes(headerStatusState)
         ? theme.colors.textMuted
-        : theme.colors.accentAmber;
+        : theme.colors.accent;
   const showInlineRefreshStatus =
     (pullRefreshing || staleRefreshInFlight) &&
     headerStatusState !== "offline" &&
+    headerStatusState !== "no-connection" &&
     headerStatusState !== "needs-recovery" &&
     headerStatusState !== "recovering" &&
     headerStatusState !== "removing";
   const headerContextMessage = homeMinimumGoalLabel(device.dailyMinimum);
   const handlePrimaryActionPress = () => {
-    if (todayActionLockRef.current || isTodayToggleLocked) {
+    if (todayActionLockRef.current || isCheckInLocked) {
       return;
     }
 
@@ -850,6 +909,7 @@ function HomeBoardPage({
       .then(() => {
         if (activeRef.current) {
           triggerPrimaryActionSuccessHaptic();
+          announce(wasDone ? "Check-in undone" : "Checked in");
         }
         if (hasDock && !homeNavigation.isFocused()) {
           setFeedback(habitName + (wasDone ? " · Check-in undone" : " · Checked in"));
@@ -871,14 +931,16 @@ function HomeBoardPage({
           return;
         }
 
-        const message = error instanceof Error ? error.message : "Failed to update the device.";
+        const message = checkInProblem(error);
         // The haptic only while this board is on screen; with another tab or another board on
         // screen, an alert names the board this was about.
         if (activeRef.current) {
           triggerPrimaryActionFailureHaptic();
         }
+        lostConnectionAtRef.current = isLostConnection(error) ? Date.now() : null;
         setTodayToggleError(message);
         if (!homeNavigation.isFocused() || !activeRef.current) showProblem("Couldn’t update "+habitName,message,error);
+        else announce(message);
         console.warn("Failed to toggle today from app", error);
       })
       .finally(() => {
@@ -899,6 +961,7 @@ function HomeBoardPage({
     : {
         online: "Connected",
         offline: "Offline",
+        "no-connection": "No connection",
         removing: "Removing",
         recovering: "Restoring",
         "needs-recovery": "Recovery",
@@ -916,9 +979,9 @@ function HomeBoardPage({
   // Off-screen pages two or more away keep their place without a live board view.
   // A computer shows the board alone, on Home's own stage.
   const board = wide ? (
-    near ? <BoardPhoto cells={cells} palette={palette} /> : <View style={{ width: "100%", aspectRatio: BOARD_PHOTO_WIDTH / BOARD_PHOTO_HEIGHT }} />
+    near ? art ? <BoardLights draw={art.draw} moving={active} /> : <BoardPhoto cells={cells} palette={palette} /> : <View style={{ width: "100%", aspectRatio: BOARD_PHOTO_WIDTH / BOARD_PHOTO_HEIGHT }} />
   ) : near ? (
-    <LiveBoard key={device.id} active={active} cells={cells} palette={palette} simple={simple} today={boardToday} />
+    <LiveBoard key={device.id} active={active} art={art?.draw} cells={cells} daysLight={art?.daysLight} palette={palette} simple={simple} today={boardToday} />
   ) : (
     <View style={{ width: "100%", aspectRatio: 4 / 3 }} />
   );
@@ -931,14 +994,7 @@ function HomeBoardPage({
         style={{ width: Math.min(112, contentWidth * 0.27), height: 28 }}
       />
       <View style={{ flex: 1 }} />
-      <View style={{ flexDirection: "row", gap: 7, alignItems: "center" }}>
-        {showInlineRefreshStatus ? (
-          <ActivityIndicator size="small" />
-        ) : (
-          <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: headerStatusColor }} />
-        )}
-        <Text style={{ color: theme.colors.textSecondary, fontSize: 14, fontWeight: "500" }}>{status}</Text>
-      </View>
+      <StatusLabel color={headerStatusColor} onPress={openOffline} refreshing={showInlineRefreshStatus} status={status} />
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Board settings"
@@ -1041,7 +1097,6 @@ function HomeBoardPage({
       <View style={{ paddingHorizontal: side, gap: 12 }}>
         {note && (
           <Text
-            accessibilityRole="alert"
             style={{
               color: todayToggleError ? theme.colors.statusErrorMuted : theme.colors.textSecondary,
               fontSize: 15,
@@ -1060,7 +1115,7 @@ function HomeBoardPage({
         ) : (
           <RecordButton
             state={todayState}
-            locked={isTodayToggleLocked}
+            locked={isCheckInLocked}
             reached={!simple && currentWeekCompleted >= currentWeekTarget}
             onPress={handlePrimaryActionPress}
           />
@@ -1070,13 +1125,14 @@ function HomeBoardPage({
   );
 
   return (
-    <View accessibilityElementsHidden={!active} importantForAccessibility={active ? "auto" : "no-hide-descendants"}>
+    <View ref={pageRef} accessibilityElementsHidden={!active} importantForAccessibility={active ? "auto" : "no-hide-descendants"}>
       {hasDock && ownsDock && !!feedback && <DockFeedback message={feedback} />}
       {hasDock && ownsDock && (
         <DockAction
           habit={homeHabitNameLabel(device.name)}
-          state={recovery ? "disabled" : todayState}
-          locked={isTodayToggleLocked || recovery || isPaging}
+          doneToday={doneToday}
+          state={!canCheckIn && !(isTodayApplying && !recovery && !offline) ? "disabled" : todayState}
+          locked={isCheckInLocked || isPaging}
           onPress={handlePrimaryActionPress}
         />
       )}
@@ -1105,6 +1161,7 @@ function HomeBoardPage({
           note={note}
           error={!!todayToggleError}
           recovery={recovery}
+          onStatus={openOffline}
           onSettings={() => router.push(deviceSettingsPath(device.id))}
           onHistory={openHistory}
           onRecovery={() => router.push(deviceRecoveryPath(device.id))}
@@ -1114,7 +1171,7 @@ function HomeBoardPage({
             wide ? (
               <RecordButton
                 state={todayState}
-                locked={isTodayToggleLocked}
+                locked={isCheckInLocked}
                 reached={!simple && currentWeekCompleted >= currentWeekTarget}
                 onPress={handlePrimaryActionPress}
               />
@@ -1157,12 +1214,14 @@ function HomeAddBoardPage({
   minHeight: number;
   onAdd: () => void;
 }) {
+  const pageRef = useReachableOnlyWhen(active);
   const { width } = useWindowDimensions();
   const wide = isWideWebLayout(width);
   const contentWidth = Math.min(width, 520);
   const side = Math.round(contentWidth * (hasDock ? 0.062 : 0.06));
   return (
     <View
+      ref={pageRef}
       accessibilityElementsHidden={!active}
       importantForAccessibility={active ? "auto" : "no-hide-descendants"}
       style={wide ? { minHeight, width: "100%", maxWidth: 520, alignSelf: "center" } : { minHeight }}

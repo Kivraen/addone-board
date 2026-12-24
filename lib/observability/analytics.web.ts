@@ -1,4 +1,4 @@
-import { canMeasure, measureEvent } from "@/lib/measure";
+import { measureEvent } from "@/lib/measure";
 
 import { createLaunchAnalytics } from "./analytics-core";
 
@@ -11,5 +11,3 @@ export const analytics = createLaunchAnalytics(
   },
   () => ({}),
 );
-
-export const isAnalyticsConfigured = canMeasure;

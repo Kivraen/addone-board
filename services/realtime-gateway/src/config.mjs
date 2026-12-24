@@ -2,7 +2,7 @@ import { DEFAULT_GATEWAY_LIMITS, DEFAULT_REPLAY_LIMITS } from "./gateway.mjs";
 
 const KNOWN_SUPABASE_TARGETS = {
   dev: {
-    projectRef: "jashcyyrkludhogfeqkn",
+    projectRef: "exampledevprojectref",
     requiredTopicPrefix: "addone-dev",
   },
   prod: {
@@ -10,7 +10,7 @@ const KNOWN_SUPABASE_TARGETS = {
     requiredTopicPrefix: "addone-prod",
   },
   "legacy-beta": {
-    projectRef: "sqhzaayqacmgxseiqihs",
+    projectRef: "exampleoldprojectref",
     requiredTopicPrefix: "addone",
   },
 };
@@ -126,6 +126,9 @@ export function buildConfig(env = process.env) {
     health: {
       // /health returns 503 when realtime or mqtt has been unhealthy this long.
       degradedAfterMs: Math.max(parseInteger(env, "HEALTH_DEGRADED_AFTER_MS", 10000), 1000),
+      // Down this long: the process ends and Docker starts it again
+      // ("restart: unless-stopped"). 0 = never.
+      exitAfterMs: boundedInteger(env, "HEALTH_EXIT_AFTER_MS", 600000, 0, 86400000),
       // Realtime resub backoff: 1s, 2s, 4s, 8s, 16s, capped at 30s, full jitter.
       resubBaseMs: Math.max(parseInteger(env, "REALTIME_RESUB_BASE_MS", 1000), 100),
       resubMaxMs: Math.max(parseInteger(env, "REALTIME_RESUB_MAX_MS", 30000), 1000),
@@ -141,6 +144,7 @@ export function buildConfig(env = process.env) {
       username: optionalEnv(env, "MQTT_USERNAME"),
     },
     supabase: {
+      // Either kind of key: the old service_role one or sb_secret_... (Docs/ops/api-keys.md).
       serviceRoleKey: requireEnv(env, "SUPABASE_SERVICE_ROLE_KEY"),
       target,
       url: supabaseUrl,

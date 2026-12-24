@@ -3,7 +3,7 @@
 //
 // What it may send: which page or screen (its pattern, never its address), which button (its words as they
 // stand in our own code), which step. Never what a person typed, a name, a habit, a board or an account.
-// Nothing is loaded from Google before a person may be counted: in the United States from the start, unless the
+// Nothing goes to Google before a person may be counted: in the United States from the start, unless the
 // browser asks not to be tracked (Global Privacy Control, which also wins over an earlier "Yes"); everywhere
 // else only after "Yes".
 (() => {
@@ -29,15 +29,11 @@
 
   let on = false;
   let screen = null;
-  // What Google may know of the address. Its script reads the real one wherever these are missing.
+  // What Google learns of the page, instead of its address.
   let page = null;
   // Everything that happens before the answer waits here, and is thrown away after a "No".
   let waiting = [];
 
-  function gtag() {
-    // Google's script reads the arguments object itself, not an array.
-    window.dataLayer.push(arguments);
-  }
   const place = (path) => `${location.origin}${path}`;
   // Where a visit came from: the plain campaign words of a link, and the other site without its page.
   const campaign = () => {
@@ -53,62 +49,124 @@
     }
   };
 
+  // --- The hits ----------------------------------------------------------------------------
+  // Sent by us, in the form Google's own script uses. That script never runs here: on about 1 in 100 page
+  // loads it also sends the page's real address, which can hold a board's ID or a person's name.
+
+  const seconds = () => Math.floor(Date.now() / 1000);
+  const keep = (name, value) => {
+    try {
+      document.cookie = `${name}=${value}; path=/; max-age=34128000; SameSite=Lax${location.protocol === "https:" ? "; Secure" : ""}${domain}`; // 13 months
+    } catch {
+      // Without a cookie the visit still counts, for as long as the page is open.
+    }
+  };
+  const kept = (name, pattern) => {
+    for (const part of document.cookie.split("; ")) if (part.startsWith(`${name}=`)) return pattern.exec(part.slice(name.length + 1));
+    return null;
+  };
+  // The names and forms of Google's own cookies, so that a visit goes on where its script began it.
+  const SESSION = `_ga_${id.slice(2)}`;
+  let visitor = null;
+  let session = null;
+  let number = 0;
+  const load = Math.floor(Math.random() * 2 ** 31);
+
+  // How long the page was in view since the last hit. Counted only while counting is on.
+  let since = null;
+  let viewed = 0;
+  let total = 0;
+  const look = () => {
+    const now = performance.now();
+    if (since !== null) viewed += now - since;
+    since = document.visibilityState === "hidden" ? null : now;
+  };
+
+  function hit(name, { page_location, page_referrer, page_title, ...params }) {
+    const now = seconds();
+    const query = new URLSearchParams({ v: "2", tid: id, _p: load, gcs: "G101", npa: "1" }); // measuring yes, advertising no
+    const known = kept("_ga", /^GA1\.\d+\.(\d+\.\d+)$/)?.[1] ?? visitor;
+    visitor = known ?? `${Math.floor(Math.random() * 2 ** 31)}.${now}`;
+    keep("_ga", `GA1.1.${visitor}`);
+    const [, began, count, engaged, last] = kept(SESSION, /^GS2\.1\.s(\d+)\$o(\d+)\$g(\d)\$t(\d+)/)?.map(Number) ?? [];
+    const before = began ? { began, count, engaged, last } : session;
+    // As in Google Analytics, half an hour without a hit ends a visit.
+    const goesOn = before !== null && now - before.last < 1800;
+    look();
+    total = goesOn ? total + viewed : 0;
+    session = goesOn ? { ...before, last: now } : { began: now, count: (before?.count ?? 0) + 1, engaged: 0, last: now };
+    if (total >= 10_000) session.engaged = 1;
+    keep(SESSION, `GS2.1.s${session.began}$o${session.count}$g${session.engaged}$t${now}$j60$l0$h0`);
+    number += 1;
+    const more = {
+      cid: visitor, sid: session.began, sct: session.count, seg: session.engaged, _s: number,
+      ul: (navigator.language ?? "").toLowerCase(), sr: window.screen ? `${window.screen.width}x${window.screen.height}` : "",
+      dl: page_location, dr: page_referrer, dt: page_title, en: name,
+      ...(known ? {} : { _fv: 1 }), ...(goesOn ? {} : { _ss: 1 }), ...(viewed >= 1 ? { _et: Math.round(viewed) } : {}),
+    };
+    viewed = 0;
+    for (const [key, value] of Object.entries(more)) query.set(key, value);
+    for (const [key, value] of Object.entries(params)) if (value !== undefined && value !== null) query.set(`ep.${key}`, String(value).slice(0, 100));
+    // No cookies and no referrer go along, and the answer isn't read.
+    fetch(`https://www.google-analytics.com/g/collect?${query}`, { credentials: "omit", keepalive: true, method: "POST", mode: "no-cors", referrerPolicy: "no-referrer" }).catch(() => {});
+  }
+
   function start() {
     if (on) return;
     on = true;
-    window[`ga-disable-${id}`] = false;
-    if (!window.dataLayer) {
-      window.dataLayer = [];
-      // First of all, and by "set": Google's container for this ID can ignore everything in "config" and send
-      // hits of its own. Its settings are listed in README.md.
-      gtag("set", page);
-      gtag("consent", "default", { ad_personalization: "denied", ad_storage: "denied", ad_user_data: "denied", analytics_storage: "granted" });
-      gtag("js", new Date());
-      gtag("config", id, {
-        allow_ad_personalization_signals: false,
-        allow_google_signals: false,
-        cookie_expires: 34_128_000, // 13 months
-        cookie_flags: "SameSite=Lax;Secure",
-        ...page,
-        send_page_view: false,
-      });
-      const script = document.createElement("script");
-      script.async = true;
-      script.src = `https://www.googletagmanager.com/gtag/js?id=${id}`;
-      document.head.append(script);
-    }
-    for (const [name, params] of waiting) send(name, params);
+    look();
+    const all = waiting;
     waiting = [];
+    for (const [name, params] of all) hit(name, params);
   }
 
   function stop() {
     on = false;
     waiting = [];
-    window[`ga-disable-${id}`] = true;
-    for (const name of document.cookie.split("; ").map((part) => part.split("=")[0])) {
-      if (name === "_ga" || name.startsWith("_ga_")) {
-        document.cookie = `${name}=; path=/; max-age=0`;
-        document.cookie = `${name}=; path=/; max-age=0${domain}`;
+    visitor = null;
+    session = null;
+    since = null;
+    viewed = 0;
+    total = 0;
+    // A browser that refuses to delete a cookie must not keep a "No" from being saved.
+    try {
+      for (const name of document.cookie.split("; ").map((part) => part.split("=")[0])) {
+        if (name === "_ga" || name.startsWith("_ga_")) {
+          document.cookie = `${name}=; path=/; max-age=0`;
+          document.cookie = `${name}=; path=/; max-age=0${domain}`;
+        }
       }
+    } catch (error) {
+      console.warn("Google's cookies were not deleted:", error);
     }
   }
 
-  function send(name, params) {
-    // The answer may have been given in another tab.
+  // The answer may have been given in another tab: look again before every event, and when this tab comes back into view.
+  const heed = () => {
     if (on && answer() === "no") stop();
+  };
+  document.addEventListener("visibilitychange", () => {
+    heed();
+    if (!on) return;
+    look();
+    // The time on the last page would otherwise be lost.
+    if (since === null && viewed >= 1000) send("user_engagement", {});
+  });
+
+  function send(name, params) {
+    heed();
     const all = { area, screen: screen ?? "/", ...page, ...params };
-    if (on) gtag("event", name, all);
+    if (on) hit(name, all);
     else if (answer() !== "no" && !refused() && waiting.length < 100) waiting.push([name, all]);
   }
 
-  // Later screens name our own site: an empty value could make Google's script read the real referrer.
   let first = true;
   page = { page_location: place("/") + campaign(), page_referrer: cameFrom(), page_title: "/" };
   function show(path) {
     if (path === screen) return;
+    heed();
     screen = path;
     page = { page_location: place(path) + (first ? campaign() : ""), page_referrer: first ? cameFrom() : location.origin, page_title: path };
-    if (on) gtag("set", page);
     send("page_view", {});
     first = false;
   }
@@ -121,6 +179,8 @@
   // On the website every word is ours. In the app a button can hold a name or a habit, so only words
   // that stand in the code are sent, and of "Follow <name>" only "Follow …".
   function label(element) {
+    // Buttons that show something a person typed (HOLDS_A_NAME in lib/measure.web.ts): "Aurora" may be our word and a name.
+    if (labels && element.closest("[data-measure-private]")) return "(other)";
     // Why a person reports someone is nobody else's business.
     if (labels && /report/.test(screen ?? "")) return "(other)";
     const own = [element.dataset.measure, element.getAttribute("aria-label"), element.textContent].map(words).filter(Boolean);
@@ -162,10 +222,11 @@
     bar = null;
   }
   function choose(yes) {
-    document.cookie = `${COOKIE}=${yes ? "yes" : "no"}; path=/; max-age=15552000; SameSite=Lax${location.protocol === "https:" ? "; Secure" : ""}${domain}`;
     close();
+    // Stop before saving: a browser that refuses the cookie with an error must not go on counting.
+    if (!yes) stop();
+    document.cookie = `${COOKIE}=${yes ? "yes" : "no"}; path=/; max-age=15552000; SameSite=Lax${location.protocol === "https:" ? "; Secure" : ""}${domain}`;
     if (yes) start();
-    else stop();
   }
   function ask() {
     if (bar) return;
@@ -173,10 +234,11 @@
     bar.dataset.measureBar = "";
     bar.setAttribute("role", "region");
     bar.setAttribute("aria-label", "Analytics choice");
+    // Under an open sheet, which lies at 9999: on a phone the bar would cover the sheet's buttons.
     style(bar, {
       alignItems: "center", background: "#1C1D20", border: "1px solid #ffffff26", borderRadius: "20px", bottom: "max(8px, env(safe-area-inset-bottom))", boxShadow: "0 18px 48px #0008",
       boxSizing: "border-box", color: "#F9F9F9", display: "flex", flexWrap: "wrap", font: "400 15px/1.45 Rubik, system-ui, sans-serif", gap: "12px 20px", left: "16px", margin: "0 auto",
-      maxWidth: "820px", padding: "10px 14px", position: "fixed", right: "16px", zIndex: "2147483000",
+      maxWidth: "820px", padding: "10px 14px", position: "fixed", right: "16px", zIndex: "9000",
     });
     const text = document.createElement("p");
     text.textContent = refused()

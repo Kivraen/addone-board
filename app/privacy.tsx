@@ -17,8 +17,9 @@ export default function PrivacyPolicyRoute() {
         <LegalSectionTitle>Who operates AddOne</LegalSectionTitle>
         <View style={{ gap: 10 }}>
           <LegalBodyCopy>
-            AddOne operates the app, the AddOne board services, and the related website from Los Angeles, California. For
-            privacy, support, access, correction, or deletion questions, contact support@justadd.one.
+            AddOne is a personal project run by one person in Los Angeles, California. That person runs the app, the board
+            services and the website, and decides how your data is used (the “controller” under European law). For privacy,
+            support, access, correction, or deletion questions, contact support@justadd.one.
           </LegalBodyCopy>
           <LegalBodyCopy>
             AddOne is intended for adults 18 and older and is not directed to children. AddOne does not knowingly collect
@@ -46,7 +47,7 @@ export default function PrivacyPolicyRoute() {
             how full its storage is. Your Wi-Fi password stays on the board.
           </LegalBodyCopy>
           <LegalBodyCopy>
-            AddOne in a browser uses the same account and data. It keeps you signed in with data stored in your browser.
+            AddOne in a browser uses the same account and data. It keeps you signed in with data stored in your browser. To open faster, AddOne also keeps a copy of your boards on your phone or in your browser. Signing out removes it.
             When something fails, it can send an error report to Sentry.
           </LegalBodyCopy>
           <LegalBodyCopy>
@@ -69,9 +70,9 @@ export default function PrivacyPolicyRoute() {
             </Text>
           ) : null}
           <LegalBodyCopy>
-            The iPhone app sends a curated stream of product interaction events to PostHog and crash or diagnostic data to Sentry
-            so we can understand app opens, sign-in and onboarding progress, day toggles, firmware updates, reliability
-            issues, and launch-blocking failures. The app does not forward support-body text into analytics or crash
+            The iPhone app sends crash and diagnostic data to Sentry so we can find and fix failures. It does not count how
+            you use it. Versions up to 2.0.1 also sent steps such as app opens, sign-in, board setup, day toggles and
+            firmware updates to PostHog, with your user ID. The app does not forward support-body text into crash
             reporting.
           </LegalBodyCopy>
           <LegalBodyCopy>
@@ -108,7 +109,7 @@ export default function PrivacyPolicyRoute() {
             your response through a signed webhook. AddOne may store the response, a random feedback token, survey stage,
             source, follow-up preference, and related operational context so we can read, organize, and improve the
             product. Feedback links include the token, survey stage, and source, and expire after about 180 days.
-            Open-ended survey answers are not sent to PostHog.
+            Open-ended survey answers are not sent to analytics.
           </LegalBodyCopy>
           <LegalBodyCopy>
             As AddOne evolves, we may add related lifecycle messages, feedback forms, preference categories, product updates,
@@ -132,6 +133,26 @@ export default function PrivacyPolicyRoute() {
       </LegalCard>
 
       <LegalCard>
+        <LegalSectionTitle>Why we may use it</LegalSectionTitle>
+        <View style={{ gap: 10 }}>
+          <LegalBodyCopy>
+            European and UK law asks for a legal reason for each use. Ours are:
+          </LegalBodyCopy>
+          <LegalBullet>To give you what you signed up for: your account, your boards, People, sign-in codes and answers to your messages.</LegalBullet>
+          <LegalBullet>
+            Our legitimate interest in keeping AddOne safe and working: error reports, abuse limits, reports about people,
+            backups, learning from feedback, and optional emails to accounts made before they were off from the start. You
+            can object to this.
+          </LegalBullet>
+          <LegalBullet>
+            Your consent: Google Analytics where we ask first, and optional emails if you turned them on. You can take it
+            back at any time.
+          </LegalBullet>
+          <LegalBullet>The law, when it requires us to keep or hand over something.</LegalBullet>
+        </View>
+      </LegalCard>
+
+      <LegalCard>
         <LegalSectionTitle>Permissions and device access</LegalSectionTitle>
         <View style={{ gap: 10 }}>
           <LegalBodyCopy>
@@ -151,10 +172,24 @@ export default function PrivacyPolicyRoute() {
         <LegalSectionTitle>Service providers, sharing, and social visibility</LegalSectionTitle>
         <View style={{ gap: 10 }}>
           <LegalBodyCopy>
-            We do not sell personal data, and AddOne does not use cross-app advertising tracking. Service providers such as
-            Supabase, PostHog, Google Analytics, Sentry, Brevo, Tally, hosting providers, website providers, and email or support tooling may
-            process data on our behalf so the product can function, stay stable, communicate with users, collect feedback,
-            and support launch operations.
+            We do not sell personal data, and AddOne does not use cross-app advertising tracking. These companies handle
+            data for us, each only for its part:
+          </LegalBodyCopy>
+          <LegalBullet>Supabase: the database, sign-in and profile pictures.</LegalBullet>
+          <LegalBullet>Hostinger: the server your board connects to, the website, AddOne in a browser and the nightly backups.</LegalBullet>
+          <LegalBullet>Resend: sends the sign-in codes to your email address.</LegalBullet>
+          <LegalBullet>Brevo: sends optional emails, and problem reports to us.</LegalBullet>
+          <LegalBullet>Google: our mailbox, and Google Analytics as described above.</LegalBullet>
+          <LegalBullet>Sentry: error reports.</LegalBullet>
+          <LegalBullet>Tally: surveys.</LegalBullet>
+          <LegalBullet>PostHog: only from the iPhone app up to version 2.0.1.</LegalBullet>
+          <LegalBodyCopy>
+            Like any server, theirs and ours see the internet (IP) address you or your board connects from.
+          </LegalBodyCopy>
+          <LegalBodyCopy>
+            The database is in the United States. The companies above may also handle data in other countries where they
+            work. If you live elsewhere, your data goes to the United States, where privacy law may protect you less than at
+            home.
           </LegalBodyCopy>
           <LegalBodyCopy>
             We may also disclose information where reasonably necessary to protect the service, investigate abuse or
@@ -190,6 +225,15 @@ export default function PrivacyPolicyRoute() {
             to resolve the request, enforce our terms, and meet legal or operational obligations.
           </LegalBodyCopy>
           <LegalBodyCopy>
+            To prevent abuse, we keep a list of your actions in People, such as searches and follows, for 30 days, without
+            the words you search for.
+          </LegalBodyCopy>
+          <LegalBodyCopy>
+            We make encrypted backups of the database and profile pictures every night. Something you delete can stay in
+            these backups for up to 30 days, and is then gone from them too. Before larger updates we also make separate
+            copies by hand, which we may keep longer, until we no longer need them to repair the service.
+          </LegalBodyCopy>
+          <LegalBodyCopy>
             AddOne uses administrative, technical, and service-provider controls intended to protect data, but no system is
             perfectly secure and no transmission or storage method can be guaranteed to be completely safe.
           </LegalBodyCopy>
@@ -209,10 +253,12 @@ export default function PrivacyPolicyRoute() {
           <LegalBodyCopy>
             You can review or change parts of your profile from inside the app. You can also contact AddOne at
             support@justadd.one about access, export, correction, deletion, support, or privacy questions.
+            Please write from the email address on your account, so we know it is you. We answer within one month, and it
+            is free.
           </LegalBodyCopy>
           <LegalBodyCopy>
-            Non-service emails are enabled by default when you accept these terms, but you can turn off all non-service
-            email or individual categories from Profile {` > `}Email preferences. Every Brevo-powered email also includes
+            Optional emails are off for new accounts. Accounts made earlier keep their setting. You can turn them on or off,
+            all or by category, in Profile {` > `}Email preferences. Every Brevo-powered email also includes
             unsubscribe or manage-preferences links. Those preference links are intentionally long-lived because they only
             manage optional AddOne email settings. Sign-in codes, account security messages, and legally required service
             notices are not controlled by those marketing or lifecycle preferences.
@@ -221,6 +267,10 @@ export default function PrivacyPolicyRoute() {
             If you want to delete your account and you can still sign in, start the request inside the app from Profile
             {` > `}Support{` > `}Delete account. If you cannot sign in, email support from the address tied to
             your AddOne account so we can verify and process the request.
+          </LegalBodyCopy>
+          <LegalBodyCopy>
+            In the European Union and the UK you can also ask us to limit a use or object to it, and you can complain to
+            your data protection authority.
           </LegalBodyCopy>
           <LegalBodyCopy>
             California residents can use the same support address to request access, correction, deletion, or information

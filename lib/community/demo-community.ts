@@ -3,9 +3,8 @@
 // person. Pure data and a seeded grid generator; store/community-demo-store.ts
 // holds the live copy.
 //
-// Names deliberately match the demo friends in hooks/use-friends.ts (Morgan,
-// Jordan, Emily) so the two halves of the Friends tab tell one story.
-// Their pictures are in demo-avatars.ts; store/community-demo-store.ts adds them.
+// Morgan, Jordan and Emily are the friends of demo-friends.ts. The store
+// (store/community-demo-store.ts) puts their boards and everyone's pictures in.
 
 import type { BoardVisibility, CommunityMemberStatus, ReportReason } from "./types";
 

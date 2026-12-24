@@ -2,22 +2,18 @@
 // the shared grid code (buildBoardCells), never from a drawing of its own. The
 // server decides which boards reach it.
 
-import { memo, type ReactNode, useEffect, useMemo, useState } from "react";
+import { memo, type ReactNode, useMemo } from "react";
 import { Text, View } from "react-native";
 
-import { BoardPhoto } from "@/components/board/board-photo";
 import { theme } from "@/constants/theme";
 import { buildBoardCells, getMergedPalette } from "@/lib/board";
 import { boardStatsForMode, type BoardStats } from "@/lib/board-stats";
-import { withAlpha } from "@/lib/color";
-import { communityBoardEntity } from "@/lib/community/board-entity";
+import { communityBoardEntity, keptUp } from "@/lib/community/board-entity";
 import { quietBoardText } from "@/lib/community/rules";
 import { checkedInToday } from "@/lib/community/today";
 import type { CommunityBoard } from "@/lib/community/types";
 import type { PixelCellState } from "@/types/addone";
 
-import { BoardGrid } from "./board-grid";
-import { Body } from "./community-ui";
 import { MeetCard, PersonHero } from "./people-cards";
 
 function Metric({ label, total, value }: { label: string; total?: number; value: number }) {
@@ -55,48 +51,6 @@ export function BoardMetrics({ stats }: { stats: BoardStats }) {
 
 const EMPTY_CELLS: PixelCellState[][] = Array.from({ length: 8 }, () => Array.from({ length: 21 }, () => "future"));
 
-/** The shape of a board while boards load. */
-export function BoardCardSkeleton() {
-  const bar = (width: number, height: number) => (
-    <View style={{ width, height, borderRadius: height / 2, backgroundColor: withAlpha(theme.colors.textPrimary, 0.07) }} />
-  );
-  return (
-    <View style={{ gap: 18, paddingVertical: 20, borderRadius: 30, borderCurve: "continuous", borderWidth: 1, borderColor: "#FFFFFF12", backgroundColor: "#0F1012" }}>
-      <View style={{ gap: 10, paddingHorizontal: 20 }}>
-        {bar(150, 18)}
-        {bar(96, 11)}
-      </View>
-      <View style={{ paddingHorizontal: 13 }}>
-        <BoardPhoto cells={EMPTY_CELLS} dimmed palette={getMergedPalette("classic")} />
-      </View>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 11, paddingHorizontal: 18 }}>
-        <View style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: withAlpha(theme.colors.textPrimary, 0.07) }} />
-        {bar(110, 13)}
-      </View>
-    </View>
-  );
-}
-
-const SLOW_AFTER_MS = 6_000;
-
-/** Two empty boards while the list loads, and a line once it takes long. */
-export function BoardsLoading() {
-  const [slow, setSlow] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setSlow(true), SLOW_AFTER_MS);
-    return () => clearTimeout(timer);
-  }, []);
-  return (
-    <View accessibilityLabel="Loading boards" accessibilityRole="progressbar" accessible style={{ gap: 28 }}>
-      {slow ? <Body center tone="quiet">Still loading. Your connection may be slow.</Body> : null}
-      <BoardGrid>
-        <BoardCardSkeleton />
-        <BoardCardSkeleton />
-      </BoardGrid>
-    </View>
-  );
-}
-
 export const CommunityBoardCard = memo(function CommunityBoardCard(props: {
   board: CommunityBoard;
   onOpenPerson?: () => void;
@@ -121,8 +75,8 @@ export const CommunityBoardCard = memo(function CommunityBoardCard(props: {
       action={props.action}
       avatarUrl={board.avatarUrl}
       handle={board.handle}
+      keptUp={entity ? keptUp(entity) : null}
       name={board.displayName}
-      note={quiet}
       onOpen={props.onOpenPerson}
     />
   );

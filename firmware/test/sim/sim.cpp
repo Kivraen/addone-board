@@ -96,7 +96,7 @@ void addNetifs(void*) {
   reg(0x40) = (kMac[2] << 24) | (kMac[3] << 16) | (kMac[4] << 8) | kMac[5];
   reg(0x44) = (kMac[0] << 8) | kMac[1];
   reg(0x00) = 0x1 | 0x2 | 0x20 | 0x2000 | 0x8000;
-  xTaskCreate(receive, "sim_eth", 4096, nullptr, 5, nullptr);
+  xTaskCreate(receive, "sim_eth", 8192, nullptr, 5, nullptr);
 }
 
 void setUp(void* n) { netif_set_up(static_cast<netif*>(n)); }
@@ -115,9 +115,43 @@ bool SimWiFi::mode(wifi_mode_t mode) {
   return true;
 }
 
-int SimWiFi::begin(const char* ssid, const char*) {
+// What the radio holds after a start: a network stored by firmware before
+// 2.2.1, with a password and no lowest security.
+wifi_config_t& simStaConfig() {
+  static wifi_config_t conf = {};
+  static bool loaded = false;
+  if (!loaded) {
+    loaded = true;
+    strcpy(reinterpret_cast<char*>(conf.sta.ssid), "SimHome");
+    strcpy(reinterpret_cast<char*>(conf.sta.password), "simulated");
+    conf.sta.threshold.authmode = WIFI_AUTH_OPEN;
+  }
+  return conf;
+}
+
+esp_err_t SimWiFi::getConfig(wifi_config_t* conf) {
+  *conf = simStaConfig();
+  return ESP_OK;
+}
+
+esp_err_t SimWiFi::setConfig(const wifi_config_t* conf) {
+  simStaConfig() = *conf;
+  return ESP_OK;
+}
+
+int SimWiFi::begin(const char* ssid, const char* pass) {
   mode(mode_ == WIFI_MODE_AP || mode_ == WIFI_MODE_APSTA ? WIFI_MODE_APSTA : WIFI_MODE_STA);
-  connected_ = ssid && strncmp(ssid, "Bad", 3) != 0;
+  wifi_config_t& conf = simStaConfig();
+  if (ssid) {
+    memset(&conf, 0, sizeof(conf));
+    strncpy(reinterpret_cast<char*>(conf.sta.ssid), ssid, sizeof(conf.sta.ssid));
+    if (pass) strncpy(reinterpret_cast<char*>(conf.sta.password), pass, sizeof(conf.sta.password));
+    conf.sta.threshold.authmode = pass && pass[0] ? lowest_ : WIFI_AUTH_OPEN;
+  }
+  const bool secureEnough = airAuth_ >= static_cast<int>(conf.sta.threshold.authmode);
+  connected_ = ssid && strncmp(ssid, "Bad", 3) != 0 && secureEnough;
+  Serial.printf("SIM join %s: lowest security %d, in the air %d, %s\n", ssid ? "by name" : "stored",
+                conf.sta.threshold.authmode, static_cast<int>(airAuth_), connected_ ? "joined" : "not found");
   joinedAtMs_ = millis();
   if (connected_) tcpip_callback(setUp, &homeIf);
   return status();

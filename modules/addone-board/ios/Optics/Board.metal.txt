@@ -47,6 +47,8 @@ float2 photo(float3 p) {
 }
 
 // Words 0...20 contain the day bits and the two independent result flags.
+// The same bits again from 9 up light only the table: the picture over the
+// board covers its lights, and the table keeps theirs.
 // Resolve the palette from the live board, including intentionally black LEDs.
 float3 tint(uint rgb) {
     return float3((rgb>>16)&255u,(rgb>>8)&255u,rgb&255u)/255.0;
@@ -98,13 +100,14 @@ float scrim(float3 eye,float3 p) {
 }
 float3 scatter(int col,constant uint *weeks) {
     if(col<0 || col>=21) return 0;
-    uint w=weeks[col];
+    uint w=weeks[col]|(weeks[col]>>11);
     float amount=(w&64u ? .74 : 0)+(w&32u ? .18 : 0)+.016*popcount(w&31u);
     return amount*tint(weeks[21]);
 }
 float3 spill(int col,constant uint *weeks) {
     if(col<0 || col>=21) return 0;
-    return led(col,7,weeks);
+    uint w=weeks[col]|(weeks[col]>>2);
+    return (w&128u) ? tint(weeks[22]) : (w&256u) ? tint(weeks[23]) : float3(0);
 }
 
 fragment float4 illuminate(Surface in [[stage_in]],constant float4 &state [[buffer(0)]],

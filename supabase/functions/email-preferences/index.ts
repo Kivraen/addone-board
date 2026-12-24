@@ -1,4 +1,4 @@
-import { createClient } from "npm:@supabase/supabase-js@2.98.0";
+import { createClient } from "npm:@supabase/supabase-js@2.121.0";
 
 import {
   corsHeaders,
@@ -6,6 +6,7 @@ import {
   sha256Hex,
   textResponse,
 } from "../_shared/email-utils.ts";
+import { serverKey } from "../_shared/server-key.ts";
 
 type EmailPreferencesRow = {
   all_non_service_email_enabled: boolean;
@@ -17,7 +18,7 @@ type EmailPreferencesRow = {
 };
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
-const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+const serviceRoleKey = serverKey((name) => Deno.env.get(name));
 const appPreferencesUrl = Deno.env.get("ADDONE_EMAIL_PREFERENCES_URL")?.trim() ?? "";
 const supabase = createClient(supabaseUrl, serviceRoleKey, {
   auth: {
@@ -84,11 +85,14 @@ async function getPreferences(userId: string): Promise<EmailPreferencesRow> {
 }
 
 async function unsubscribeAll(userId: string) {
-  await supabase.rpc("suppress_email_lifecycle_for_user", {
+  const { error } = await supabase.rpc("suppress_email_lifecycle_for_user", {
     p_metadata: { source: "email_preferences_link" },
     p_reason: "user_unsubscribed",
     p_user_id: userId,
   });
+  if (error) {
+    throw new Error(error.message);
+  }
 }
 
 function makeEmailPreferencesApiUrl(request: Request) {

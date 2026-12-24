@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type AlertButton, Modal, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { DialogContent } from "@/components/ui/dialog-content";
 import { theme } from "@/constants/theme";
 import { withAlpha } from "@/lib/color";
+import { returnFocus } from "@/lib/web-focus.web";
 import { type DialogRequest, dismissButton, settleDialog, useDialogStore } from "@/lib/dialog";
 
 import { ToastHost } from "./toast-host";
@@ -86,6 +87,18 @@ function Overlay({ request }: { request: DialogRequest }) {
 
 export function DialogHost() {
   const request = useDialogStore((state) => state.queue[0]);
+  // What was pressed to open it. A question that follows another one keeps the first.
+  const opener = useRef<Element | null>(null);
+  if (request && !opener.current) opener.current = document.activeElement;
+  const asking = Boolean(request);
+  useEffect(() => {
+    if (asking) return;
+    const pressed = opener.current;
+    opener.current = null;
+    // After the closed one has left the page, and only if its answer didn't lead somewhere else.
+    const timer = setTimeout(() => returnFocus(pressed), 50);
+    return () => clearTimeout(timer);
+  }, [asking]);
   return (
     <>
       {request ? <Overlay key={request.id} request={request} /> : null}

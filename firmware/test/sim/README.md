@@ -5,7 +5,7 @@ Runs the real firmware in Espressif's QEMU fork, so that `tools/bench-setup/boar
 What is real: the bootloader, both update slots, storage, the USB commands, the web server and every line of `src/`. What is not (`sim.h`, `sim.cpp`): Wi-Fi (both networks are one pretend network card), the lights (kept in memory), the button pin, the light sensor and the clock chip (none). So it says nothing about radio, power, wiring, timing of the lights, or free memory with the radio on. A pass here does not replace a pass on a board.
 
 ```sh
-# QEMU: https://github.com/espressif/qemu/releases (qemu-xtensa-softmmu), needs libslirp
+# QEMU: https://github.com/espressif/qemu/releases (qemu-xtensa-softmmu), needs libslirp (Debian, Ubuntu: `apt-get install libslirp0`)
 cd firmware && pio run -e addone-esp32dev-sim
 B=.pio/build/addone-esp32dev-sim
 esptool.py --chip esp32 merge_bin --fill-flash-size 4MB -o sim.bin 0x1000 $B/bootloader.bin 0x8000 $B/partitions.bin 0xe000 boot_app0.bin 0x10000 $B/firmware.bin

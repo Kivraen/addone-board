@@ -23,6 +23,25 @@ export function parseRequestPath(rawUrl) {
   }
 }
 
+/** How long each connection has been down, in ms; 0 while it works. */
+export function staleness(state, at) {
+  return {
+    mqttStaleMs: state.mqttConnected === true ? 0 : at - state.mqttDisconnectedSince,
+    realtimeStaleMs: state.realtimeStatus === "SUBSCRIBED" ? 0 : at - state.realtimeStatusSince,
+  };
+}
+
+/** Failed tries go back and forth between CLOSED and CHANNEL_ERROR: one break, counted from its start. */
+export function statusSince({ at, from, since, to }) {
+  return (from === "SUBSCRIBED") === (to === "SUBSCRIBED") ? since : at;
+}
+
+/** True when a connection has been down so long that a fresh start is worth a try. exitAfterMs 0 = never. */
+export function shouldRestart(state, at, exitAfterMs) {
+  const { mqttStaleMs, realtimeStaleMs } = staleness(state, at);
+  return exitAfterMs > 0 && Math.max(mqttStaleMs, realtimeStaleMs) >= exitAfterMs;
+}
+
 /**
  * getState() returns { realtimeStatus, realtimeStatusSince, mqttConnected, mqttDisconnectedSince,
  * brokerLoginFilter? }. brokerLoginFilter ("ok" | "fallback") is reported as is and
@@ -44,11 +63,9 @@ export function createHealthRequestHandler({ getState, now = Date.now, degradedA
 
     if (request.method === "GET" && pathname === "/health") {
       const state = getState();
-      const at = now();
       const realtimeOk = state.realtimeStatus === "SUBSCRIBED";
       const mqttOk = state.mqttConnected === true;
-      const realtimeStaleMs = realtimeOk ? 0 : at - state.realtimeStatusSince;
-      const mqttStaleMs = mqttOk ? 0 : at - state.mqttDisconnectedSince;
+      const { mqttStaleMs, realtimeStaleMs } = staleness(state, now());
       const degraded =
         (!realtimeOk && realtimeStaleMs >= degradedAfterMs) ||
         (!mqttOk && mqttStaleMs >= degradedAfterMs);

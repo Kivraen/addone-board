@@ -1,11 +1,11 @@
 import net from "node:net";
 
-import aedesFactory from "aedes";
+import { Aedes } from "aedes";
 
 const port = Number.parseInt(process.env.MQTT_BROKER_PORT || "1883", 10);
 const host = process.env.MQTT_BROKER_HOST || "0.0.0.0";
 
-const aedes = aedesFactory();
+const aedes = await Aedes.createBroker();
 const server = net.createServer(aedes.handle);
 
 function log(message, details) {

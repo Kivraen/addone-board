@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 
+#include "board_health.h"
 #include "cloud_client.h"
 #include "cloud_poll.h"
 #include "device_identity.h"
@@ -26,7 +27,8 @@ public:
                bool bootReadyForTracking,
                bool recoveryRequested,
                bool pendingFactoryReset,
-               bool wifiConnected);
+               bool wifiConnected,
+               bool loopRuns);
 
 private:
   bool configureArtifactClient_(WiFiClientSecure& client) const;
@@ -42,7 +44,10 @@ private:
                                   bool bootReadyForTracking,
                                   bool recoveryRequested,
                                   bool pendingFactoryReset,
-                                  bool wifiConnected);
+                                  bool wifiConnected,
+                                  bool loopRuns);
+  BoardHealth::Report judgeReport_(bool accepted) const;
+  bool serverIsThere_() const;
   bool handleRollbackRecovery_(bool wifiConnected);
   bool isHealthyRuntimeState_(FirmwareState state,
                               bool bootReadyForTracking,
@@ -100,7 +105,7 @@ private:
   CloudPoll::Timer reportRetry_{5000};
   unsigned long pendingConfirmStartedAtMs_ = 0;
   bool pendingReportClearSession_ = false;
-  bool pendingConfirmReported_ = false;
+  BoardHealth::Report pendingConfirmReport_ = BoardHealth::Report::None;
   bool releaseCheckPrimed_ = false;
   bool releaseCheckRequested_ = false;
 };

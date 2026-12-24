@@ -29,6 +29,7 @@ import {
   runtimeSnapshotActivityAt,
   runtimeSnapshotIsWithinTruthBoundary,
 } from "@/lib/device-truth-boundary";
+import { readBoardArt } from "@/lib/board-art/settings";
 import { modeForRecipeId, readCaps, readSnapshotBoardMode } from "@/lib/board-recipe";
 import { buildRuntimeBoardProjection, normalizeWeekStart } from "@/lib/runtime-board-projection";
 import type { Json, Tables } from "@/lib/supabase/database.types";
@@ -293,7 +294,8 @@ function coercePalette(json: Json): Partial<BoardPalette> {
     return {};
   }
 
-  return json as Partial<BoardPalette>;
+  // A friend's app or board could have stored anything here, and drawing a color that is none stops the app.
+  return Object.fromEntries(Object.entries(json).filter(([, color]) => typeof color === "string" && /^#[0-9a-fA-F]{3,8}$/.test(color)));
 }
 
 function paletteIdForDevice(device: Pick<MappableDeviceRow, "palette_preset">) {
@@ -350,6 +352,7 @@ function projectDeviceRows(input: {
       anchorDate: modeFields.anchorDate,
       boardMode: confirmedMode,
       dayLog: modeFields.dayLog,
+      knowsTimeZones: Boolean((snapshot?.settings as Record<string, unknown> | null | undefined)?.tz_table),
       recipeCaps: Math.max(modeFields.recipeCaps, Number.isFinite(recipeEngine) ? Math.floor(recipeEngine) : 0),
     },
     currentWeekTarget,
@@ -379,12 +382,15 @@ function mapDeviceRowToAppDevice(input: {
   const historyEraStartedAt = resolveDeviceHistoryEraStartedAt(device, metrics);
   const shared = projectDeviceRows({ device, metrics, snapshot });
   const { projection } = shared;
+  const reported = snapshot?.settings as Record<string, unknown> | null | undefined;
 
   return {
     accountRemovalDeadlineAt: device.account_removal_deadline_at ?? null,
     accountRemovalMode: device.account_removal_mode ?? null,
     accountRemovalRequestedAt: device.account_removal_requested_at ?? null,
     accountRemovalState: normalizeAccountRemovalState(device.account_removal_state),
+    art: readBoardArt(reported?.art),
+    artCaps: readCaps(reported?.art_caps),
     boardId: device.board_id ?? null,
     dailyMinimum: metrics?.current_daily_minimum ?? "",
     id: device.id,

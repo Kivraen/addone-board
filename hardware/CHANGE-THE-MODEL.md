@@ -13,7 +13,7 @@ The AddOne model is parametric: you change a number, and the parts that depend o
 
 **To start from, the STEP file is the safe choice for now.**
 
-> **⚠ Not tested yet.** We removed a private folder name from the Fusion file before publishing, and nobody has opened the edited file in Fusion since. **If it does not open, use [cad/addone.step](cad/addone.step).** It has the same parts, but without the parameters.
+> **⚠ Not tested yet.** We edited the Fusion file before publishing, and nobody has opened it in Fusion since. **If it does not open, use [cad/addone.step](cad/addone.step).** It has the same parts, but without the parameters.
 
 ### The wire clips are newer than the model
 

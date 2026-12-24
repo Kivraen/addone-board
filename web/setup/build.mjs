@@ -126,7 +126,7 @@ export function buildPage(outDir = path.join(HERE, "dist"), { appSignIn = false,
         .replace('<html lang="en">', '<html lang="en" data-practice="yes">')
         .replace(/<title>[^<]*<\/title>/, "<title>Try the AddOne setup</title>")
     : html;
-  if (practice && marked === html) throw new Error("index.html must start with <html lang=\"en\">.");
+  if (practice && !marked.includes('<html lang="en" data-practice="yes">')) throw new Error("index.html must start with <html lang=\"en\">.");
   const page = marked
     .replace(`src="${MAIN_SCRIPT}"`, `src="./${appDir}/web/setup/src/main.js"`)
     .replace("</head>", measure ? `  <script src="./${measure.name}" defer></script>\n  </head>` : "</head>")

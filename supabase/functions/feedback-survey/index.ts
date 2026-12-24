@@ -1,4 +1,4 @@
-import { createClient } from "npm:@supabase/supabase-js@2.98.0";
+import { createClient } from "npm:@supabase/supabase-js@2.121.0";
 
 import {
   corsHeaders,
@@ -6,11 +6,12 @@ import {
   sha256Hex,
   textResponse,
 } from "../_shared/email-utils.ts";
+import { serverKey } from "../_shared/server-key.ts";
 
 type FeedbackSurveyStage = "first_setup" | "week_11" | "week_17" | "week_21";
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
-const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+const serviceRoleKey = serverKey((name) => Deno.env.get(name));
 const tallyWebhookSigningSecret = Deno.env.get("TALLY_WEBHOOK_SIGNING_SECRET")?.trim() ?? "";
 const firstSetupFormUrl = Deno.env.get("TALLY_FIRST_SETUP_FORM_URL")?.trim() ?? "";
 const week11FormUrl = Deno.env.get("TALLY_WEEK_11_FORM_URL")?.trim() ?? "";

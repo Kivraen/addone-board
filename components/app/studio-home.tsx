@@ -1,9 +1,13 @@
 import { LinearGradient } from "expo-linear-gradient";
-import Svg, { Defs, RadialGradient, Stop, Rect } from "react-native-svg";
+import Svg, { Defs, LinearGradient as SvgLinearGradient, Mask, RadialGradient, Stop, Rect } from "react-native-svg";
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { useMemo, type ReactNode } from "react";
 import { requireOptionalNativeModule } from "expo";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon } from "@/components/ui/icon";
+import { useAccent } from "@/hooks/use-accent";
+import { theme } from "@/constants/theme";
+import { withAlpha } from "@/lib/color";
 import { BOARD_PHOTO_HEIGHT, BOARD_PHOTO_WIDTH } from "@/lib/board-photo";
 import { SIDE_RAIL_WIDTH } from "@/lib/web-layout";
 import { homeText, type MeasureHomeText } from "@/lib/home-type";
@@ -28,12 +32,12 @@ const measure: MeasureHomeText | undefined = boardModule?.measureHomeText
     ? measureInBrowser
     : undefined;
 
-const accent = "#A5F6CE";
 const white = "#F8F9FA";
 const gray = "#ADAFB4";
 const s = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center" },
   spread: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  pill: { borderWidth: 1, borderColor: "#FFFFFF16", backgroundColor: "#FFFFFF0B", height: 34, borderRadius: 18, paddingHorizontal: 12 },
   center: { justifyContent: "center", alignItems: "center" },
   press: { transform: [{ scale: 0.972 }], opacity: 0.82 },
   circle: {
@@ -86,6 +90,7 @@ function simpleTotals(p: HomeDesignProps, stats: SimpleBoardStats) {
 }
 
 function Register({ data: p }: { data: HomeDesignProps }) {
+  const accent = useAccent();
   const { width } = useWindowDimensions();
   const small = width < 390;
   if (p.simple) {
@@ -107,7 +112,7 @@ function Register({ data: p }: { data: HomeDesignProps }) {
                     height: bar.height,
                     backgroundColor: bar.on ? accent : "#373A3E",
                     borderRadius: radius,
-                    boxShadow: bar.on ? "0 0 8px #85FFBB30" : undefined,
+                    boxShadow: bar.on ? `0 0 8px ${withAlpha(accent, 0.19)}` : undefined,
                   }}
                 />
               ))}
@@ -180,7 +185,7 @@ function Register({ data: p }: { data: HomeDesignProps }) {
                       height: i === 2 ? 3 + p.trend[j] * 3 : i === 1 ? 16 : 7,
                       backgroundColor: on ? accent : "#373A3E",
                       borderRadius: i === 0 ? 4 : 1.5,
-                      boxShadow: on ? "0 0 8px #85FFBB30" : undefined,
+                      boxShadow: on ? `0 0 8px ${withAlpha(accent, 0.19)}` : undefined,
                     }}
                   />
                 );
@@ -219,8 +224,10 @@ function Register({ data: p }: { data: HomeDesignProps }) {
 }
 
 // Align the ambient light to the Metal view, including when the page scrolls.
-// The upper softbox and lower bounce stay behind the opaque case.
-function StudioLight() {
+// The upper softbox and lower bounce stay behind the opaque case. Where the page is narrower than
+// the screen (an iPhone Duo, a tablet), the light fades out before the page's sides.
+function StudioLight({ fadesAtSides }: { fadesAtSides: boolean }) {
+  const mask = fadesAtSides ? "url(#sides)" : undefined;
   return (
     <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, top: "-65%", height: "235%" }}>
       <Svg width="100%" height="100%" viewBox="0 0 440 775" preserveAspectRatio="none">
@@ -235,9 +242,22 @@ function StudioLight() {
             <Stop offset="0.54" stopColor="#1C1E22" stopOpacity="0.58" />
             <Stop offset="1" stopColor="#18191C" stopOpacity="0" />
           </RadialGradient>
+          {fadesAtSides ? (
+            <>
+              <SvgLinearGradient id="fade" x1="0" y1="0" x2="440" y2="0" gradientUnits="userSpaceOnUse">
+                <Stop offset="0" stopColor="#FFFFFF" stopOpacity="0" />
+                <Stop offset="0.22" stopColor="#FFFFFF" stopOpacity="1" />
+                <Stop offset="0.78" stopColor="#FFFFFF" stopOpacity="1" />
+                <Stop offset="1" stopColor="#FFFFFF" stopOpacity="0" />
+              </SvgLinearGradient>
+              <Mask id="sides" x="0" y="0" width="440" height="775" maskUnits="userSpaceOnUse">
+                <Rect width="440" height="775" fill="url(#fade)" />
+              </Mask>
+            </>
+          ) : null}
         </Defs>
-        <Rect width="440" height="775" fill="url(#key)" />
-        <Rect width="440" height="775" fill="url(#return)" />
+        <Rect width="440" height="775" fill="url(#key)" mask={mask} />
+        <Rect width="440" height="775" fill="url(#return)" mask={mask} />
       </Svg>
     </View>
   );
@@ -248,28 +268,42 @@ function detailOf(p: HomeDesignProps) {
   return !p.simple && p.count >= p.target ? "Checked in · Weekly goal reached" : "Checked in today";
 }
 
+/** How the board is doing. With `onPress` something is wrong, and it is a button in the warning color that explains it. */
+export function StatusLabel(p: { color: string; glow?: boolean; onPress?: () => void; refreshing: boolean; status: string }) {
+  const content = (
+    <>
+      {p.refreshing ? (
+        <ActivityIndicator size="small" />
+      ) : p.onPress ? (
+        <Icon color={theme.colors.statusWarning} name="offline" size={16} weight="semibold" />
+      ) : (
+        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: p.color, boxShadow: p.glow ? `0 0 10px ${withAlpha(p.color, 0.6)}` : undefined }} />
+      )}
+      <Text maxFontSizeMultiplier={1.15} style={{ color: p.onPress ? white : "#C6CACB", fontSize: 14, fontWeight: p.onPress ? "600" : "500" }}>
+        {p.status}
+      </Text>
+    </>
+  );
+  if (!p.onPress) return <View style={[s.row, { gap: 8 }]}>{content}</View>;
+  return (
+    <Pressable
+      accessibilityHint="Shows what to do"
+      accessibilityLabel={`${p.status}, board`}
+      accessibilityRole="button"
+      onPress={p.onPress}
+      style={({ pressed }) => [s.center, { minHeight: 44 }, pressed && s.press]}
+    >
+      <View style={[s.row, s.pill, { backgroundColor: withAlpha(theme.colors.statusWarning, 0.16), borderColor: withAlpha(theme.colors.statusWarning, 0.5), gap: 6 }]}>{content}</View>
+    </Pressable>
+  );
+}
+
 function StatusRow({ data: p }: { data: HomeDesignProps }) {
+  const accent = useAccent();
   const online = p.status === "Connected";
   return (
-    <View style={[s.row, { gap: 16 }]}>
-      <View style={[s.row, { gap: 8 }]}>
-        {p.refreshing ? (
-          <ActivityIndicator size="small" />
-        ) : (
-          <View
-            style={{
-              width: 8,
-              height: 8,
-              borderRadius: 4,
-              backgroundColor: online ? accent : p.statusColor,
-              boxShadow: online ? "0 0 10px #6FFFBFBA" : undefined,
-            }}
-          />
-        )}
-        <Text maxFontSizeMultiplier={1.15} style={{ color: "#C6CACB", fontSize: 14, fontWeight: "500" }}>
-          {p.status}
-        </Text>
-      </View>
+    <View style={[s.row, { gap: p.onStatus ? 10 : 16 }]}>
+      <StatusLabel color={online ? accent : p.statusColor} glow={online} onPress={p.onStatus} refreshing={p.refreshing} status={p.status} />
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Board settings"
@@ -285,6 +319,7 @@ function StatusRow({ data: p }: { data: HomeDesignProps }) {
 }
 
 function DateText({ data: p }: { data: HomeDesignProps }) {
+  const accent = useAccent();
   return <Text style={{ fontSize: 15, color: accent, letterSpacing: -0.1, fontWeight: "500", flexShrink: 1 }}>{p.date}</Text>;
 }
 
@@ -299,15 +334,8 @@ function HistoryButton({ data: p }: { data: HomeDesignProps }) {
       <View
         style={[
           s.row,
-          {
-            borderWidth: 1,
-            borderColor: "#FFFFFF16",
-            backgroundColor: "#FFFFFF0B",
-            height: 34,
-            borderRadius: 18,
-            paddingHorizontal: 12,
-            gap: 6,
-          },
+          s.pill,
+          { gap: 6 },
         ]}
       >
         <Icon color="#E5E6E8" name="history" size={15} />
@@ -365,6 +393,7 @@ function totalsOf(p: HomeDesignProps): Total[] {
 const tile = { borderColor: "#FFFFFF0D", borderCurve: "continuous", borderRadius: 28, borderWidth: 1 } as const;
 
 function TotalTile({ compact, data: t }: { compact: boolean; data: Total }) {
+  const accent = useAccent();
   const size = compact ? 32 : 44;
   return (
     <View
@@ -395,6 +424,7 @@ const WIDE_LINES_COMPACT = 274;
  * for each of Home's three numbers beside it. On a usual laptop all of it stands in the window without scrolling.
  */
 export function StudioHomeWide({ action, data: p, notice, recovery }: { action: ReactNode; data: HomeDesignProps; notice: ReactNode; recovery: ReactNode }) {
+  const accent = useAccent();
   const { width } = useWindowDimensions();
   const detail = detailOf(p);
   const room = width - SIDE_RAIL_WIDTH;
@@ -422,7 +452,7 @@ export function StudioHomeWide({ action, data: p, notice, recovery }: { action: 
               {p.name}
             </Text>
             {detail ? (
-              <Text accessibilityLiveRegion="polite" style={{ color: p.state === "done" ? accent : gray, fontSize: 17, lineHeight: 24, letterSpacing: -0.2 }}>
+              <Text style={{ color: p.state === "done" ? accent : gray, fontSize: 17, lineHeight: 24, letterSpacing: -0.2 }}>
                 {detail}
               </Text>
             ) : null}
@@ -465,10 +495,13 @@ export function StudioHome({
   notice: ReactNode;
   recovery: ReactNode;
 }) {
+  const accent = useAccent();
   const { width, fontScale } = useWindowDimensions();
-  const side = Math.round(Math.min(width, 520) * 0.062);
+  const { left, right } = useSafeAreaInsets();
+  const pageWidth = Math.min(width - left - right, 520);
+  const side = Math.round(pageWidth * 0.062);
   const done = p.state === "done";
-  const available = Math.min(width, 520) - 2 * side;
+  const available = pageWidth - 2 * side;
   const detail = detailOf(p);
   const { text: heading, ...headingStyle } = useMemo(
     () => homeText(p.name, available, fontScale, true, measure),
@@ -480,10 +513,14 @@ export function StudioHome({
   );
   // The case starts about 17.5% of the board width below the top of
   // its image. Count that breathing room once, even on tall screens.
-  const boardWidth = Math.min(width, 520);
-  const room = Math.max(0, Math.min(1, (p.minHeight - 535) / 240));
+  // A name of two lines with the reconnect button below it needs all of it, or the button ends under the tab bar.
+  // Larger text breaks its lines by itself (homeText), so there it counts as such a name.
+  const crowded = !!recovery && (heading.includes("\n") || fontScale > 1.2);
+  const room = crowded ? 0 : Math.max(0, Math.min(1, (p.minHeight - 535) / 240));
   const tight = p.minHeight < 580 && heading.includes("\n") && summary.includes("\n");
-  const boardOffset = Math.round(38 + 42 * room - boardWidth * 0.175) - (tight ? 6 : 0);
+  // An iPhone SE has no room to give: there the button takes the place of the note, which only repeats "Offline".
+  const short = !!recovery && p.minHeight < 540;
+  const boardOffset = Math.round(38 + 42 * room - pageWidth * 0.175) - (short ? 12 : tight ? 6 : 0);
   const board = (
     <Pressable
       accessibilityLabel="Open board history"
@@ -491,10 +528,10 @@ export function StudioHome({
       onPress={p.onHistory}
       style={{
         marginTop: boardOffset,
-        marginBottom: -Math.round(boardWidth * 0.12),
+        marginBottom: -Math.round(pageWidth * 0.12),
       }}
     >
-      <StudioLight />
+      <StudioLight fadesAtSides={pageWidth < width} />
       {p.board}
     </Pressable>
   );
@@ -510,7 +547,6 @@ export function StudioHome({
       </Text>
       {detail ? (
         <Text
-          accessibilityLiveRegion="polite"
           accessibilityLabel={detail}
           style={{ ...summaryStyle, color: done ? accent : gray, marginTop: 3 }}
         >
@@ -539,19 +575,20 @@ export function StudioHome({
         </View>
         {board}
       </View>
-      <View style={{ flexGrow: 1.28, minHeight: 8 + 10 * room }} />
+      <View style={{ flexGrow: 1.28, minHeight: (short ? 4 : 8) + 10 * room }} />
       {habit}
       <View
         style={{
           marginHorizontal: side,
-          marginTop: tight ? 15 : Math.round(18 + 20 * room),
+          marginTop: short ? 12 : tight ? 15 : Math.round(18 + 20 * room),
         }}
       >
         <Register data={p} />
       </View>
-      <View style={{ flexGrow: 1, minHeight: 16 + 16 * room }} />
-      {notice}
-      {recovery}
+      <View style={{ flexGrow: 1, minHeight: (short ? 12 : 16) + 16 * room }} />
+      {short && !p.error ? null : notice}
+      {/* The page dots stand right under the page: the button keeps clear of them. */}
+      {recovery ? <View style={{ paddingBottom: 4 + 8 * room }}>{recovery}</View> : null}
     </View>
   );
 }

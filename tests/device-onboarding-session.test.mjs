@@ -43,7 +43,7 @@ async function loadDeviceOnboardingSessionModule() {
 }
 
 const { cleanup, module } = await loadDeviceOnboardingSessionModule();
-const { claimedSessionShouldHideDevice, normalizeDeviceOnboardingFlowKind } = module;
+const { claimedSessionShouldHideDevice, normalizeDeviceOnboardingFlowKind, sessionEndsWithin } = module;
 
 test("claimed onboarding sessions still hide the device until finalized", () => {
   assert.equal(
@@ -77,6 +77,22 @@ test("flow kind normalization defaults unknown values to onboarding", () => {
   assert.equal(normalizeDeviceOnboardingFlowKind("recovery"), "recovery");
   assert.equal(normalizeDeviceOnboardingFlowKind("unexpected"), "onboarding");
   assert.equal(normalizeDeviceOnboardingFlowKind(null), "onboarding");
+});
+
+test("a setup that is about to run out is not resumed", () => {
+  const now = Date.parse("2026-04-11T18:00:00.000Z");
+  const fiveMinutes = 5 * 60_000;
+  const endsWithin = (minutesLeft, status = "awaiting_ap", withinMs = fiveMinutes) =>
+    sessionEndsWithin({ expiresAt: new Date(now + minutesLeft * 60_000).toISOString(), status }, withinMs, now);
+
+  assert.equal(endsWithin(20), false);
+  assert.equal(endsWithin(5), true, "the limit itself counts");
+  assert.equal(endsWithin(3), true);
+  assert.equal(endsWithin(3, "awaiting_cloud"), true);
+  assert.equal(endsWithin(-1), true, "already over");
+  assert.equal(endsWithin(3, "claimed"), false, "a claimed one no longer runs out");
+  assert.equal(endsWithin(3, "awaiting_ap", null), false, "no limit asked for");
+  assert.equal(sessionEndsWithin({ expiresAt: "", status: "awaiting_ap" }, fiveMinutes, now), false);
 });
 
 test.after(async () => {

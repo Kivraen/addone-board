@@ -154,6 +154,7 @@ function isMissingOnboardingFinalizationMessage(message: string) {
 
 export function resetAddOneRepositoryLocalState() {
   deviceMappingCache = createDeviceMappingCache();
+  lastOwnedRead = null;
 }
 
 function normalizeUsername(value: string) {
@@ -286,38 +287,45 @@ async function callTimedDeviceAppRpc(operation: PromiseLike<unknown>) {
   };
 }
 
-async function fetchLatestRuntimeSnapshots(deviceIds: string[], options?: { allowEmptyOnTransientFailure?: boolean }) {
-  if (deviceIds.length === 0) {
-    return [] as RuntimeSnapshotRow[];
-  }
+/** The server keeps 50 snapshots for each board, and one speaks for it (device-row-mapping): the newest few hold it. */
+const NEWEST_SNAPSHOTS = 3;
 
-  const supabase = ensureSupabase();
-  try {
-    const rows = await withTransientNetworkRetry(async () => {
-      const { data, error } = await supabase
-        .from("device_runtime_snapshots")
-        .select("*")
-        .in("device_id", deviceIds)
-        .order("generated_at", { ascending: false })
-        .order("created_at", { ascending: false });
-
-      return assertData(error, (data ?? []) as RuntimeSnapshotRow[], "Failed to load device runtime snapshots.");
-    });
-
-    return rows;
-  } catch (error) {
-    if (options?.allowEmptyOnTransientFailure !== false && error instanceof Error && isTransientNetworkFailureMessage(error.message)) {
-      return [] as RuntimeSnapshotRow[];
-    }
-
-    throw error;
-  }
+async function fetchLatestRuntimeSnapshots(deviceIds: string[]) {
+  // One request for each board: a limit on one request for all of them would leave out the quiet ones.
+  return (await Promise.all(deviceIds.map((deviceId) => fetchBoardSnapshots(deviceId, NEWEST_SNAPSHOTS)))).flat();
 }
 
-async function fetchOwnedDeviceHistoryMetrics(devices: DeviceRow[]) {
-  const supabase = ensureSupabase();
-  const { data, error } = await supabase.rpc("list_device_history_metrics_for_user");
+/**
+ * A board whose clock went back has its last snapshot behind older ones. The device row names the
+ * last one by its revision: when that isn't among the newest few, all of the board's are read.
+ */
+async function withNamedSnapshots(devices: DeviceRow[], newest: RuntimeSnapshotRow[]) {
+  const rows = await Promise.all(
+    devices.map((device) => {
+      const own = newest.filter((row) => row.device_id === device.id);
+      const isNamed = own.some((row) => Number(row.revision) === Number(device.last_runtime_revision));
+      return isNamed || own.length < NEWEST_SNAPSHOTS ? own : fetchBoardSnapshots(device.id);
+    }),
+  );
+  return rows.flat();
+}
 
+async function fetchBoardSnapshots(deviceId: string, limit?: number) {
+  const supabase = ensureSupabase();
+  return withTransientNetworkRetry(async () => {
+    const newestFirst = supabase
+      .from("device_runtime_snapshots")
+      .select("*")
+      .eq("device_id", deviceId)
+      .order("generated_at", { ascending: false })
+      .order("created_at", { ascending: false });
+    const { data, error } = await (limit ? newestFirst.limit(limit) : newestFirst);
+
+    return assertData(error, (data ?? []) as RuntimeSnapshotRow[], "Failed to load device runtime snapshots.");
+  });
+}
+
+function readOwnedHistoryMetrics(devices: DeviceRow[], { data, error }: { data: unknown; error: { message: string } | null }) {
   if (error && isMissingHistoryMetricsBackendMessage(error.message)) {
     return [] as DeviceHistoryMetricRow[];
   }
@@ -679,6 +687,61 @@ export async function removeProfileAvatar(userId: string) {
   }
 }
 
+/** What the server sent for the signed-in person's boards, before it is worked out. */
+export type OwnedBoardRows = {
+  claimedSessions: ClaimedOnboardingSessionRow[];
+  currentUserName: string;
+  memberships: MembershipWithDevice[];
+  metrics: DeviceHistoryMetricRow[];
+  snapshots: RuntimeSnapshotRow[];
+};
+
+// The newest read, for keeping on this device and for asking about the same boards at once next time.
+let lastOwnedRead: { rows: OwnedBoardRows; userId: string } | null = null;
+
+export function lastOwnedBoardRows(userId: string) {
+  return lastOwnedRead?.userId === userId ? lastOwnedRead.rows : null;
+}
+
+/** The boards from rows kept on this device, with today's date. Leaves the newest answers alone. */
+export function boardsFromKeptRows(userId: string, rows: OwnedBoardRows) {
+  const { devices } = mapOwnedDevices({ ...rows, cache: createDeviceMappingCache() });
+  lastOwnedRead ??= { rows, userId };
+  return devices;
+}
+
+async function fetchOwnedMemberships(userId: string) {
+  const response = await ensureSupabase()
+    .from("device_memberships")
+    .select("device_id, reminder_enabled, reminder_time, approved_at, created_at, device:devices(*, board:boards(history_era_started_at))")
+    .eq("user_id", userId)
+    .eq("role", "owner")
+    .eq("status", "approved");
+
+  return assertData(
+    response.error,
+    (response.data ?? []) as MembershipWithDevice[],
+    "Failed to load owned devices.",
+  ).filter((row) => row.device);
+}
+
+async function fetchClaimedSessions(userId: string) {
+  const response = await ensureSupabase()
+    .from("device_onboarding_sessions")
+    .select("id, device_id, claimed_at, created_at, finalized_at, flow_kind")
+    .eq("user_id", userId)
+    .eq("status", "claimed")
+    .order("claimed_at", { ascending: false, nullsFirst: false })
+    .order("created_at", { ascending: false });
+  if (response.error) {
+    if (isMissingOnboardingFinalizationMessage(response.error.message)) {
+      return [];
+    }
+    throw new Error(response.error.message);
+  }
+  return (response.data ?? []) as unknown as ClaimedOnboardingSessionRow[];
+}
+
 export async function fetchOwnedDevices(params: { userId: string }) {
   const { userId } = params;
   const supabase = ensureSupabase();
@@ -688,67 +751,60 @@ export async function fetchOwnedDevices(params: { userId: string }) {
     throw new Error(authError?.message || "Network request failed");
   }
 
-  const currentUserProfile = await fetchProfile(userId).catch(() => null);
-  const currentUserName = currentUserProfile?.display_name ?? "AddOne User";
+  // Each step that waits for the one before costs a whole trip to the server. The boards are
+  // nearly always the same as last time, so everything about those is asked for together.
+  const expectedIds = (lastOwnedBoardRows(userId)?.memberships ?? []).map((row) => row.device_id);
+  const askAbout = (deviceIds: string[]) =>
+    Promise.all([
+      fetchClaimedSessions(userId),
+      fetchLatestRuntimeSnapshots(deviceIds),
+      supabase.rpc("list_device_history_metrics_for_user"),
+    ]);
+  const early = expectedIds.length > 0 ? askAbout(expectedIds) : null;
+  // Its failure counts only if its answer is used, below.
+  early?.catch(() => undefined);
 
-  const removalFinalizerResponse = await supabase.rpc("finalize_stale_device_account_removals_for_user");
-  if (removalFinalizerResponse.error && !isMissingRemovalFinalizerBackendMessage(removalFinalizerResponse.error.message)) {
-    throw new Error(removalFinalizerResponse.error.message);
+  const [currentUserProfile, firstMemberships] = await Promise.all([
+    fetchProfile(userId).catch(() => null),
+    fetchOwnedMemberships(userId),
+  ]);
+  let memberships = firstMemberships;
+
+  // Only a board that is being removed can have a removal to finish.
+  if (memberships.some((row) => row.device?.account_removal_state === "pending_device_reset")) {
+    const { data: finished, error } = await supabase.rpc("finalize_stale_device_account_removals_for_user");
+    if (error && !isMissingRemovalFinalizerBackendMessage(error.message)) {
+      throw new Error(error.message);
+    }
+    if (Number(finished) > 0) {
+      memberships = await fetchOwnedMemberships(userId);
+    }
   }
-
-  const membershipsResponse = await supabase
-    .from("device_memberships")
-    .select("device_id, reminder_enabled, reminder_time, approved_at, created_at, device:devices(*, board:boards(history_era_started_at))")
-    .eq("user_id", userId)
-    .eq("role", "owner")
-    .eq("status", "approved");
-
-  const memberships = assertData(
-    membershipsResponse.error,
-    (membershipsResponse.data ?? []) as MembershipWithDevice[],
-    "Failed to load owned devices.",
-  ).filter((row) => row.device);
 
   const devices = memberships.map((row) => row.device as DeviceRow);
   const deviceIds = devices.map((device) => device.id);
 
   if (deviceIds.length === 0) {
+    lastOwnedRead = null;
     return [] as AddOneDevice[];
   }
 
-  const [claimedSessionsResponse, snapshots, historyMetrics] = await Promise.all([
-    supabase
-      .from("device_onboarding_sessions")
-      .select("id, device_id, claimed_at, created_at, finalized_at, flow_kind")
-      .eq("user_id", userId)
-      .eq("status", "claimed")
-      .order("claimed_at", { ascending: false, nullsFirst: false })
-      .order("created_at", { ascending: false }),
-    fetchLatestRuntimeSnapshots(deviceIds, { allowEmptyOnTransientFailure: false }),
-    fetchOwnedDeviceHistoryMetrics(devices),
-  ]);
-  if (
-    claimedSessionsResponse.error &&
-    !isMissingOnboardingFinalizationMessage(claimedSessionsResponse.error.message)
-  ) {
-    throw new Error(claimedSessionsResponse.error.message);
-  }
+  const isAsExpected = early !== null && deviceIds.every((id) => expectedIds.includes(id));
+  const [claimedSessions, snapshots, metricsResponse] = await (isAsExpected ? early : askAbout(deviceIds));
 
-  const claimedSessionRows = claimedSessionsResponse.error
-    ? []
-    : ((claimedSessionsResponse.data ?? []) as unknown as ClaimedOnboardingSessionRow[]);
+  const rows: OwnedBoardRows = {
+    claimedSessions,
+    currentUserName: currentUserProfile?.display_name ?? "AddOne User",
+    memberships,
+    metrics: readOwnedHistoryMetrics(devices, metricsResponse),
+    snapshots: await withNamedSnapshots(devices, snapshots),
+  };
 
   // Snapshot choice, truth boundary, metric fallbacks, sync state and the
   // pending-onboarding flag all live in device-row-mapping.
-  const mapped = mapOwnedDevices({
-    cache: deviceMappingCache,
-    claimedSessions: claimedSessionRows,
-    currentUserName,
-    memberships,
-    metrics: historyMetrics,
-    snapshots,
-  });
+  const mapped = mapOwnedDevices({ ...rows, cache: deviceMappingCache });
   deviceMappingCache = mapped.cache;
+  lastOwnedRead = { rows, userId };
   return mapped.devices;
 }
 
@@ -776,7 +832,7 @@ export async function fetchSharedBoards(userId: string) {
     }
 
     const [snapshots, metrics, ownerRowsResponse] = await Promise.all([
-      fetchLatestRuntimeSnapshots(deviceIds, { allowEmptyOnTransientFailure: false }),
+      fetchLatestRuntimeSnapshots(deviceIds),
       fetchSharedBoardHistoryMetrics(devices),
       supabase.rpc("list_shared_board_owners", {
         p_device_ids: deviceIds,
@@ -802,7 +858,7 @@ export async function fetchSharedBoards(userId: string) {
       memberships,
       metrics,
       owners: ownerRows,
-      snapshots,
+      snapshots: await withNamedSnapshots(devices, snapshots),
     });
     deviceMappingCache = mapped.cache;
     return mapped.boards;
@@ -1130,6 +1186,16 @@ export async function applyDeviceSettingsFromApp(deviceId: string, patch: Device
   );
 }
 
+/** What the board does after a check-in (send_board_art_from_app), a try-out of it, or its end. */
+export async function sendBoardArtFromApp(deviceId: string, choice: Record<string, Json>) {
+  const supabase = ensureSupabase();
+  const { data, error } = await callTimedDeviceAppRpc(
+    supabase.rpc("send_board_art_from_app", { p_choice: choice, p_device_id: deviceId }),
+  );
+
+  return assertData(error, data as { command_id: string; status: string }, "Failed to send this to the board.");
+}
+
 export async function enterWifiRecoveryFromApp(params: {
   deviceId: string;
   requestId: string;
@@ -1432,6 +1498,8 @@ export async function restoreBoardSnapshotToDeviceFromApp(params: {
 }
 
 const RESTORE_IN_FLIGHT_MS = 10 * 60_000;
+/** The board already has its days: nothing was sent, and there is nothing to wait for. */
+export const RESTORE_ALREADY_DONE = "ready";
 
 export async function restoreRecoveringBoardToDeviceFromApp(params: {
   deviceId: string;
@@ -1459,6 +1527,16 @@ export async function restoreRecoveringBoardToDeviceFromApp(params: {
     return { board_id: pending.data.board_id, command_id: pending.data.id, status: pending.data.status };
   }
 
+  // The board may have taken its days a moment ago. Sending them again would overwrite a press of its
+  // button since. Read after the commands: the server marks a restore as applied and the board as ready together.
+  const board = await supabase.from("devices").select("board_id, recovery_state").eq("id", params.deviceId).maybeSingle();
+  if (board.error) {
+    throw new Error(board.error.message || "Failed to check the board's restore.");
+  }
+  if (board.data?.recovery_state === "ready") {
+    return { board_id: board.data.board_id ?? "", command_id: null, status: RESTORE_ALREADY_DONE };
+  }
+
   const { data, error } = await supabase.rpc("restore_current_board_to_device_from_app", {
     p_device_id: params.deviceId,
     p_request_id: params.requestId,
@@ -1466,7 +1544,7 @@ export async function restoreRecoveringBoardToDeviceFromApp(params: {
 
   return assertData(
     error,
-    data as { board_id: string; command_id: string; status: string },
+    data as { board_id: string; command_id: string | null; status: string },
     "Failed to restore the board to this recovering device.",
   );
 }

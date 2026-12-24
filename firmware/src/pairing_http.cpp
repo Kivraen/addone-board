@@ -1040,29 +1040,10 @@ void Endpoint::session(const char* body, size_t length, Response& out) {
     sessionV2_(body, length, out);
     return;
   }
-  // Design 3.3: anything but an encrypted body, on a board that is not set
-  // up, is refused unread.
-  if (!board_.boardSetUp()) {
-    log_.line("setup over the hotspot: plaintext refused (pairing required)");
-    pairingRequired(out);
-    return;
-  }
-  sessionV1_(body, length, out);
-}
-
-void Endpoint::sessionV1_(const char* body, size_t length, Response& out) {
-  const ProvisioningCodec::Error error = ProvisioningCodec::parseProvision(body, length, request_);
-  if (error != ProvisioningCodec::Error::None) {
-    PairingCore::wipe(&request_, sizeof(request_));
-    sessionResponse(400, false, "retry", false, ProvisioningCodec::errorMessage(error), nullptr, out);
-    return;
-  }
-  if (!board_.provisioningAvailable()) {
-    PairingCore::wipe(&request_, sizeof(request_));
-    notAvailable(out);
-    return;
-  }
-  submit_(ProvisioningCore::Source::PlaintextHotspot, out);
+  // Anything but an encrypted body is refused unread, also on a board that is
+  // set up (until 2.2.0 such a board still took a readable Wi-Fi password).
+  log_.line("setup over the hotspot: plaintext refused (pairing required)");
+  pairingRequired(out);
 }
 
 void Endpoint::sessionV2_(const char* body, size_t length, Response& out) {

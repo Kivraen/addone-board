@@ -324,10 +324,7 @@ $$;
 -- ---------------------------------------------------------------------------
 --
 -- A key may be enrolled for a board with no identity only once the board's
--- current credential is at least enrolment_min_token_age_hours old. A
--- credential installed by someone racing the owner's setup session is
--- replaced as soon as the owner sets the board up again, long before it is
--- that old, so it can never be used to pin a key.
+-- current credential is at least enrolment_min_token_age_hours old.
 --
 -- token_installed_at is set on insert and whenever the hash changes, by a
 -- trigger, so no write path can replace the hash without resetting it.

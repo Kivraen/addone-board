@@ -4,8 +4,8 @@ begin;
 --
 --   send_problem_report(message, details)
 --     signed-in people only; 10 a day each and 100 a day in total, so nobody
---     can fill the database, the support mailbox or the daily mails of Brevo's
---     free plan (300, shared with the welcome mails). Of the details only the
+--     can fill the database, the support mailbox or the daily mails
+--     (shared with the welcome mails). Of the details only the
 --     five known keys are kept, each cut to 500 characters.
 --   The hourly job (brevo-lifecycle-sync?action=email_reports) emails each new
 --   report to support and marks it sent. It takes the least tried first and

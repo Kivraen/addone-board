@@ -1,11 +1,6 @@
 begin;
 
--- Close the sign-up gap (from PR 12, security review 2026-10).
---
--- AddOne signs people in with an emailed code only, but Supabase Auth still
--- accepts POST /auth/v1/signup with a password. Anyone could register another
--- person's email first; when that person later signs in with a code they land
--- in the same account, and the stranger's password still opens it.
+-- AddOne signs people in with an emailed code only.
 --
 -- This file removes passwords: a trigger clears any password written to
 -- auth.users, and the ones that exist are cleared. Supabase Auth itself writes
@@ -13,10 +8,9 @@ begin;
 -- v2.185.0), so writes are cleared, never refused: refusing would break
 -- sign-up.
 --
--- THE OTHER HALF IS A DASHBOARD SETTING. While "Confirm email" is off,
--- /signup also hands the stranger a session at once, and that session keeps
--- working after the real person signs in, whatever happens to the password
--- (checked against GoTrue v2.185.0). So, per project, in this order:
+-- THE OTHER HALF IS A DASHBOARD SETTING, and your own server needs it too:
+-- an account must not open before its email address is confirmed. Per
+-- project, in this order:
 --   1. put {{ .Token }} in the "Confirm signup" email template
 --      (supabase/templates/confirmation.html),
 --   2. turn on "Confirm email",

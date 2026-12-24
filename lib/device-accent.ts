@@ -1,11 +1,8 @@
-import { theme } from "@/constants/theme";
+import { accentOf } from "@/lib/accent";
 import { getMergedPalette } from "@/lib/board";
-import { AddOneDevice } from "@/types/addone";
+import type { AddOneDevice, SharedBoard } from "@/types/addone";
 
-export function getDeviceAccentColor(device?: AddOneDevice | null) {
-  if (!device) {
-    return theme.colors.accentAmber;
-  }
-
-  return getMergedPalette(device.paletteId, device.customPalette).dayOn;
+/** The accent of a board of mine or of someone else (lib/accent.ts). */
+export function boardAccent(board?: Pick<AddOneDevice | SharedBoard, "customPalette" | "paletteId"> | null) {
+  return accentOf(board ? getMergedPalette(board.paletteId, board.customPalette) : null);
 }

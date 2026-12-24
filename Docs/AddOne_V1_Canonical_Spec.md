@@ -42,7 +42,7 @@ Live project status lives in ROADMAP.md.
 - Timezone stays fixed until changed manually.
 - Device timezone remains the canonical schedule and reset timezone.
 - Any future viewer or display timezone must stay separate from the device timezone control.
-- Firmware 2.0.0 knows every IANA time zone. The app and the account setup are still bounded to:
+- A board whose snapshot carries `tz_table` (firmware 2.0.0 and later) knows every IANA time zone, and the app offers it all of them, by city or country. An older board runs an unknown name on Pacific time without saying so, so for it the app, and the account setup for every board, stay with:
   - `UTC`
   - `America/Los_Angeles`
   - `America/Denver`
@@ -58,6 +58,7 @@ Live project status lives in ROADMAP.md.
 - Day reset defaults to midnight local, with user-configurable reset time.
 - No formal skip/pause state in v1.
 - History editing changes daily cells only; weekly success/fail always auto-recomputes.
+- History names its dates: the selected column as a date range, with "This week" for the current one, and on a computer a date over every column. Each day says its own date to a screen reader.
 - In Simple, history can be edited by date from the habit start to today, at most 167 days back.
 - History edit is `live-only` and uses `Draft + Save`.
 - Device-affecting settings are also `live-only` and count as saved only after device confirmation.
@@ -69,6 +70,8 @@ Live project status lives in ROADMAP.md.
 - Cloud backup is `automatic` whenever the linked device is online.
 - Remote app completion is allowed only during a live device session.
 - If the device is offline remotely, the app is `read-only` for device-affecting actions.
+- `Offline` is only for a board that is away. On Home it is a button: a short sheet says to check the home's Wi-Fi first, then to replug the board, and offers `Reset Wi-Fi settings` above a white `OK`. Home has no `Reconnect board` button, so nobody resets a board only because the internet is out (the maintainer, 2026-12-24). A board that was reset keeps its button. When the phone has no internet or the server does not answer, Home says `No connection`, shows the last days and holds the check-in.
+- A day that is done looks done in both cases. A check-in made without a connection is not sent later.
 - The app projects the current logical board from the latest confirmed runtime snapshot plus the device's `timezone`, `reset time`, and `week start`.
 - If a live board is projected ahead of the latest snapshot, the app should request one fresh runtime snapshot and keep today control locked until it settles.
 - Online device delivery should use a `realtime command transport`, not periodic polling as the primary path.
@@ -83,12 +86,12 @@ Live project status lives in ROADMAP.md.
 - `People` (was `Friends`) is how boards are shared (decided 2026-12-23, replaces share codes and the invite link; part of the release being prepared, live once the server's community switch is on):
   - Anyone can follow anyone. There is no separate sign-up, no handle to pick and no request to approve.
   - Two tabs: `Following` (boards of the people you follow) and `Everyone` (the boards shown to everyone, latest active first, without the people you already follow: those are under `Following`). Next to them, how many people you follow and how many follow you, each opening its list.
-  - `Everyone` leaves out your own boards, also in its search (the maintainer, 2026-12-23), boards with no lit day and boards not active for 21 weeks. Every board there is one full card.
+  - `Everyone` leaves out your own boards, also in its search (the maintainer, 2026-12-23), boards with no lit day and boards not active for 21 weeks. Every board there is one full card: the person and `Follow` on top, then the board, the habit below it, in the same order as under `Following` (the maintainer, 2026-12-24).
   - Every person in People is shown with their @username, because two people can share a name (the maintainer, 2026-12-23).
-  - `Following` starts with who has checked in today: "29 of 50 checked in today", four people on a phone, and all of them, checked in and not yet, when it is opened. Up to four boards are full cards. With more, the latest check-in is a full card (two on a computer) and the others are one line each; from ten boards there is a search. "Today" is the day the board shows as today; for a board that hasn't been heard from since, it doesn't count.
+  - `Following` starts with who has checked in today, from four people on (with fewer, the cards say it; the maintainer, 2026-12-24): "29 of 50 checked in today", four people on a phone, and all of them, checked in and not yet, when it is opened. Up to four boards are full cards. With more, the latest check-in is a full card (two on a computer) and the others are one line each; from ten boards there is a search. "Today" is the day the board shows as today; for a board that hasn't been heard from since, it doesn't count.
   - Search in `Everyone` finds any shown board by its owner's name, @username or habit (with an @ in front, only usernames), also the ones left out of the list. Hidden boards are never found.
-  - People who had a board before this are asked once, `Show your board to everyone?`. Their boards stay hidden until they say yes.
-  - A new person's first board is shown, and setup says so in one line. The answer holds for boards added later. Any board can be hidden or shown in its settings.
+  - Someone with a board who hasn't said yet who sees it is asked once, `Show your board to everyone?`. The question is the whole People page: nothing of other people is read or shown before the answer, also on a page opened by a link (the maintainer, 2026-12-24). Their boards stay hidden until they say yes. Either answer opens People. Someone without a board isn't asked.
+  - A new person's first board is shown, and setup says so in one line. The answer holds for boards added later. Any board can be hidden or shown later, from Profile (`Who sees your board`) or its settings.
   - When A follows B, B sees A's boards, also when they are hidden from everyone else. The app says so before every follow by someone with a hidden board. When A unfollows B, that ends. Boards added or shown later reach the people who follow their owner.
   - Hiding a board keeps its followers; the owner can remove one follower or all of them. Block and report work on every person.
   - A new follow starts with `Flash my board when they complete` on and an animation picked at random for that person (the maintainer, 2026-12-23). The follower can change the animation, speed and time, or turn it off, on that person's page. A later board of the same person takes those settings, and starts off when any of their boards is off. Follows from before keep theirs. A board plays at most 20 flashes in 24 hours, at most 5 from one person, none from 22:00 to 7:00 in its own time zone, and none while its own switch is off. Trying an animation in the app works at any hour.
@@ -125,10 +128,11 @@ Live project status lives in ROADMAP.md.
 - First-user v1 stores one active Wi-Fi profile only. Rejoining Wi-Fi replaces the previous credentials instead of keeping a saved multi-network list. From R5 firmware the new network replaces the old one only after the claim made over it succeeds.
 - Wi-Fi recovery can be started either:
   - from the app while the device is still online
-  - by holding the main button for `5 seconds` while the device is already running
+  - by holding the main button for `5 seconds` while the device is already running. The app says so as the first step of "Reset Wi-Fi settings" ("Reconnect your board" after a factory reset). Before that, the sheet behind "Offline" tells the owner to check the Wi-Fi and to replug the board
 - A boot-time hold of 5 to 10 s also opens Wi-Fi recovery; 10 s or more is the factory reset (timings above).
 - Cloud failure alone must never trigger AP mode.
-- AP should time out after about `10 minutes idle`. Not confirmed in code: no idle timeout was found in the firmware before R5. From R5 firmware a hotspot on a board that is set up closes after 5 minutes with nobody using it, unless the owner opened it (button or app).
+- AP should time out after about `10 minutes idle`. From R5 firmware a hotspot on a board that is set up closes after 5 minutes with nobody using it; one the owner opened (button or app) never closed by itself up to firmware 2.2.0, and closes after 10 minutes without a phone from 2.2.1.
+- The owner can cancel Wi-Fi recovery with one short press of the button (from firmware 2.2.1; not while a code shows or a new network is being tried). The board goes back to its saved Wi-Fi; the press is not a check-in.
 - First-user v1 requires Wi-Fi during first setup.
 - After onboarding, the device itself must continue working locally even if Wi-Fi is later lost.
 - After onboarding, a provisioned device with valid RTC time must boot straight into normal tracking even if Wi-Fi is unavailable.
@@ -288,7 +292,7 @@ Old app v1.0.2:
 - Real device/account data reads and onboarding-session queries now exist against staging.
 - Cloud mode now drives the main board from live device/account data, while demo mode remains as a deliberate mock fallback.
 - The app now invalidates live board/share queries from Supabase realtime changes so firmware-originated updates can surface without manual refresh.
-- `device_runtime_snapshots` are now in Supabase realtime publication, with only a light self-heal refetch kept in the app as backup.
+- `device_runtime_snapshots` are now in Supabase realtime publication, with only a light self-heal refetch kept in the app as backup. People reads again every 5 minutes for that. For each board the app reads the newest 3 snapshots, and all of them only when the one named by the device row is not among those.
 - `People` shows other people's boards read-only (see above). The released app (1.0.x) still uses share codes.
 - Device cloud sync RPCs for claim redemption, heartbeat, command pull/ack, runtime snapshot upload, runtime refresh request, history draft apply, and live settings apply now exist in staging schema.
 - The app now applies optimistic board/history updates immediately for cloud-backed actions.
@@ -318,8 +322,6 @@ Old app v1.0.2:
   - reconcile the leftover dedicated `/history` route with the currently surfaced inline board editor so the shipped UX and docs match
 - Onboarding and recovery now use the device-side Wi-Fi scan list with hidden-network manual fallback, but they still need continued polish against real devices and real routers.
 - Nearby AP maintenance currently covers setup and Wi-Fi recovery only, which is the intended first-user v1 scope.
-- Auth is still staging-grade `email OTP`; branded mail, production redirect configuration, and optional Google/password login remain future work.
-- Production broker hardening and release deployment shape are not finished; the current broker/gateway path is still staging/development oriented.
 - The app shell still exposes placeholder non-final surfaces, especially the visible `Friends` tab, and those should be turned into real product flow before first-user beta ships.
 - Rewards and reminders are still out of scope for first-user v1 unless we explicitly bring them in. Several boards per account (up to 5) are in scope since 2026-12-13.
 
@@ -341,8 +343,3 @@ Old app v1.0.2:
    - calmer copy
    - stronger pending/error states
    - real-world Wi-Fi validation
-4. Promote the current staging stack into a production-ready beta shape:
-   - hosted broker + gateway validation
-   - branded auth email
-   - beta deployment hardening
-   - release hardening

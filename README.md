@@ -54,6 +54,8 @@ Kivraen
 - **One press a day.** The button marks today. Press again to undo it.
 - **Two ways to count.** *Goal*, as in the drawing above, gives each week a column. The bottom light turns green when you reach the number of days you chose, and red-orange when the week ends without it. The setup suggests this, with three days a week. *Simple* lights one square per day, with no goal to reach.
 - **Shows up in the app.** See your days anywhere, fix one you forgot, change the habit, the goal, the colours and the brightness. A press on the board shows up in the app, and a change in the app reaches the board.
+- **Celebrates with you.** A short animation plays when you mark the day, a bigger one when you reach the week's goal. If you like, a piece of art then stays until the next day. Pick one in the app, take a new one each day, or draw your own.
+- **On your Home Screen and Lock Screen.** The iPhone app has widgets for the board and this week's count.
 - **See how others are doing.** Follow anyone, with no codes and no requests. A new board is shown to everyone on AddOne, and the setup tells you so. Hide yours whenever you like. [Who sees what](SECURITY.md#who-sees-your-board)
 - **Works without all that.** You can set a board up with no account. On your home Wi-Fi it then has a small page of its own for the basics. Without Wi-Fi it just counts.
 
@@ -98,7 +100,7 @@ Built one, or stuck halfway? Post it in [Discussions](../../discussions). Differ
 | **The 3D model, print files and wiring** | Checked on a computer. The wiring follows the boards I built. Nobody has printed or built this exact version yet: the guide lists [what nobody has tested](hardware/README.md#what-nobody-has-tested-yet), so print the small test pieces first |
 | **Without an account: the board's page on your home Wi-Fi** | Worked on a real board, from a phone and a laptop, in one home and for a short time. Read [what protects it](SECURITY.md#on-your-home-wi-fi) |
 | **Joining an account, and the app** | Worked on a real board on 23 December 2026. It joined an account from the setup page by itself. A press on the button showed in the app, and a change in the app reached the board, each within about a second. That was one board, on one evening |
-| **Updates over the internet** | One of the first boards went from version 1.0.0 to 2.0.0 this way and kept its habit, settings and days. It got a smaller build, made for those boards. In 2.0.0 an update can get stuck: tap Install once, unplug the board and plug it in again. This is fixed since 2.1.3, but no board has updated from 2.1.3 to a later version yet. Nobody has pulled the plug on a real board during an update |
+| **Updates over the internet** | One of the first boards went from version 1.0.0 to 2.0.0 this way and kept its habit, settings and days. It got a smaller build, made for those boards. Another one went from 2.1.3 to 2.2.0 and then to 2.2.1, and kept its days each time. The full build, the one you install here, went onto one board this way too, as version 2.2.0. In 2.0.0 an update can get stuck: tap Install once, unplug the board and plug it in again. Nobody has pulled the plug on a real board during an update |
 | **The app in a browser** | Tried in Chrome on a Mac. Android phones, Safari and Firefox are not tried |
 | **The iPhone app** | The App Store version shows and controls a board that is in your account. Version 2.0.1 also added a board: one of the first boards, erased and with the firmware from here, joined a home Wi-Fi and an account from an iPhone. That was one board, once, with the test version of 2.0.1. The firmware itself goes on over USB, with the setup page. Nobody has built the app from this copy yet |
 | **Following people** | New, and nobody has used it for long yet. It is in the browser app, and in the iPhone app since version 2.0.1 |
@@ -148,7 +150,7 @@ The board is always right about its own days. The server keeps a copy of what th
 
 ## Work on the code
 
-You need Node 22.
+You need Node 22 (22.13 or newer) or Node 24 (24.3 or newer).
 
 ```sh
 npm ci                           # it lists known problems in packages; you can go on

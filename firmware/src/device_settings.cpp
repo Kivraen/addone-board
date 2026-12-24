@@ -36,6 +36,40 @@ uint8_t lerpBrightness(uint8_t from, uint8_t to, float amount) {
 }
 } // namespace
 
+void DeviceSettingsSyncPayload::read(JsonObjectConst from) {
+  hasAmbientAuto = !from["ambient_auto"].isNull();
+  hasBrightness = !from["brightness"].isNull();
+  hasDayResetTime = !from["day_reset_time"].isNull();
+  hasName = !from["name"].isNull();
+  hasPaletteCustom = from.containsKey("palette_custom") && from["palette_custom"].is<JsonObjectConst>();
+  hasPalettePreset = !from["palette_preset"].isNull();
+  hasRewardEnabled = !from["reward_enabled"].isNull();
+  hasRewardTrigger = !from["reward_trigger"].isNull();
+  hasRewardType = !from["reward_type"].isNull();
+  hasTimezone = !from["timezone"].isNull();
+  hasWeeklyTarget = !from["weekly_target"].isNull();
+  hasWeeklyTargetEffectiveWeekStart = !from["weekly_target_effective_week_start"].isNull();
+
+  ambientAuto = hasAmbientAuto ? from["ambient_auto"].as<bool>() : true;
+  rewardEnabled = hasRewardEnabled ? from["reward_enabled"].as<bool>() : false;
+  dayResetTime = from["day_reset_time"] | "";
+  name = from["name"] | "";
+  paletteCustomJson = "";
+  if (hasPaletteCustom) serializeJson(from["palette_custom"], paletteCustomJson);
+  palettePreset = from["palette_preset"] | "";
+  rewardTrigger = from["reward_trigger"] | "";
+  rewardType = from["reward_type"] | "";
+  timezone = from["timezone"] | "";
+  weeklyTargetEffectiveWeekStart = from["weekly_target_effective_week_start"] | "";
+  brightness = hasBrightness ? from["brightness"].as<uint8_t>() : 70;
+  weeklyTarget = hasWeeklyTarget ? from["weekly_target"].as<uint8_t>() : Config::kDefaultWeeklyMinimum;
+}
+
+bool DeviceSettingsSyncPayload::any() const {
+  return hasAmbientAuto || hasRewardEnabled || hasDayResetTime || hasName || hasPaletteCustom || hasPalettePreset ||
+         hasRewardTrigger || hasRewardType || hasTimezone || hasBrightness || hasWeeklyTarget;
+}
+
 void DeviceSettingsStore::begin(bool inUse) {
   saveFirstLook_(inUse);
   load_();

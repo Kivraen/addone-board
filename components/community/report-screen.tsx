@@ -60,7 +60,7 @@ export function CommunityReportScreen() {
       ) : result === "ok" ? (
         <StateCard
           actionLabel="Done"
-          body="Thanks. A person reads every report within 24 hours. They aren’t told who sent it."
+          body="Thanks. We look at reports as soon as we can, usually within 24 hours. The person isn’t told who sent it."
           icon="checkCircle"
           onAction={back}
           title="Report sent"

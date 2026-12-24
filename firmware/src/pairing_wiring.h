@@ -125,7 +125,10 @@ public:
   void provisioningAccepted();
   // Every setup tick, before the LEDs: drops counted presses; a Short timed
   // release reaches the core only through pressMayReachCore(). Never grants.
-  void setupTick(uint32_t longHoldMs);
+  // True for a short press that belongs to no pairing: none is running, and
+  // the last one ended at least kPressGuardMs before the button went down, so
+  // a press meant for a code that just went away does nothing.
+  bool setupTick(uint32_t longHoldMs, uint32_t nowMs);
   // What to draw now; `digits` is filled for Code.
   Visual visual(bool failureFlash, bool portalReady, bool hotspotRunning, uint8_t digits[PairingCore::kCodeDigits]);
   // After the LEDs drew `visual` at `nowMs` (S2: the first draw of a code).
@@ -141,6 +144,8 @@ private:
   Port& port_;
   bool codeDrawn_ = false;
   uint32_t codeDrawnAtMs_ = 0;
+  bool pairingSeen_ = false;
+  uint32_t pairingSeenAtMs_ = 0;
   uint8_t drawnDigits_[PairingCore::kCodeDigits];
 };
 

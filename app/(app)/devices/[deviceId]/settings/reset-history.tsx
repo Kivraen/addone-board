@@ -8,6 +8,7 @@ import { GoalPicker } from "@/components/settings/goal-picker";
 import { HabitFields } from "@/components/settings/habit-fields";
 import { Button } from "@/components/ui/button";
 import { useDeviceActions } from "@/hooks/use-devices";
+import { plainProblem } from "@/lib/device-command-messages";
 import { resolveBoardMode } from "@/lib/board";
 import { boardSupportsModes } from "@/lib/board-recipe";
 import { deviceSettingsPath } from "@/lib/device-routes";
@@ -67,7 +68,7 @@ export default function ResetHistoryRoute() {
     } catch (error) {
       showProblem(
         "The new habit didn’t start",
-        error instanceof Error ? error.message : "Check that the board is online and try again.",
+        plainProblem(error, "Check that the board is online and try again."),
         error,
       );
     }

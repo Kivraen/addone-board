@@ -25,7 +25,8 @@ export const FAKE_SCENARIOS = [
   "new_board", // the same with today's firmware: every step, with or without an account (the practice copy starts here)
   "update", // AddOne board on an older version: update without erase
   "same", // already on this version: nothing to write, reinstall offered
-  "newer", // board newer than the page: refused unless Start fresh
+  "own_firmware", // the owner's own build (-mine), lower number: it stays, replacing is a choice
+  "newer", // a set-up board newer than the page: it stays, its Wi-Fi can change
   "unknown_data", // data from other firmware, same layout: keep or erase
   "other_layout", // other firmware and another partition layout: erase required
   "test_id", // AddOne board with a dev identity: warning
@@ -125,7 +126,7 @@ const ON_RELEASE: ReadonlySet<string> = new Set([
 ]);
 const NO_ACCOUNT: ReadonlySet<string> = new Set(["new_board", "no_account", "no_account_again", "no_account_date_check", "no_account_no_clock", "no_account_storage_failed", "no_account_wrong_password"]);
 // Boards that are set up (an owner, an operating token, a saved network).
-const SET_UP: ReadonlySet<string> = new Set(["update", "same", "other_account", "wrong_password_saved", "unfinished", "unfinished_days"]);
+const SET_UP: ReadonlySet<string> = new Set(["update", "same", "newer", "own_firmware", "other_account", "wrong_password_saved", "unfinished", "unfinished_days"]);
 
 // The firmware's refusal text per server reason
 // (ProvisioningService::claimRefusalMessage, firmware/src/provisioning_service.cpp).
@@ -188,9 +189,10 @@ export interface FakeBoardOptions {
   random?: () => number;
 }
 
-export const FAKE_RELEASE_VERSION = "2.1.3";
+export const FAKE_RELEASE_VERSION = "2.2.1";
+const OWN_VERSION = "1.0.9-mine.1";
 const OLDER_VERSION = "1.0.2";
-const NEWER_VERSION = "2.2.0";
+const NEWER_VERSION = "2.3.0";
 export const FAKE_UID = "AK_FAKE0123456789ABCDEF01";
 
 const encoder = new TextEncoder();
@@ -349,7 +351,7 @@ export async function createFakeBoard(options: FakeBoardOptions = {}): Promise<F
       flashState.storage = usedStorage();
       flashState.version =
         options.version ??
-        (scenario === "same" || ON_RELEASE.has(scenario) ? FAKE_RELEASE_VERSION : scenario === "newer" ? NEWER_VERSION : OLDER_VERSION);
+        (scenario === "same" || ON_RELEASE.has(scenario) ? FAKE_RELEASE_VERSION : scenario === "newer" ? NEWER_VERSION : scenario === "own_firmware" ? OWN_VERSION : OLDER_VERSION);
   }
   const world = {
     chipId: "02:00:00:ad:d0:01",

@@ -7,16 +7,17 @@ import { CommunityScreen, LoadingCard, Notice } from "@/components/community/com
 import { SettingsGroup, SettingsSwitchRow } from "@/components/settings/device-settings-scaffold";
 import { useAuth } from "@/hooks/use-auth";
 import { useEmailPreferences } from "@/hooks/use-email-preferences";
+import { plainProblem } from "@/lib/device-command-messages";
 import { showToast } from "@/lib/dialog";
 import { triggerPrimaryActionFailureHaptic, triggerPrimaryActionSuccessHaptic } from "@/lib/haptics";
 import { EmailPreferencesUpdate } from "@/types/addone";
 
 function buildDefaultDraft(): EmailPreferencesUpdate {
   return {
-    allNonServiceEmailEnabled: true,
-    boardProgressEnabled: true,
-    habitCoachingEnabled: true,
-    productNewsEnabled: true,
+    allNonServiceEmailEnabled: false,
+    boardProgressEnabled: false,
+    habitCoachingEnabled: false,
+    productNewsEnabled: false,
   };
 }
 
@@ -108,7 +109,7 @@ export default function EmailPreferencesRoute() {
       {isLoading ? (
         <LoadingCard label="Loading email preferences" />
       ) : error ? (
-        <Notice text={error instanceof Error ? error.message : "Email preferences could not be loaded."} tone="error" />
+        <Notice text={plainProblem(error, "Email preferences could not be loaded. Open this page again.")} tone="error" />
       ) : (
         <>
           {saveError ? <Notice text={saveError} tone="error" /> : null}

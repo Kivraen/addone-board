@@ -49,6 +49,7 @@ export default function DeviceSettingsRoutineRoute() {
             target={settings.draft.weeklyTarget}
           />
           <DeviceTimezonePicker
+            board={device}
             disabled={settings.isSavingSettings}
             errorText={settings.validation.timezone ?? null}
             onChange={(nextTimezone) => settings.setDraftPatch({ timezone: nextTimezone })}

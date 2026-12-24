@@ -33,13 +33,14 @@ Exact formats: [the contract between board and server](AddOne_Device_Cloud_Contr
 | `apply_device_settings`, `apply_board_recipe` | changes settings, or the mode and its start date |
 | `reset_history`, `restore_board_backup`, `factory_reset` | starts over, or puts saved days back |
 | `play_friend_celebration` | shows a friend's board for a moment |
+| `apply_board_art` | optional, only for a board that reports `art_caps`: what it shows after a check-in |
 | `request_runtime_snapshot`, `enter_wifi_recovery`, `begin_firmware_update` | sends its state, opens its setup Wi-Fi, looks for an update |
 
 The same command can arrive twice, and must then count once. A command the board can't do gets the answer `failed`; it is never ignored.
 
 **Settings.** The board reports only names and values the contract knows. Keep your own extra settings on the board, under your own storage name, and don't send them. A colour set of your own: report `palette_preset` as one of `classic`, `amber`, `ice`, `rose`, and send your colours in `palette_custom` (`dayOn`, `weekSuccess`, `weekFail`).
 
-**Version.** Name a changed firmware `2.1.4-mine.1` (`ADDONE_FIRMWARE_VERSION` in `platformio.ini`): a board with `-mine` in its version never takes our updates over the internet. Never go below 2.0.0; `2.0.0-mine.1` counts as below.
+**Version.** Name a changed firmware `2.2.2-mine.1` (`ADDONE_FIRMWARE_VERSION` in `platformio.ini`): a board with `-mine` in its version never takes our updates over the internet, and the setup page leaves it as it is unless you choose to replace it. Never go below 2.0.0; `2.0.0-mine.1` counts as below.
 
 ## Which files that is
 
@@ -54,16 +55,15 @@ The same command can arrive twice, and must then count once. A command the board
 | The local day | `time_zone`, `time_zone_table`, `time_service`, `clock_keeper` |
 | Where storage sits | `firmware/partitions/addone_ota_v2.csv` |
 
-Two files are mixed:
+Three files are mixed:
 
 - **`firmware_app.cpp`** is the main program. Most of it is yours. The functions that build and send the messages, carry out commands, and join or reset are core; they are named in `tools/firmware-core/core.json`.
 - **`firmware/include/config.h`**: pins, brightness and times are yours. `kHardwareProfile`, `kPanelRows`, `kPanelCols`, `kDaysPerWeek` and `kWeeks` stay.
-
-`device_settings` is yours to add to. Keep the settings it has, with their names and values.
+- **`device_settings`** is yours to add to, except `DeviceSettingsSyncPayload::read`, which reads a settings message. Keep the settings it has, with their names and values.
 
 ## What is free
 
-Everything else: what the lights show and how (`board_renderer`, `board_transition`, `reward_engine`), colours, brightness, the button's extra gestures, sounds, sensors, more screens, the board's own Wi-Fi page, pins, the case, and features nobody has thought of. Put a new feature in its own file and call it from `firmware_app.cpp` in one place. That keeps later updates easy.
+Everything else: what the lights show and how (`board_renderer`, `board_transition`, `checkin_animation`, `board_art`), colours, brightness, the button's extra gestures, sounds, sensors, more screens, the board's own Wi-Fi page, pins, the case, and features nobody has thought of. Put a new feature in its own file and call it from `firmware_app.cpp` in one place. That keeps later updates easy.
 
 One caution: the network code runs beside the lights. A feature that makes the loop wait, or uses up the memory, breaks the core without touching it.
 

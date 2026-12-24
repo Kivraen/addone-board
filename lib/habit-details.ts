@@ -1,9 +1,7 @@
 export const DEFAULT_HABIT_NAME = "Main habit";
-export const DEFAULT_MINIMUM_GOAL = "Do the smallest version that still counts.";
 export const DEFAULT_WEEKLY_TARGET = 3;
 export const HABIT_NAME_MAX_LENGTH = 40;
 export const MINIMUM_GOAL_MAX_LENGTH = 64;
-export const MINIMUM_GOAL_PLACEHOLDER = DEFAULT_MINIMUM_GOAL;
 
 // Names the firmware ships with out of the factory or writes when it has no
 // user-configured habit yet. Treated as placeholders on the Home screen so a
@@ -34,11 +32,6 @@ export function normalizeMinimumGoalForSave(value?: string | null) {
   return normalized(value);
 }
 
-export function resolveMinimumGoalDraft(value?: string | null) {
-  const trimmed = normalizeMinimumGoalForSave(value);
-  return trimmed || DEFAULT_MINIMUM_GOAL;
-}
-
 // Display-ready label for the Home hero title. Returns the user's habit name
 // if it's real, or DEFAULT_HABIT_NAME if the value is blank or a known
 // firmware placeholder ("AddOne", "add1", etc). Keeps a never-empty title
@@ -47,12 +40,7 @@ export function homeHabitNameLabel(value?: string | null) {
   return resolveHabitNameDraft(value);
 }
 
-// Display-ready subtitle for the Home hero. Returns the user's daily goal
-// if set, or DEFAULT_MINIMUM_GOAL as a gentle prompt otherwise. Previously
-// returned null (no subtitle shown) — the empty slot read as "unfinished"
-// after a user landed on Home with habit data never configured. A sensible
-// default here makes a skipped habit step forgiving.
+// The line under the name on Home: the person's own words, or nothing.
 export function homeMinimumGoalLabel(value?: string | null) {
-  const trimmed = normalizeMinimumGoalForSave(value);
-  return trimmed || DEFAULT_MINIMUM_GOAL;
+  return normalizeMinimumGoalForSave(value);
 }

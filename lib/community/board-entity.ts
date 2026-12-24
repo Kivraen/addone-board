@@ -18,7 +18,8 @@
 // firmware before 2.0.0 does (judgesStartWeekFromStartDate in lib/board.ts).
 
 import { paletteById } from "@/constants/palettes";
-import { addLocalDays } from "@/lib/board-layout";
+import { buildDayLookup, isSimpleBoard, resolveSimpleAnchor } from "@/lib/board";
+import { addLocalDays, daysBetween, simpleDateForCell } from "@/lib/board-layout";
 import { parseDayLog } from "@/lib/board-recipe";
 import {
   CELEBRATION_TRANSITION_OPTIONS,
@@ -98,6 +99,44 @@ export function communityBoardEntity(board: CommunityBoard): SharedBoard | null 
     anchorDate: mode === "simple" ? board.anchorDate : null,
     dayLog: mode === "simple" ? parseDayLog(board.dayLog)?.days ?? null : null,
   };
+}
+
+/** The dates of the lit days the board shows: 21 weeks of a Goal board, 21 columns of eight days of a Simple one. */
+function litDates(board: SharedBoard, dateGrid: string[][]): string[] {
+  if (!isSimpleBoard(board)) {
+    return dateGrid.flatMap((week, weekIndex) => week.filter((_, dayIndex) => board.days[weekIndex]?.[dayIndex]));
+  }
+  const isLit = buildDayLookup(board);
+  const anchor = resolveSimpleAnchor(board);
+  return Array.from({ length: 21 * 8 }, (_, cell) => simpleDateForCell({ anchor, col: Math.floor(cell / 8), row: cell % 8, today: board.logicalToday }))
+    .filter((date): date is string => date !== null && date <= board.logicalToday && isLit(date));
+}
+
+/**
+ * How long someone has kept at it, from the lights on the board: "54 days",
+ * "in 9 weeks". The weeks run from the first lit one to the present one, also
+ * when the board hasn't reported for a while: an old picture must not say
+ * "this week". Never a total since the first day. Null while nothing is lit.
+ */
+export function keptUp(board: SharedBoard, now = new Date()): { days: string; weeks: string } | null {
+  const weekStart = board.dateGrid?.[0]?.[0];
+  let lit: number;
+  let weeks: number;
+  if (board.dateGrid && weekStart) {
+    const dates = litDates(board, board.dateGrid);
+    const mine = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    // One day of difference can be the time zones.
+    const present = daysBetween(board.logicalToday, mine) > 1 ? mine : board.logicalToday;
+    const weekOf = (date: string) => Math.floor(daysBetween(weekStart, date) / 7);
+    const first = dates.reduce((earliest, date) => (date < earliest ? date : earliest), present);
+    lit = dates.length;
+    weeks = weekOf(present) - weekOf(first) + 1;
+  } else {
+    lit = board.days.flat().filter(Boolean).length;
+    weeks = board.days.reduce((last, week, weekIndex) => (week.some(Boolean) ? weekIndex + 1 : last), 1);
+  }
+  if (lit === 0) return null;
+  return { days: lit === 1 ? "1 day" : `${lit} days`, weeks: weeks === 1 ? "this week" : `in ${weeks} weeks` };
 }
 
 /**

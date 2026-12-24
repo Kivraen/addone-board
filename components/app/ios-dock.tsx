@@ -1,6 +1,6 @@
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { Portal, PortalHost, PortalProvider } from "@gorhom/portal";
-import type { BottomTabBarProps } from "@react-navigation/bottom-tabs";
+import type { BottomTabBarProps } from "expo-router/js-tabs";
 import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
 import { LinearGradient } from "expo-linear-gradient";
 import { Tabs } from "expo-router";
@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Icon } from "@/components/ui/icon";
 import { theme } from "@/constants/theme";
+import { useAccent } from "@/hooks/use-accent";
 import type { PrimaryActionState } from "@/components/ui/primary-action-button";
 
 const glass = isLiquidGlassAvailable();
@@ -26,10 +27,11 @@ const dockCorner = 16;
 const tabInset = 4;
 export const dockInset = (bottom: number) => Math.max(12, bottom - 8);
 
-export function Dock({ state, navigation, requests }: BottomTabBarProps & { requests: number }) {
+export function Dock({ emitter, navigateToTab, requests, state }: BottomTabBarProps & { requests: number }) {
   const { width } = useWindowDimensions();
-  const { bottom } = useSafeAreaInsets();
-  const primary = theme.colors.accentSuccess;
+  // The iPhone Duo has its status bar at one side: the bar keeps to the middle of the page, not the screen.
+  const { bottom, left, right } = useSafeAreaInsets();
+  const primary = useAccent();
   const base = theme.colors.bgBase;
   const inset = Math.round(Math.min(width, 520) * 0.06);
   return (
@@ -42,6 +44,8 @@ export function Dock({ state, navigation, requests }: BottomTabBarProps & { requ
         bottom: 0,
         alignItems: "center",
         paddingBottom: dockInset(bottom),
+        paddingLeft: left,
+        paddingRight: right,
       }}
     >
       <PortalHost name="check-in-feedback" />
@@ -63,6 +67,7 @@ export function Dock({ state, navigation, requests }: BottomTabBarProps & { requ
       >
         <GlassView
           colorScheme="dark"
+          role={process.env.EXPO_OS === "web" ? "tablist" : undefined}
           style={{
             flex: 1,
             maxWidth: 292,
@@ -88,12 +93,13 @@ export function Dock({ state, navigation, requests }: BottomTabBarProps & { requ
                 key={route.key}
                 accessibilityRole="tab"
                 accessibilityState={{ selected }}
+                aria-selected={selected}
                 accessibilityLabel={badge ? `People, ${requests} new` : item[0]}
                 onPress={() => {
-                  const e = navigation.emit({ type: "tabPress", target: route.key, canPreventDefault: true });
-                  if (!selected && !e.defaultPrevented) navigation.navigate(route.name, route.params);
+                  const e = emitter.emit({ type: "tabPress", target: route.key, canPreventDefault: true });
+                  if (!selected && !e.defaultPrevented) navigateToTab(route.key);
                 }}
-                onLongPress={() => navigation.emit({ type: "tabLongPress", target: route.key })}
+                onLongPress={() => emitter.emit({ type: "tabLongPress", target: route.key })}
                 style={({ pressed }) => ({
                   flex: 1,
                   alignItems: "center",
@@ -146,6 +152,7 @@ export function IosTabs({ requests }: { requests: number }) {
       <Tabs
         backBehavior="initialRoute"
         screenOptions={{
+          // At once, as Apple's own tab bars do: the "fade" here first drops the old page and goes dark for a moment.
           animation: "none",
           freezeOnBlur: false,
           headerShown: false,
@@ -165,6 +172,8 @@ export function IosTabs({ requests }: { requests: number }) {
 // Keeping its host mounted leaves the navigation history alone during a check-in.
 type DockActionProps = {
   state: PrimaryActionState;
+  /** Today is done: said also while it can't be undone. */
+  doneToday: boolean;
   habit: string;
   locked: boolean;
   onPress: () => void;
@@ -179,24 +188,25 @@ export function DockAction(props: DockActionProps) {
 }
 
 // Keep animation ownership inside the mounted host, including during Fast Refresh.
-function DockButton({ state, habit, locked, onPress }: DockActionProps) {
+function DockButton({ state, doneToday, habit, locked, onPress }: DockActionProps) {
   const { width } = useWindowDimensions();
+  const accent = useAccent();
   const done = state === "done";
   const busy = state === "applying";
   const disabled = locked || busy || state === "disabled";
-  const color = disabled ? "#C0C2C4" : done ? "#AAF6CD" : "#141516";
+  const color = disabled ? "#C0C2C4" : done ? accent : "#141516";
   const depth = useSharedValue(0);
   const push = useAnimatedStyle(() => ({
     transform: [{ translateY: depth.value * 1 }, { scale: 1 - depth.value * 0.024 }],
   }));
   const ready = !done && !disabled;
-  const title = busy ? "Saving" : done ? "Undo" : "Check in";
+  const title = busy ? "Saving" : done ? "Undo" : state === "disabled" && doneToday ? "Done" : "Check in";
   return (
     <Pressable
       disabled={disabled}
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={busy ? "Waiting for the board" : done ? "Undo check-in" : "Check in"}
+      accessibilityLabel={busy ? "Waiting for the board" : done ? "Undo check-in" : title === "Done" ? "Checked in" : "Check in"}
       accessibilityHint={"Your habit, " + habit}
       accessibilityState={{ busy, disabled }}
       onPressIn={() => {
@@ -269,7 +279,6 @@ export function DockFeedback({ message }: { message: string }) {
         }}
       >
         <Text
-          accessibilityLiveRegion="polite"
           style={{ fontSize: 15, fontWeight: "500", color: theme.colors.textPrimary }}
         >
           {message}

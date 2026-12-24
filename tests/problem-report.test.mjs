@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
+import ts from "typescript";
+
 import { NEW_HABIT_STARTED_MESSAGE } from "../lib/device-command-messages.ts";
 import { createFailureLog } from "../lib/observability/failures-core.ts";
 import { isExpectedFailure, redactText, scrubBreadcrumb, scrubEvent } from "../lib/observability/privacy-core.ts";
@@ -166,4 +168,30 @@ test("a browser build sends errors only when told where, and only a public addre
   assert.throws(() => readErrorReports("https://abc@evil.example/42"));
   assert.match(webAppCsp("https://a.co", { reports: "https://o1.ingest.us.sentry.io" }), /wss:\/\/a\.co https:\/\/o1\.ingest\.us\.sentry\.io;/);
   assert.doesNotMatch(webAppCsp("https://a.co"), /sentry/);
+});
+
+test("the browser version sends its reports without taps, addresses or a page's own address", async () => {
+  const source = (await readFile(new URL("../lib/observability/sentry-sdk.web.ts", import.meta.url), "utf8"))
+    .replace(/^import .*$/gm, "")
+    .replace('require("@sentry/browser")', "globalThis.browserSentry");
+  const { outputText } = ts.transpileModule(`const Constants = { expoConfig: { name: "AddOne", version: "9.9.9" } };\n${source}`, {
+    compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 },
+  });
+  let options;
+  globalThis.browserSentry = new Proxy({}, { get: (_, name) => (name === "init" ? (value) => (options = value) : (given) => ({ given, name })) });
+  try {
+    const { Sentry, shortFrame } = await import(`data:text/javascript,${encodeURIComponent(outputText)}`);
+    Sentry.init({ dsn: "x" });
+    assert.equal(options.release, "AddOne@9.9.9", "without it a report does not say which version failed");
+    const parts = Object.fromEntries(options.defaultIntegrations.map(({ given, name }) => [name, given]));
+    assert.deepEqual(parts.breadcrumbsIntegration, { console: false, dom: false, history: false });
+    assert.ok("globalHandlersIntegration" in parts, "an error nobody caught is reported");
+    assert.equal(shortFrame({ filename: "https://app.justadd.one/_expo/static/js/web/index-1a.js?x=1" }).filename, "app:///index-1a.js");
+    assert.equal(shortFrame({ filename: "https://app.justadd.one/community/u/anna.b" }).filename, "app:///page");
+    assert.equal(shortFrame({ filename: "<anonymous>" }).filename, "<anonymous>");
+    const component = () => null;
+    assert.equal(Sentry.wrap(component), component);
+  } finally {
+    delete globalThis.browserSentry;
+  }
 });

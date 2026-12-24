@@ -5,8 +5,18 @@ export type PendingReport = {
   reported_user_id: string;
 };
 
+/** Someone was hidden without a person looking (community_support_alerts). */
+export type PendingHide = {
+  created_at: string;
+  details: string | null;
+  id: number;
+  user_id: string;
+};
+
 type ReportStore = {
   listPending: () => Promise<PendingReport[]>;
+  listPendingHides: () => Promise<PendingHide[]>;
+  markHidesSent: (ids: number[]) => Promise<void>;
   markSent: (ids: string[]) => Promise<void>;
 };
 
@@ -14,39 +24,52 @@ type ReportStore = {
  * The email names each report by id only. What people wrote and who they are
  * stays in the database, because the email passes through a mail provider.
  */
-export function buildReportEmail(reports: PendingReport[]) {
-  const count = reports.length === 1 ? "1 new report" : `${reports.length} new reports`;
-  const lines = reports.map(
-    (report) =>
-      `${report.created_at}  ${report.reason}\n  report ${report.id}\n  about user ${report.reported_user_id}`,
-  );
+export function buildReportEmail(reports: PendingReport[], hides: PendingHide[] = []) {
+  const counts = [
+    reports.length ? (reports.length === 1 ? "1 new report" : `${reports.length} new reports`) : "",
+    hides.length ? (hides.length === 1 ? "1 person hidden automatically" : `${hides.length} people hidden automatically`) : "",
+  ].filter(Boolean);
+  const count = counts.join(", ");
+  const users = [...new Set([...hides.map((hide) => hide.user_id), ...reports.map((report) => report.reported_user_id)])];
 
   return {
     subject: `AddOne: ${count} to review within 24 hours`,
     textContent: [
-      `${count} in the community.`,
+      `${count}.`,
       "",
-      ...lines,
+      ...hides.map((hide) => `${hide.created_at}  hidden automatically: ${hide.details ?? ""}\n  user ${hide.user_id}`),
+      ...reports.map(
+        (report) => `${report.created_at}  ${report.reason}\n  report ${report.id}\n  about user ${report.reported_user_id}`,
+      ),
       "",
       "Read the details in the Supabase SQL editor:",
       "select * from public.user_reports where status = 'open' order by created_at;",
       "",
-      "What to do next: Docs/ops/ugc-moderation-runbook.md",
+      "Then, for each person, one of the first two and the last line:",
+      ...users.flatMap((user) => [
+        "",
+        `select public.moderate_community_user('${user}', 'hide');  -- keep hidden`,
+        `select public.moderate_community_user('${user}', 'unhide');  -- show again`,
+        `select public.moderate_community_user('${user}', 'close_reports');`,
+      ]),
+      "",
+      "More: Docs/ops/ugc-moderation-runbook.md",
     ].join("\n"),
   };
 }
 
-/** Reports stay pending when the email fails, so the next hourly run tries again. */
+/** Both stay pending when the email fails, so the next hourly run tries again. */
 export async function sendPendingReports(
   store: ReportStore,
   sendEmail: (email: { subject: string; textContent: string }) => Promise<unknown>,
 ) {
-  const reports = await store.listPending();
-  if (reports.length === 0) {
+  const [reports, hides] = await Promise.all([store.listPending(), store.listPendingHides()]);
+  if (reports.length + hides.length === 0) {
     return { sent: 0 };
   }
 
-  await sendEmail(buildReportEmail(reports));
-  await store.markSent(reports.map((report) => report.id));
-  return { sent: reports.length };
+  await sendEmail(buildReportEmail(reports, hides));
+  if (reports.length) await store.markSent(reports.map((report) => report.id));
+  if (hides.length) await store.markHidesSent(hides.map((hide) => hide.id));
+  return { sent: reports.length + hides.length };
 }

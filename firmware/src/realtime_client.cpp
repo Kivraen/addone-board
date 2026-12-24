@@ -575,43 +575,8 @@ bool RealtimeClient::parseCommand_(const String& payload, CloudClient::DeviceCom
     outCommand.hasBaseRevision = true;
   }
 
-  outCommand.settingsSync.hasAmbientAuto = !payloadJson["ambient_auto"].isNull();
-  outCommand.settingsSync.hasRewardEnabled = !payloadJson["reward_enabled"].isNull();
-  outCommand.settingsSync.hasDayResetTime = !payloadJson["day_reset_time"].isNull();
-  outCommand.settingsSync.hasName = !payloadJson["name"].isNull();
-  outCommand.settingsSync.hasPaletteCustom = payloadJson.containsKey("palette_custom") && payloadJson["palette_custom"].is<JsonObjectConst>();
-  outCommand.settingsSync.hasPalettePreset = !payloadJson["palette_preset"].isNull();
-  outCommand.settingsSync.hasRewardTrigger = !payloadJson["reward_trigger"].isNull();
-  outCommand.settingsSync.hasRewardType = !payloadJson["reward_type"].isNull();
-  outCommand.settingsSync.hasTimezone = !payloadJson["timezone"].isNull();
-  outCommand.settingsSync.hasBrightness = !payloadJson["brightness"].isNull();
-  outCommand.settingsSync.hasWeeklyTarget = !payloadJson["weekly_target"].isNull();
-  outCommand.settingsSync.hasWeeklyTargetEffectiveWeekStart = !payloadJson["weekly_target_effective_week_start"].isNull();
-  outCommand.settingsSync.ambientAuto = outCommand.settingsSync.hasAmbientAuto ? payloadJson["ambient_auto"].as<bool>() : true;
-  outCommand.settingsSync.rewardEnabled = outCommand.settingsSync.hasRewardEnabled ? payloadJson["reward_enabled"].as<bool>() : false;
-  outCommand.settingsSync.dayResetTime = payloadJson["day_reset_time"] | "";
-  outCommand.settingsSync.name = payloadJson["name"] | "";
-  if (outCommand.settingsSync.hasPaletteCustom) {
-    String paletteCustomJson;
-    serializeJson(payloadJson["palette_custom"], paletteCustomJson);
-    outCommand.settingsSync.paletteCustomJson = paletteCustomJson;
-  } else {
-    outCommand.settingsSync.paletteCustomJson = "";
-  }
-  outCommand.settingsSync.palettePreset = payloadJson["palette_preset"] | "";
-  outCommand.settingsSync.rewardTrigger = payloadJson["reward_trigger"] | "";
-  outCommand.settingsSync.rewardType = payloadJson["reward_type"] | "";
-  outCommand.settingsSync.timezone = payloadJson["timezone"] | "";
-  outCommand.settingsSync.weeklyTargetEffectiveWeekStart = payloadJson["weekly_target_effective_week_start"] | "";
-  outCommand.settingsSync.brightness = outCommand.settingsSync.hasBrightness ? payloadJson["brightness"].as<uint8_t>() : 70;
-  outCommand.settingsSync.weeklyTarget =
-      outCommand.settingsSync.hasWeeklyTarget ? payloadJson["weekly_target"].as<uint8_t>() : Config::kDefaultWeeklyMinimum;
-  outCommand.hasSyncSettingsPayload =
-      outCommand.settingsSync.hasAmbientAuto || outCommand.settingsSync.hasRewardEnabled || outCommand.settingsSync.hasDayResetTime ||
-      outCommand.settingsSync.hasName ||
-      outCommand.settingsSync.hasPaletteCustom ||
-      outCommand.settingsSync.hasPalettePreset || outCommand.settingsSync.hasRewardTrigger || outCommand.settingsSync.hasRewardType ||
-      outCommand.settingsSync.hasTimezone || outCommand.settingsSync.hasBrightness || outCommand.settingsSync.hasWeeklyTarget;
+  outCommand.settingsSync.read(payloadJson);
+  outCommand.hasSyncSettingsPayload = outCommand.settingsSync.any();
 
   return !outCommand.id.isEmpty() && !outCommand.kind.isEmpty();
 }

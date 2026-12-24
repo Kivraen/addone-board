@@ -96,6 +96,14 @@ export function preserveRecoveringDeviceDisplayState(
   };
 }
 
+/** A session names its board once it is claimed. One for new hardware (`onboarding`) is handled by recoverySessionUsesReplacementDevice. */
+export function recoverySessionIsForDevice(
+  deviceId: string,
+  session?: Pick<DeviceOnboardingSession, "deviceId" | "flowKind"> | null,
+) {
+  return !session?.deviceId || session.flowKind !== "recovery" || session.deviceId === deviceId;
+}
+
 export function recoverySessionNeedsFinalization(
   device: Pick<AddOneDevice, "isLive" | "recoveryState">,
   session?: Pick<DeviceOnboardingSession, "finalizedAt" | "status"> | null,

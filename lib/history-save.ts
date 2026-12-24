@@ -1,4 +1,5 @@
 import { NEW_HABIT_STARTED_MESSAGE } from "@/lib/device-command-messages";
+import { isSameHabit } from "@/lib/device-history-view";
 import { buildHistorySave } from "@/lib/history-draft";
 import { finalizeHistoryDraftWeekTargetsForSave } from "@/lib/history-week-targets";
 import type { AddOneDevice, HistoryDraftUpdate, PendingDeviceMirrorState } from "@/types/addone";
@@ -13,16 +14,13 @@ export interface HistorySave {
 
 /**
  * A draft belongs to the habit it was made for. When another device started a new habit meanwhile,
- * its days must not reach the new one. A missing start time says nothing, so it passes.
+ * its days must not reach the new one.
  */
 export function requireSameHabit(
   before: Pick<AddOneDevice, "historyEraStartedAt">,
   current: Pick<AddOneDevice, "historyEraStartedAt">,
 ) {
-  if (!before.historyEraStartedAt || !current.historyEraStartedAt) return;
-  if (Date.parse(before.historyEraStartedAt) !== Date.parse(current.historyEraStartedAt)) {
-    throw new Error(NEW_HABIT_STARTED_MESSAGE);
-  }
+  if (!isSameHabit(before, current)) throw new Error(NEW_HABIT_STARTED_MESSAGE);
 }
 
 /** `current` is the board as it is now. When it changed meanwhile, everything is made again from it. */

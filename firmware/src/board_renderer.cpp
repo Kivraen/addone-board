@@ -28,8 +28,6 @@ constexpr uint8_t kStartupFadeStep = 2;
 constexpr unsigned long kStartupFadeDelayMs = 40;
 constexpr uint8_t kDigitRows = 5;
 constexpr uint8_t kDigitCols = 3;
-constexpr uint8_t kClockTopRow = 1;
-constexpr uint8_t kClockStartCol = 2;
 constexpr uint8_t kPairingCodeTopRow = 1;
 constexpr uint8_t kPairingCodeStartCol = 1;
 constexpr unsigned long kPairingWaitingStepMs = 300;
@@ -216,16 +214,16 @@ BoardRenderer::Palette BoardRenderer::paletteForPreset_(const char* presetId) {
   // Keep preset bases aligned with constants/palettes.ts so hardware playback
   // starts from the same palette truth as the app before custom overrides apply.
   if (presetId && strcmp(presetId, "amber") == 0) {
-    return Palette{CRGB(63, 188, 255), CRGB(63, 188, 255), CRGB(234, 247, 255), CRGB(0, 0, 0), CRGB(255, 255, 255)};
+    return Palette{CRGB(63, 188, 255), CRGB(0, 0, 0), CRGB(255, 255, 255)};
   }
   if (presetId && strcmp(presetId, "ice") == 0) {
-    return Palette{CRGB(234, 249, 255), CRGB(167, 217, 232), CRGB(232, 247, 253), CRGB(130, 1, 209), CRGB(56, 214, 255)};
+    return Palette{CRGB(234, 249, 255), CRGB(130, 1, 209), CRGB(56, 214, 255)};
   }
   if (presetId && strcmp(presetId, "rose") == 0) {
-    return Palette{CRGB(125, 255, 0), CRGB(106, 240, 90), CRGB(216, 255, 200), CRGB(255, 0, 0), CRGB(125, 255, 0)};
+    return Palette{CRGB(125, 255, 0), CRGB(255, 0, 0), CRGB(125, 255, 0)};
   }
 
-  return Palette{CRGB(255, 255, 255), CRGB(199, 144, 74), CRGB(245, 241, 232), CRGB(255, 45, 0), CRGB(77, 255, 0)};
+  return Palette{CRGB(255, 255, 255), CRGB(255, 45, 0), CRGB(77, 255, 0)};
 }
 
 CRGB BoardRenderer::colorFromHex_(const char* hex, const CRGB& fallback) {
@@ -250,8 +248,10 @@ CRGB BoardRenderer::colorFromHex_(const char* hex, const CRGB& fallback) {
   return CRGB(static_cast<uint8_t>(red), static_cast<uint8_t>(green), static_cast<uint8_t>(blue));
 }
 
-void BoardRenderer::applyCustomPalette_(Palette& palette, const DeviceSettingsState& settings) {
+BoardRenderer::Palette BoardRenderer::colors(const DeviceSettingsState& settings) {
+  Palette palette = paletteForPreset_(settings.palettePreset);
   applyCustomPaletteJson_(palette, settings.paletteCustomJson);
+  return palette;
 }
 
 void BoardRenderer::applyCustomPaletteJson_(Palette& palette, const String& paletteCustomJson) {
@@ -381,8 +381,7 @@ void BoardRenderer::paintLayout_(const uint8_t cells[BoardLayout::kRows][BoardLa
 
 void BoardRenderer::buildTrackingFrame(const HabitTracker& tracker, const DeviceSettingsState& settings, BoardFrame& outFrame) const {
   clearFrame_(outFrame);
-  Palette palette = paletteForPreset_(settings.palettePreset);
-  applyCustomPalette_(palette, settings);
+  const Palette palette = colors(settings);
 
   uint8_t cells[BoardLayout::kRows][BoardLayout::kCols];
   tracker.core().render(cells);
@@ -539,67 +538,6 @@ bool BoardRenderer::digitPixel_(uint8_t digit, uint8_t row, uint8_t col) {
 
   const uint8_t mask = static_cast<uint8_t>(1U << ((kDigitCols - 1) - col));
   return (kDigitGlyphs[digit][row] & mask) != 0;
-}
-
-void BoardRenderer::renderClockReward_(const Palette& palette, const tm& localNow) {
-  const uint8_t hour = static_cast<uint8_t>(localNow.tm_hour);
-  const uint8_t minute = static_cast<uint8_t>(localNow.tm_min);
-  const uint8_t digits[4] = {
-      static_cast<uint8_t>(hour / 10),
-      static_cast<uint8_t>(hour % 10),
-      static_cast<uint8_t>(minute / 10),
-      static_cast<uint8_t>(minute % 10),
-  };
-  const uint8_t xOffsets[4] = {kClockStartCol, kClockStartCol + 4, kClockStartCol + 10, kClockStartCol + 14};
-
-  for (uint8_t digitIndex = 0; digitIndex < 4; ++digitIndex) {
-    for (uint8_t row = 0; row < kDigitRows; ++row) {
-      for (uint8_t col = 0; col < kDigitCols; ++col) {
-        if (digitPixel_(digits[digitIndex], row, col)) {
-          setPixel_(kClockTopRow + row, xOffsets[digitIndex] + col, palette.rewardPrimary);
-        }
-      }
-    }
-  }
-
-  setPixel_(kClockTopRow + 1, kClockStartCol + 8, palette.rewardSecondary);
-  setPixel_(kClockTopRow + 3, kClockStartCol + 8, palette.rewardSecondary);
-}
-
-void BoardRenderer::renderPaintReward_(const Palette& palette, unsigned long elapsedMs) {
-  const uint8_t phase = static_cast<uint8_t>((elapsedMs / 120UL) % 9UL);
-  CRGB secondaryDim = palette.rewardSecondary;
-  secondaryDim.nscale8_video(110);
-
-  for (uint8_t row = 0; row < Config::kPanelRows; ++row) {
-    for (uint8_t col = 0; col < Config::kPanelCols; ++col) {
-      const uint8_t wave = static_cast<uint8_t>((row * 2U + col + phase) % 9U);
-      if (wave <= 1U) {
-        setPixel_(row, col, palette.rewardPrimary);
-      } else if (wave <= 4U) {
-        setPixel_(row, col, secondaryDim);
-      }
-    }
-  }
-}
-
-void BoardRenderer::renderReward(const DeviceSettingsState& settings,
-                                 RewardType rewardType,
-                                 const tm* localNow,
-                                 unsigned long elapsedMs,
-                                 uint8_t brightness) {
-  clear_();
-  Palette palette = paletteForPreset_(settings.palettePreset);
-  applyCustomPalette_(palette, settings);
-
-  if (rewardType == RewardType::Clock && localNow) {
-    renderClockReward_(palette, *localNow);
-  } else {
-    renderPaintReward_(palette, elapsedMs);
-  }
-
-  FastLED.setBrightness(brightness);
-  FastLED.show();
 }
 
 void BoardRenderer::drawWifiGlyph_(const CRGB& color) {

@@ -53,16 +53,16 @@ Copy `.env.example` to `.env` and provide:
 - optional `COMMAND_QUEUE_POLL_INTERVAL_MS` (defaults to `30000`; realtime is the fast path, polling is only a fallback)
 
 Known AddOne Supabase projects fail closed when paired with the wrong MQTT namespace:
-- dev `jashcyyrkludhogfeqkn` requires `MQTT_TOPIC_PREFIX=addone-dev`
+- dev `exampledevprojectref` requires `MQTT_TOPIC_PREFIX=addone-dev`
 - prod `ndaxtojifxnvigelapon` requires `MQTT_TOPIC_PREFIX=addone-prod`
-- archived legacy beta `sqhzaayqacmgxseiqihs` requires `MQTT_TOPIC_PREFIX=addone` and `REALTIME_GATEWAY_ALLOW_LEGACY_BETA=1`
+- archived legacy beta `exampleoldprojectref` requires `MQTT_TOPIC_PREFIX=addone` and `REALTIME_GATEWAY_ALLOW_LEGACY_BETA=1`
 
 ## Code layout
 
 - `src/index.mjs`: process wiring only (clients, realtime channel, health server, timers)
 - `src/gateway.mjs`: inbound routing, validation, limits, queued-command replay, command publishing; no import-time side effects, all dependencies passed in (tested in `tests/realtime-gateway-module.test.mjs`)
 - `src/limits.mjs`: token bucket, bounded work runner, throttled logger
-- `src/health.mjs`: `/health` handler; a malformed request target gets 400
+- `src/health.mjs`: `/health` handler and the rule for starting again (a connection down for `HEALTH_EXIT_AFTER_MS`, 10 minutes; `0` = never); a malformed request target gets 400
 - `src/command-queue-queries.mjs`: PostgREST queries for queued commands; `src/admin-port.mjs`: the Supabase surface the gateway uses
 
 ## Limits

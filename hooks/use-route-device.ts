@@ -1,4 +1,5 @@
 import { useLocalSearchParams } from "expo-router";
+import { useIsFocused } from "expo-router/react-navigation";
 import { useEffect, useMemo } from "react";
 
 import { useDevices } from "@/hooks/use-devices";
@@ -17,6 +18,7 @@ export function useRouteDevice() {
   const { activeDeviceId, allDevices, devices, isLoading, setActiveDevice } = useDevices();
   const hiddenRemovingDeviceIds = useAppUiStore((state) => state.hiddenRemovingDeviceIds);
   const deviceId = normalizeRouteParam(params.deviceId);
+  const focused = useIsFocused();
   const visibleDevice = useMemo(
     () => (deviceId ? devices.find((candidate) => candidate.id === deviceId) ?? null : null),
     [deviceId, devices],
@@ -28,12 +30,13 @@ export function useRouteDevice() {
   const device = visibleDevice ?? hiddenRemovingDevice ?? null;
 
   useEffect(() => {
-    if (!visibleDevice?.id || activeDeviceId === visibleDevice.id) {
+    // A link can open a second board over the first: only the one in front may choose.
+    if (!focused || !visibleDevice?.id || activeDeviceId === visibleDevice.id) {
       return;
     }
 
     setActiveDevice(visibleDevice.id);
-  }, [activeDeviceId, setActiveDevice, visibleDevice?.id]);
+  }, [activeDeviceId, focused, setActiveDevice, visibleDevice?.id]);
 
   return {
     device,

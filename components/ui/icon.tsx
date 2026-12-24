@@ -1,6 +1,7 @@
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { SymbolView, type SFSymbol } from "expo-symbols";
 import type { ColorValue } from "react-native";
+import Svg, { Circle, Path } from "react-native-svg";
 
 type Glyph = keyof typeof Ionicons.glyphMap;
 
@@ -34,6 +35,7 @@ const ICONS = {
   link: ["link", "link-outline"],
   mail: ["envelope", "mail-outline"],
   more: ["ellipsis", "ellipsis-horizontal"],
+  off: ["nosign", "ban-outline"],
   offline: ["wifi.slash", "cloud-offline-outline"],
   pause: ["pause.circle", "pause-circle-outline"],
   people: ["person.2", "people-outline"],
@@ -41,6 +43,7 @@ const ICONS = {
   person: ["person", "person-outline"],
   personFill: ["person.fill", "person"],
   photos: ["photo.on.rectangle", "images-outline"],
+  plug: ["powerplug", "flash-outline"],
   remove: ["person.badge.minus", "person-remove-outline"],
   search: ["magnifyingglass", "search"],
   settings: ["gearshape", "settings-outline"],
@@ -50,7 +53,18 @@ const ICONS = {
   trash: ["trash", "trash-outline"],
   undo: ["arrow.uturn.backward", "arrow-undo"],
   wait: ["hourglass", "hourglass-outline"],
+  wifi: ["wifi", "wifi-outline"],
 } as const satisfies Record<string, readonly [SFSymbol, Glyph]>;
+
+/** Ionicons has no crossed Wi-Fi sign. */
+function WifiOff({ color, size }: { color: string; size: number }) {
+  return (
+    <Svg fill="none" height={size} stroke={color} strokeLinecap="round" strokeWidth={2} viewBox="0 0 24 24" width={size}>
+      <Path d="M3 3l18 18M8.5 15.4a5 5 0 0 1 6.2-.6M5 11.8a10 10 0 0 1 5-2.7M13.6 9a10 10 0 0 1 5.4 2.8M1.6 8.3a15 15 0 0 1 4.6-3M9.8 4.2a15 15 0 0 1 12.6 4.1" />
+      <Circle cx={12} cy={19} fill={color} r={0.7} />
+    </Svg>
+  );
+}
 
 export type IconName = keyof typeof ICONS;
 
@@ -69,5 +83,6 @@ export function Icon(props: { color: ColorValue; name: IconName; size?: number; 
       />
     );
   }
+  if (props.name === "offline") return <WifiOff color={props.color as string} size={Math.round(size * 1.08)} />;
   return <Ionicons color={props.color as string} name={glyph} size={Math.round(size * 1.08)} />;
 }

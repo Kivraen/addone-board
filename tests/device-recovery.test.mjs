@@ -98,6 +98,7 @@ const {
   preserveRecoveringDeviceDisplayState,
   recoverySessionUsesReplacementDevice,
   recoveryRequiresBoardRestore,
+  recoverySessionIsForDevice,
   recoverySessionNeedsFinalization,
 } = module;
 
@@ -348,4 +349,13 @@ test("wifi-only reconnect does not require a restore pass", () => {
 
 test.after(async () => {
   await cleanup();
+});
+
+test("a stored recovery of one board is not used on another board's page", () => {
+  const session = { deviceId: "board-a", flowKind: "recovery" };
+  assert.equal(recoverySessionIsForDevice("board-a", session), true);
+  assert.equal(recoverySessionIsForDevice("board-b", session), false);
+  assert.equal(recoverySessionIsForDevice("board-b", { deviceId: null, flowKind: "recovery" }), true);
+  assert.equal(recoverySessionIsForDevice("board-b", { deviceId: "board-c", flowKind: "onboarding" }), true, "new hardware has its own path");
+  assert.equal(recoverySessionIsForDevice("board-b", null), true);
 });

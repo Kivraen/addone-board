@@ -1,0 +1,26 @@
+# Security fixes only, one pull request for all packages of a folder.
+# Expo decides which versions of its packages fit together, so ordinary
+# updates go through "npx expo install --fix", not through Dependabot.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories:
+      - "/"
+      - "/services/realtime-broker"
+      - "/services/realtime-gateway"
+    schedule:
+      interval: monthly
+    # 0 stops version updates; security updates still come.
+    open-pull-requests-limit: 0
+    groups:
+      npm-security:
+        applies-to: security-updates
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 1
+    groups:
+      actions:
+        patterns: ["*"]

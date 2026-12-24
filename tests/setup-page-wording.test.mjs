@@ -250,3 +250,30 @@ test("a sign-in or sign-out in another tab adds or drops the step only while it 
 test("no step bar without USB support", () => {
   assert.deepEqual(m.pageRules.stepBar("unsupported_browser", facts({ usbUnavailable: true }), { labels: null, step: "Connect" }).items, []);
 });
+
+test("a fault that comes back has a next step: another cable, or someone to write to", () => {
+  for (const [code, detail] of [["flash_failed", null], ["probe_incomplete", null], ["no_info", null], ["no_info", "unreliable_link"]]) {
+    assert.match(m.copy.failureMessage(code, null, detail).body, /another cable or another USB port/, code);
+  }
+  assert.equal(m.copy.helpMail("The board did not answer"), "mailto:support@justadd.one?subject=Board%20setup%3A%20The%20board%20did%20not%20answer");
+  assert.match(mainSource, /helpMail\(message\.title\)/);
+});
+
+test("copy: a second failure says something new, and driver and help pages are linked", () => {
+  const { DRIVER_HINT, WIRED_AFTER, failureMessage } = m.copy;
+  const links = (parts) => parts.filter((part) => typeof part !== "string").map((part) => part.href);
+  // The parts list's chip first.
+  assert.match(links(DRIVER_HINT)[0], /^https:\/\/www\.wch-ic\.com\//);
+  assert.match(links(DRIVER_HINT)[1], /^https:\/\/www\.silabs\.com\//);
+  assert.match(failureMessage("no_port", "no_port", null).body, /Show every port/);
+  const all = failureMessage("no_port", "no_port", null, "onboarding", { everyPort: true });
+  assert.doesNotMatch(all.body, /Show every port/, "that button is gone by then");
+  assert.equal(all.more, DRIVER_HINT);
+  const first = failureMessage("no_info", null, null);
+  const second = failureMessage("no_info", null, null, "onboarding", { again: true });
+  assert.notEqual(first.body, second.body);
+  assert.match(links(second.more)[0], /\/discussions$/);
+  assert.doesNotMatch(failureMessage("port_busy", null, null).body, /Linux/);
+  assert.match(failureMessage("port_busy", null, null, "onboarding", { linux: true }).body, /dialout/);
+  assert.ok(WIRED_AFTER.steps.some((step) => links(step).some((href) => href.endsWith("#first-power-on"))));
+});

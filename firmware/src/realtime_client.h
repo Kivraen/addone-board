@@ -77,7 +77,7 @@ private:
   WiFiClient wifiClient_{};
   WiFiClientSecure secureClient_{};
   PubSubClient mqttClient_{};
-  CloudClient::DeviceCommand commandQueue_[kCommandQueueSize]{};
+  CloudClient::DeviceCommand commandQueue_[kCommandQueueSize];
   size_t queueCount_ = 0;
   static constexpr uint32_t kFirstReconnectMs = 3000;
   CloudPoll::Timer reconnect_{kFirstReconnectMs};

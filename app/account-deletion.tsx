@@ -9,7 +9,9 @@ import { TextField } from "@/components/ui/text-field";
 import { ADDONE_SUPPORT_EMAIL } from "@/constants/external-links";
 import { useAuth } from "@/hooks/use-auth";
 import { useDevices } from "@/hooks/use-devices";
+import { plainProblem } from "@/lib/device-command-messages";
 import { showDialog } from "@/lib/dialog";
+import { rememberReturnPath } from "@/lib/return-path";
 import { showProblem } from "@/lib/problem-dialog";
 import { analytics } from "@/lib/observability";
 import {
@@ -17,6 +19,7 @@ import {
   requestAccountDeletion,
   requestDeviceFactoryResetFromApp,
 } from "@/lib/supabase/addone-repository";
+import { useBoardArtStore } from "@/store/board-art-store";
 
 const CONFIRM_PHRASE = "DELETE";
 
@@ -46,7 +49,7 @@ function formatTimestamp(value: string | null | undefined) {
 
 export default function AccountDeletionRoute() {
   const router = useRouter();
-  const { signOut, user, userEmail } = useAuth();
+  const { signOut, status: authStatus, user, userEmail } = useAuth();
   const { devices } = useDevices();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [requestResult, setRequestResult] = useState<AccountDeletionRequestResult | null>(null);
@@ -71,7 +74,7 @@ export default function AccountDeletionRoute() {
     if (!signedInUserId) {
       showDialog(
         "Sign in required",
-        "Sign in to your AddOne account before requesting deletion. Demo mode doesn't have an account to delete.",
+        "Sign in to the account you want to delete. The sample has no account.",
       );
       return;
     }
@@ -133,8 +136,8 @@ export default function AccountDeletionRoute() {
       // above) and server-side by the cron cascade, so users don't need
       // to know which path ran.
       const alertMessage = result.alreadyOpen
-        ? "Your deletion is already scheduled. Your account and all data will be permanently removed 7 days after the original request. To cancel, contact support@justadd.one before that."
-        : "Your account and all of its data will be permanently removed in 7 days. To cancel, contact support@justadd.one within that window.";
+        ? `You asked for this before. The account is erased 7 days after your last request. To keep it, empty as it is now, email ${ADDONE_SUPPORT_EMAIL} before that.`
+        : `Your profile, connections and boards are removed. The account itself is erased in 7 days. To keep it, empty as it is now, email ${ADDONE_SUPPORT_EMAIL} before that.`;
 
       // Keep a condensed banner record in case the user scrolls back.
       setStatus(alertMessage);
@@ -152,6 +155,7 @@ export default function AccountDeletionRoute() {
               // don't keep serving the now-invalid user state. Back on
               // /sign-in the user sees the "pending deletion" banner if they
               // try the same email again.
+              if (signedInUserId) useBoardArtStore.getState().forgetDrawings(signedInUserId);
               void signOut().finally(() => {
                 router.replace("/sign-in");
               });
@@ -168,7 +172,7 @@ export default function AccountDeletionRoute() {
         );
       }
     } catch (error) {
-      const message = error instanceof Error ? error.message : "The account deletion request could not be started.";
+      const message = plainProblem(error, "Your request didn’t go through. Your account is still there, but your photo may be gone already. Try again.");
       setStatus(message);
       showProblem("Couldn't schedule deletion", message, error);
     } finally {
@@ -180,17 +184,26 @@ export default function AccountDeletionRoute() {
     <CommunityScreen fallbackHref="/support" title="Delete account">
       <View style={{ gap: 14 }}>
         <LegalBodyCopy>
-          Your account and its data are erased 7 days after you ask. Until then you can cancel by writing to {ADDONE_SUPPORT_EMAIL}. Deleting only the app
-          does not delete your account.
+          At once, and for good: you are signed out, and your name, username, photo, the people you follow and your followers are removed. Your boards
+          leave the account and reset to how they were when new, without habit, history and colors. A board that is offline resets when it reconnects.
         </LegalBodyCopy>
         <LegalBodyCopy>
-          Your board resets to how it was when new: habit, history and colors are gone, and anyone can add it. If it is offline, it resets when it
-          reconnects.
+          After 7 days: the account itself is erased. Until then you can keep it by writing to {ADDONE_SUPPORT_EMAIL}, but it comes back empty.
         </LegalBodyCopy>
+        <LegalBodyCopy>Deleting only the app does not delete your account.</LegalBodyCopy>
         <LegalBodyCopy>
           We keep a few records only where the law, security, fraud prevention, accounting or a dispute requires it.
         </LegalBodyCopy>
       </View>
+      {authStatus === "signedOut" ? (
+        <Button
+          label="Sign in to delete your account"
+          onPress={() => {
+            rememberReturnPath("/account-deletion");
+            router.push("/sign-in");
+          }}
+        />
+      ) : (
       <View style={{ gap: 20 }}>
         <TextField
           autoCapitalize="characters"
@@ -208,6 +221,7 @@ export default function AccountDeletionRoute() {
           </LegalBodyCopy>
         ) : null}
       </View>
+      )}
     </CommunityScreen>
   );
 }

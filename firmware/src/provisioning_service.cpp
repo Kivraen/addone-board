@@ -293,6 +293,7 @@ void HotspotSession::opened(bool byOwner, uint32_t nowMs) {
     armed_ = false;
   }
   idleSinceMs_ = nowMs;
+  startedAtMs_ = nowMs;
 }
 
 void HotspotSession::attemptEnded(bool boardSetUp, uint32_t nowMs) {
@@ -308,12 +309,17 @@ void HotspotSession::closed() {
 }
 
 bool HotspotSession::shouldReturn(bool boardSetUp, bool attemptPending, bool clientConnected, uint32_t nowMs) {
-  if (attemptPending || clientConnected) {
+  if (attemptPending) {
+    startedAtMs_ = nowMs;
+  }
+  const bool tooLong = ownerRequested_ && static_cast<uint32_t>(nowMs - startedAtMs_) >= kOwnerHotspotMaxMs;
+  if (attemptPending || (clientConnected && !tooLong)) {
     idleSinceMs_ = nowMs;
     return false;
   }
-  if (!armed_ || !boardSetUp ||
-      static_cast<uint32_t>(nowMs - idleSinceMs_) < kHotspotIdleReturnMs) {
+  const uint32_t idleLimitMs = ownerRequested_ ? kOwnerHotspotIdleReturnMs : kHotspotIdleReturnMs;
+  if (!(armed_ || ownerRequested_) || !boardSetUp ||
+      (!tooLong && static_cast<uint32_t>(nowMs - idleSinceMs_) < idleLimitMs)) {
     return false;
   }
   closed();

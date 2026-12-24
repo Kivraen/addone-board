@@ -1,17 +1,23 @@
 import { useNavigation, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import type { AlertButton } from "react-native";
-import { View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { DialogContent } from "@/components/ui/dialog-content";
 import { settleDialog, useDialogStore } from "@/lib/dialog";
 
+// From about this width iOS shows the sheet as a card in the middle, clear of a status bar at the side.
+const FLOATING_SHEET_FROM = 600;
+
 /** The native sheet for one question. Opened by DialogHost, never by a link. */
 export default function DialogRoute() {
   const router = useRouter();
   const navigation = useNavigation();
-  const { bottom } = useSafeAreaInsets();
+  const insets = useSafeAreaInsets();
+  const isFloating = useWindowDimensions().width >= FLOATING_SHEET_FROM;
+  const left = isFloating ? 0 : insets.left;
+  const right = isFloating ? 0 : insets.right;
   // Keep the question while the sheet slides out.
   const [request] = useState(() => useDialogStore.getState().queue[0] ?? null);
   const chosen = useRef<AlertButton | null>(null);
@@ -39,7 +45,7 @@ export default function DialogRoute() {
     if (navigation.isFocused()) navigation.goBack();
   };
   return (
-    <View style={{ paddingHorizontal: 24, paddingTop: 32, paddingBottom: Math.max(bottom, 16) + 8 }}>
+    <View style={{ alignSelf: "center", width: "100%", maxWidth: isFloating ? 560 : undefined, paddingLeft: 24 + left, paddingRight: 24 + right, paddingTop: 32, paddingBottom: Math.max(insets.bottom, 16) + 8 }}>
       <DialogContent
         choose={(button) => {
           chosen.current = button;

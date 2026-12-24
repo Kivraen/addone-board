@@ -197,12 +197,12 @@ export interface ProbeResult {
 export type FlashPlanKind =
   | "install" // fresh or unidentified: write all four parts
   | "update" // AddOne board, older firmware: write without erase
-  | "none" // same version: nothing to write ("Reinstall" offered)
-  | "refuse_downgrade" // the release is older than the board
+  | "none" // same version, or the owner's own firmware: nothing to write unless asked
+  | "newer" // the board is newer than the release: nothing to write, the older one needs an erase
   | "probe_incomplete"; // a read failed: retry the probe, decide nothing
 
 // may_have_account: the release has no server and the board may belong to an account.
-export type FlashWarning = "grows_slots" | "identity_env_not_prod" | "may_have_account" | "own_firmware" | "version_unknown";
+export type FlashWarning = "grows_slots" | "identity_env_not_prod" | "may_have_account" | "own_firmware" | "own_layout" | "version_unknown";
 
 export interface FlashPlan {
   // "Start fresh (erase)" may be offered (always true unless the probe failed).

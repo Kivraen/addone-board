@@ -119,7 +119,7 @@ public:
 };
 
 enum class Source : uint8_t {
-  PlaintextHotspot = 0,  // old app, schema_version 1 over the hotspot
+  PlaintextHotspot = 0,  // old app, schema_version 1 over the hotspot; PairingHttp refuses it since 2.2.1
   PairedHotspot = 1,     // encrypted and button-confirmed
   Usb = 2,
 };

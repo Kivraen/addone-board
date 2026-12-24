@@ -406,6 +406,9 @@ test("the page config: the dev default is valid; service-role keys, production a
   const raw = JSON.parse(readFileSync(path.join(m.repoRoot, "web/setup/setup-config.json"), "utf8"));
   const config = validateSetupConfig(raw);
   assert.equal(config.origin, raw.supabaseUrl);
+  assert.equal(validateSetupConfig({ supabaseAnonKey: "sb_publishable_abc-123", supabaseUrl: "https://abc.supabase.co" }).supabaseAnonKey, "sb_publishable_abc-123");
+  assert.throws(() => validateSetupConfig({ supabaseAnonKey: "sb_secret_abc123", supabaseUrl: "https://abc.supabase.co" }), /not a Supabase key/);
+  assert.throws(() => validateSetupConfig({ supabaseAnonKey: "sb_publishable_abc", supabaseUrl: "https://ndaxtojifxnvigelapon.supabase.co" }), /production/);
   assert.throws(() => validateSetupConfig({ supabaseAnonKey: jwt({ ref: "abc", role: "service_role" }), supabaseUrl: "https://abc.supabase.co" }), /anon key/);
   assert.throws(() => validateSetupConfig({ supabaseAnonKey: jwt({ ref: "ndaxtojifxnvigelapon", role: "anon" }), supabaseUrl: "https://ndaxtojifxnvigelapon.supabase.co" }), /production/);
   assert.equal(
@@ -424,4 +427,53 @@ test("no S6 page file logs to the console", () => {
   for (const file of ["lib/setup/cloud.ts", "web/setup/src/supabase-lite.ts", "web/setup/src/fake-cloud.ts", "web/setup/src/main.ts", "web/setup/src/fake-board.ts"]) {
     assert.doesNotMatch(readFileSync(path.join(m.repoRoot, file), "utf8"), /console\.(log|info|debug|warn|error)/, file);
   }
+});
+
+// --- An answer that is cut off halfway --------------------------------------------------
+
+test("a cut-off answer is never read as an empty one", async () => {
+  const store = m.supabase.memoryStore();
+  store.save({ accessToken: "test-access", email: "you@example.com", expiresAt: 9_999_999_999, refreshToken: "test-refresh" });
+  const cutOff = (status) => {
+    const response = new Response("[", { status });
+    response.text = () => Promise.reject(new TypeError("network error"));
+    return response;
+  };
+  let status = 200;
+  const backend = m.supabase.createSupabaseLite({
+    anonKey: "k",
+    fetch: async () => cutOff(status),
+    store,
+    url: m.fakeCloud.PRACTICE_URL,
+  });
+  const cloud = m.cloud.createSetupCloud({ backend });
+  const offline = (error) => m.supabase.authErrorKind(error) === "offline";
+  await assert.rejects(cloud.ownsBoard(UID), offline, "not: this board isn't yours");
+  // Ends properly, but is only half an answer.
+  const half = m.supabase.createSupabaseLite({ anonKey: "k", fetch: async () => new Response('[{"id":'), store, url: m.fakeCloud.PRACTICE_URL });
+  await assert.rejects(half.select("devices", {}), offline);
+  for (const text of ["", "{}", "null"]) {
+    const empty = m.supabase.createSupabaseLite({ anonKey: "k", fetch: async () => new Response(text), store, url: m.fakeCloud.PRACTICE_URL });
+    await assert.rejects(empty.select("devices", {}), offline, `"${text}" is no list`);
+  }
+  // A refusal keeps its status, also without its text.
+  status = 403;
+  await assert.rejects(backend.select("devices", {}), { status: 403 });
+});
+
+test("keeping the days fails when the answer about the board is cut off", async () => {
+  const store = m.supabase.memoryStore();
+  store.save({ accessToken: "test-access", email: "you@example.com", expiresAt: 9_999_999_999, refreshToken: "test-refresh" });
+  const backend = m.supabase.createSupabaseLite({
+    anonKey: "k",
+    fetch: async (url) => {
+      if (url.includes("device_onboarding_sessions")) return new Response(JSON.stringify([{ device_id: "d1", status: "claimed" }]));
+      const response = new Response("[");
+      response.text = () => Promise.reject(new TypeError("network error"));
+      return response;
+    },
+    store,
+    url: m.fakeCloud.PRACTICE_URL,
+  });
+  await assert.rejects(m.cloud.createSetupCloud({ backend }).keepDays(SESSION), (error) => m.supabase.authErrorKind(error) === "offline");
 });

@@ -27,7 +27,7 @@ export function hasSideNav(pathname: string) {
   return !WITHOUT_SIDE_NAV.some((path) => pathname === path || pathname.startsWith(`${path}/`));
 }
 
-const PROFILE_PAGES = ["/profile", "/profile/edit", "/community/profile", "/support", "/report-problem", "/privacy", "/terms", "/email-preferences", "/account-deletion"];
+const PROFILE_PAGES = ["/profile", "/profile/edit", "/community/profile", "/support", "/report-problem", "/privacy", "/terms", "/licenses", "/email-preferences", "/account-deletion"];
 
 /** The tab a page belongs to. */
 export function sideNavTab(pathname: string): "/" | "/friends" | "/profile" {

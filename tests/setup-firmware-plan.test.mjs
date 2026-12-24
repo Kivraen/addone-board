@@ -5,11 +5,13 @@ import test, { after, before } from "node:test";
 import { loadSetupModules } from "./setup-test-loader.mjs";
 
 let plan;
+let wayOut;
 let cleanup = async () => undefined;
 
 before(async () => {
   const modules = await loadSetupModules();
   plan = modules.plan;
+  wayOut = modules.wayOut;
   cleanup = modules.cleanup;
 });
 
@@ -117,9 +119,9 @@ test("a board with the older, smaller update slots moves to the larger ones with
   assert.deepEqual(update.warnings, ["grows_slots"]);
   assert.deepEqual(plan.checkPlanChoice(update, { erase: false }), { ok: true, writes: true });
 
-  // Same version, small slots: still worth writing. A newer board stays refused.
+  // Same version, small slots: still worth writing. A newer board stays as it is.
   assert.equal(plan.planFirmware(board({ bootLines: ["AddOne firmware 2.1.0"] }), grown).kind, "update");
-  assert.equal(plan.planFirmware(board({ bootLines: ["AddOne firmware 2.2.0"] }), grown).kind, "refuse_downgrade");
+  assert.equal(plan.planFirmware(board({ bootLines: ["AddOne firmware 2.2.0"] }), grown).kind, "newer");
 
   // One read is not enough, and a table one byte off is not ours.
   assert.equal(plan.planFirmware(board({ partitionTableReread: undefined }), grown).kind, "probe_incomplete");
@@ -171,8 +173,11 @@ test("table matches and AddOne seen: update without erase, by version", () => {
   assert.deepEqual(plan.checkPlanChoice(same, { erase: false, reinstall: true }), { ok: true, writes: true });
 
   const newer = plan.planFirmware(probe({ info: { firmware_version: "2.2.0" } }), release());
-  assert.equal(newer.kind, "refuse_downgrade");
-  assert.deepEqual(plan.checkPlanChoice(newer, { erase: false }), { ok: false, reason: "downgrade_needs_erase" });
+  // A newer board stays as it is and goes on to its Wi-Fi; the older release needs an erase.
+  assert.equal(newer.kind, "newer");
+  assert.equal(newer.eraseRequired, false);
+  assert.deepEqual(plan.checkPlanChoice(newer, { erase: false }), { ok: true, writes: false });
+  assert.deepEqual(plan.checkPlanChoice(newer, { erase: false, reinstall: true }), { ok: false, reason: "downgrade_needs_erase" });
   assert.deepEqual(plan.checkPlanChoice(newer, { erase: true }), { ok: true, writes: true });
 
   // A labelled build sorts before the release of the same number.
@@ -277,11 +282,63 @@ test("a release without a server never updates a board that may belong to an acc
   assert.equal(plan.planFirmware(says(false), release(), { accounts: false }).kind, "update");
 });
 
-test("changed firmware stays and can join; going back to ours needs an erase", () => {
+test("changed firmware is never offered an update, also with a lower number; replacing it is a separate choice", () => {
+  for (const version of ["2.0.1-mine.1", "2.1.0-mine.1"]) {
+    const older = plan.planFirmware(probe({ bootLines: [`AddOne firmware ${version}`] }), release());
+    assert.equal(older.kind, "none", version);
+    assert.ok(older.warnings.includes("own_firmware"));
+    assert.equal(plan.canReplaceOwnFirmware(older), true);
+    assert.deepEqual(plan.checkPlanChoice(older, { erase: false }), { ok: true, writes: false });
+    assert.deepEqual(plan.checkPlanChoice(older, { erase: false, reinstall: true }), { ok: true, writes: true });
+  }
+  // A page without accounts: the board may be in one, so only an erase replaces it.
+  const alone = plan.planFirmware(probe({ bootLines: ["AddOne firmware 2.0.1-mine.1"] }), release(), { accounts: false });
+  assert.equal(alone.kind, "none");
+  assert.equal(plan.canReplaceOwnFirmware(alone), false);
+  assert.deepEqual(plan.checkPlanChoice(alone, { erase: false, reinstall: true }), { ok: false, reason: "erase_required" });
+});
+
+test("changed firmware also stays with empty storage or another layout; another layout is replaced only with an erase", () => {
+  const lines = { bootLines: ["AddOne firmware 2.0.1-mine.1"] };
+  const empty = plan.planFirmware(probe({ ...lines, storage: blankStorage() }), release());
+  assert.equal(empty.kind, "none");
+  assert.equal(empty.erasePreTicked, false);
+  assert.equal(plan.canReplaceOwnFirmware(empty), true);
+  for (const storage of [blankStorage(), usedStorage()]) {
+    const other = plan.planFirmware(probe({ ...lines, partitionTable: otherTable(), partitionTableReread: otherTable(), storage }), release());
+    assert.equal(other.kind, "none");
+    // One bad read of the table decides nothing, here as for every board.
+    assert.equal(plan.planFirmware(probe({ ...lines, partitionTable: otherTable(), partitionTableReread: ourTable(), storage }), release()).kind, "probe_incomplete");
+    assert.deepEqual(plan.checkPlanChoice(other, { erase: false }), { ok: true, writes: false });
+    assert.deepEqual(plan.checkPlanChoice(other, { erase: false, reinstall: true }), { ok: false, reason: "erase_required" });
+    assert.deepEqual(plan.checkPlanChoice(other, { erase: true }), { ok: true, writes: true });
+  }
+  // A failed read still decides nothing.
+  assert.equal(plan.planFirmware(probe({ ...lines, storage: null }), release()).kind, "probe_incomplete");
+});
+
+test("a newer board goes on also with another layout, once two reads agree", () => {
+  const lines = { bootLines: ["AddOne firmware 2.2.0"] };
+  const other = plan.planFirmware(probe({ ...lines, partitionTable: otherTable(), partitionTableReread: otherTable() }), release());
+  assert.equal(other.kind, "newer");
+  assert.deepEqual(plan.checkPlanChoice(other, { erase: false }), { ok: true, writes: false });
+  assert.equal(plan.planFirmware(probe({ ...lines, partitionTable: otherTable(), partitionTableReread: ourTable() }), release()).kind, "probe_incomplete");
+  // A page without accounts never takes a board that may be in one.
+  const alone = plan.planFirmware(probe(lines), release(), { accounts: false });
+  assert.equal(alone.kind, "install");
+  assert.equal(alone.eraseRequired, true);
+});
+
+test("changed firmware with a higher number stays and can join; going back to ours needs an erase", () => {
   const mine = plan.planFirmware(probe({ bootLines: ["AddOne firmware 99.0.1-mine.1"] }), release());
   assert.equal(mine.kind, "none");
   assert.ok(mine.warnings.includes("own_firmware"));
   assert.deepEqual(plan.checkPlanChoice(mine, { erase: false }), { ok: true, writes: false });
   assert.deepEqual(plan.checkPlanChoice(mine, { erase: false, reinstall: true }), { ok: false, reason: "erase_required" });
   assert.deepEqual(plan.checkPlanChoice(mine, { erase: true }), { ok: true, writes: true });
+});
+
+test("a Wi-Fi change is ended with one press only on a board that knows it", () => {
+  for (const version of ["2.2.1", "2.3.0"]) assert.match(wayOut.wifiChangeWayOut(version), /button once/);
+  for (const version of ["2.1.3", "2.2.0", "2.2.0-art.1", null, "?"]) assert.match(wayOut.wifiChangeWayOut(version), /current Wi/);
 });

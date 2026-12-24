@@ -3,13 +3,13 @@
 // here. The order comes from the server. The search above it finds any shown
 // board, also of people I follow, by name, @username or habit.
 
-import { useIsFocused } from "@react-navigation/native";
+import { useIsFocused } from "expo-router/react-navigation";
 import { useRouter, type Href } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Keyboard, Platform, Pressable, TextInput, type TextStyle, View } from "react-native";
 
-import { Appear } from "@/components/ui/appear";
 import { Icon } from "@/components/ui/icon";
+import { Reveal } from "@/components/ui/reveal";
 import { theme } from "@/constants/theme";
 import { useBoardSearch, useEveryone } from "@/hooks/use-community";
 import { withAlpha } from "@/lib/color";
@@ -20,13 +20,16 @@ import type { CommunityBoard } from "@/lib/community/types";
 import { triggerNavigationHaptic } from "@/lib/haptics";
 
 import { BoardGrid } from "./board-grid";
-import { BoardsLoading, CommunityBoardCard } from "./community-board-card";
+import { CommunityBoardCard } from "./community-board-card";
 import { Button, Notice, ProblemCard, StateCard } from "./community-ui";
 import { FollowButton } from "./follow-button";
+import { EveryoneLoading } from "./people-loading";
 
 const SEARCH_AFTER_MS = 400;
 /** Fewer new people than this, and the next page is read without being asked. */
 const ENOUGH = 4;
+/** The list waits for them, but not past this many boards read. */
+const WAIT_UP_TO = 60;
 // The whole field shows the focus; the browser would frame the text alone.
 const NO_OUTLINE = Platform.OS === "web" ? ({ outlineStyle: "none" } as unknown as TextStyle) : null;
 
@@ -108,16 +111,19 @@ export function SearchField({ hint = "Name, @username or habit", onChange, value
 
 function SearchResults({ query }: { query: string }) {
   const search = useBoardSearch(query);
-  if (search.isLoading) return <BoardsLoading />;
+  return (
+    <Reveal placeholder={<EveryoneLoading />} ready={!search.isLoading}>
+      <Found query={query} search={search} />
+    </Reveal>
+  );
+}
+
+function Found({ query, search }: { query: string; search: ReturnType<typeof useBoardSearch> }) {
   if (search.problem) return <ProblemCard onRetry={() => void search.refetch()} problem={search.problem} />;
   if (search.boards.length === 0) {
     return <StateCard body="Check the spelling. Hidden boards don’t show up in search." icon="search" title={`Nobody found for “${query}”`} />;
   }
-  return (
-    <Appear>
-      <BoardList boards={search.boards} />
-    </Appear>
-  );
+  return <BoardList boards={search.boards} />;
 }
 
 function AllBoards() {
@@ -139,13 +145,22 @@ function AllBoards() {
     if (isLooking && !isFetchingMore) loadMore();
   }, [isFetchingMore, isLooking, loadMore]);
 
-  if (everyone.isLoading || (people.length === 0 && isLooking)) {
-    return <BoardsLoading />;
-  }
-  if (everyone.problem && everyone.boards.length === 0) {
+  // Once shown, the list stays while more is read.
+  const [hasShown, setHasShown] = useState(false);
+  const isReady = hasShown || (!everyone.isLoading && !(isLooking && (people.length === 0 || everyone.boards.length < WAIT_UP_TO)));
+  if (isReady && !hasShown) setHasShown(true);
+  return (
+    <Reveal placeholder={<EveryoneLoading />} ready={isReady}>
+      <People everyone={everyone} people={people} />
+    </Reveal>
+  );
+}
+
+function People({ everyone, people }: { everyone: ReturnType<typeof useEveryone>; people: CommunityBoard[] }) {
+  if (everyone.problem && (everyone.boards.length === 0 || (people.length === 0 && !everyone.loadMoreProblem))) {
     return <ProblemCard onRetry={() => void everyone.refetch()} problem={everyone.problem} />;
   }
-  if (people.length === 0 && !loadMoreProblem) {
+  if (people.length === 0 && !everyone.loadMoreProblem) {
     return everyone.boards.length > 0 ? (
       <StateCard body="New people show up here once they have logged a day." icon="people" title="You follow everyone" />
     ) : (
@@ -154,20 +169,22 @@ function AllBoards() {
   }
 
   return (
-    <>
-      <Appear>
-        <BoardList boards={people} />
-      </Appear>
+    <View style={{ gap: 28 }}>
+      {everyone.problem && !everyone.loadMoreProblem ? <Notice text={`${everyone.problem.title}. This list may be out of date.`} tone="error" /> : null}
+      <BoardList boards={people} />
       {everyone.loadMoreProblem ? <Notice text={everyone.loadMoreProblem.title} tone="error" /> : null}
       {everyone.hasMore ? (
         <Button label="Show more" loading={everyone.isFetchingMore} onPress={everyone.loadMore} tone="secondary" />
       ) : null}
-    </>
+    </View>
   );
 }
 
-/** `search`: what is typed in a search field that the page shows elsewhere. */
-export function EveryonePanel({ search }: { search?: string }) {
+/**
+ * `search`: what is typed in a search field that the page shows elsewhere.
+ * `reads`: how often the page was refreshed by hand; each time the list takes the server's newest order.
+ */
+export function EveryonePanel({ reads = 0, search }: { reads?: number; search?: string }) {
   const [ownText, setText] = useState("");
   const text = search ?? ownText;
   const [query, setQuery] = useState<string | null>(null);
@@ -187,7 +204,7 @@ export function EveryonePanel({ search }: { search?: string }) {
     <View style={{ gap: 28 }}>
       {search === undefined ? <SearchField onChange={setText} value={text} /> : null}
       {wanted === null || query === null ? (
-        <AllBoards />
+        <AllBoards key={reads} />
       ) : (
         <SearchResults query={query} />
       )}

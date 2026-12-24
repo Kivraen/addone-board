@@ -1596,15 +1596,16 @@ TEST(an_unused_hotspot_on_a_set_up_board_gives_way_to_the_saved_network) {
     CHECK(!h.shouldReturn(false, false, false, 10 * t));
   }
   {
-    // The owner opened it with the button: a failed attempt later in the
-    // same session never arms it, even if the hotspot restarts.
+    // The owner opened it: the longer wait holds for the whole session, also
+    // after a failed attempt and a restarted hotspot.
     HotspotSession h;
     h.opened(true, 0);
     h.attemptEnded(true, 1000);
     h.opened(false, 2000);  // reopened after the failure (resetForRecovery)
     h.attemptEnded(true, 3000);
     CHECK(h.ownerRequested());
-    CHECK(!h.shouldReturn(true, false, false, 10 * t));
+    CHECK(!h.shouldReturn(true, false, false, 2000 + kOwnerHotspotIdleReturnMs - 1));
+    CHECK(h.shouldReturn(true, false, false, 2000 + kOwnerHotspotIdleReturnMs));
     h.closed();  // leaving setup ends the session
     CHECK(!h.ownerRequested());
     h.opened(false, 0);
@@ -1616,7 +1617,25 @@ TEST(an_unused_hotspot_on_a_set_up_board_gives_way_to_the_saved_network) {
     h.opened(false, 0);
     h.attemptEnded(true, 0);
     h.opened(true, 10);
-    CHECK(!h.shouldReturn(true, false, false, 10 * t));
+    CHECK(!h.shouldReturn(true, false, false, 10 + t));
+    CHECK(h.shouldReturn(true, false, false, 10 + kOwnerHotspotIdleReturnMs));
+  }
+  {
+    HotspotSession h;  // the owner's phone stays joined: half an hour, not for ever
+    h.opened(true, 0);
+    CHECK(!h.shouldReturn(true, false, true, kOwnerHotspotMaxMs - 1));
+    CHECK(h.shouldReturn(true, false, true, kOwnerHotspotMaxMs));
+  }
+  {
+    HotspotSession h;  // never while the new Wi-Fi is being tried, nor right after
+    h.opened(true, 0);
+    CHECK(!h.shouldReturn(true, true, true, 2 * kOwnerHotspotMaxMs));
+    CHECK(!h.shouldReturn(true, false, true, 2 * kOwnerHotspotMaxMs + 1000));
+  }
+  {
+    HotspotSession h;  // a new board has nothing to go back to
+    h.opened(true, 0);
+    CHECK(!h.shouldReturn(false, false, false, 10 * kOwnerHotspotMaxMs));
   }
 }
 

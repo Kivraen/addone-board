@@ -2,13 +2,11 @@ import { type Href, useRouter } from "expo-router";
 import { Pressable, Text, View } from "react-native";
 
 import { theme } from "@/constants/theme";
-import { withAlpha } from "@/lib/color";
 import { personRoute } from "@/lib/community/links";
-import type { BoardChoice } from "@/lib/community/types";
 import { triggerNavigationHaptic } from "@/lib/haptics";
+import { SECTION_HEADING } from "@/lib/web-a11y";
 
 import { PersonRow } from "./community-ui";
-import { ShowBoardQuestion } from "./show-board-card";
 
 const SHOWN = 5;
 
@@ -25,11 +23,11 @@ function PeopleList({ list, people, title }: { list: "followers" | "following"; 
   return (
     <View style={{ gap: 6 }}>
       <View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between" }}>
-        <Text accessibilityRole="header" style={{ color: theme.colors.textPrimary, fontSize: 17, fontWeight: "600", letterSpacing: -0.35 }}>
+        <Text {...SECTION_HEADING} accessibilityRole="header" style={{ color: theme.colors.textPrimary, fontSize: 17, fontWeight: "600", letterSpacing: -0.35 }}>
           {title} <Text style={{ color: theme.colors.textTertiary, fontWeight: "500" }}>{people.length}</Text>
         </Text>
         <Pressable
-          accessibilityLabel={`All ${title.toLowerCase()}`}
+          accessibilityLabel={`See all ${title.toLowerCase()}`}
           accessibilityRole="button"
           hitSlop={10}
           onPress={() => {
@@ -56,17 +54,13 @@ function PeopleList({ list, people, title }: { list: "followers" | "following"; 
   );
 }
 
-/** Beside the boards on a computer: the open question about my own board, and who is who. */
-export function PeopleSide({ choice, followers, following }: { choice: BoardChoice | null; followers: SidePerson[]; following: SidePerson[] }) {
+/** Beside the boards on a computer: who is who. */
+export function PeopleSide({ followers, following }: { followers: SidePerson[]; following: SidePerson[] }) {
   return (
     <View style={{ gap: 36 }}>
-      {choice ? (
-        <View style={{ padding: 22, borderRadius: 24, borderCurve: "continuous", backgroundColor: withAlpha(theme.colors.textPrimary, 0.05) }}>
-          <ShowBoardQuestion choice={choice} />
-        </View>
-      ) : null}
-      <PeopleList list="following" people={following} title="Following" />
       <PeopleList list="followers" people={followers} title="Followers" />
+      {/* Only beside Everyone, so it comes last: the rest stays in place when the tab changes. */}
+      <PeopleList list="following" people={following} title="Following" />
     </View>
   );
 }

@@ -440,7 +440,8 @@ test("demo mode shows one board unless asked for more", () => {
 
 test("the demo boards: the first is the classic sample, each has its own id, all are in claim order", () => {
   assert.equal(mockData.initialDevices.length, 1);
-  const [first] = mockData.initialDevices;
+  const [first] = mockData.demoDevicesForCount(1, new Date(2026, 11, 13, 9)); // a Sunday
+  assert.equal(mockData.initialDevices[0].id, first.id);
   assert.equal(first.id, "studio-01");
   assert.equal(first.name, "Morning Stretch");
   assert.equal(first.recordedDaysTotal, 53);
@@ -450,6 +451,22 @@ test("the demo boards: the first is the classic sample, each has its own id, all
   assert.equal(new Set(five.map((device) => device.id)).size, 5);
   assert.deepEqual(boards.orderOwnedDevices(five).map((device) => device.id), five.map((device) => device.id));
   assert.equal(mockData.demoDevicesForCount(12).length, 5);
+});
+
+test("the demo boards are in the week of the day they are opened, with today still open", () => {
+  for (const [now, today, dayIndex] of [
+    [new Date(2026, 11, 28, 0, 5), "2026-12-28", 0], // Monday, just after midnight
+    [new Date(2026, 11, 24, 12), "2026-12-24", 3],
+    [new Date(2027, 0, 3, 23, 55), "2027-01-03", 6], // Sunday, in a week of two years
+  ]) {
+    for (const device of mockData.demoDevicesForCount(5, now)) {
+      assert.equal(device.logicalToday, today);
+      assert.deepEqual(device.today, { weekIndex: 0, dayIndex });
+      assert.equal(device.dateGrid[0][dayIndex], today);
+      assert.equal(new Date(`${device.dateGrid[0][0]}T00:00:00Z`).getUTCDay(), 1);
+      assert.ok(device.days[0].slice(dayIndex).every((done) => !done), "nothing on today or later");
+    }
+  }
 });
 
 test("home layout: the reviewer link and the dots end above the dock on every page", () => {

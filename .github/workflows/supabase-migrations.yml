@@ -2,23 +2,33 @@ name: Supabase Migrations
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "supabase/**"
-      - "package.json"
-      - "package-lock.json"
+      - "tools/run-security-sql-tests.sh"
       - ".github/workflows/supabase-migrations.yml"
   push:
     branches:
       - main
     paths:
       - "supabase/**"
-      - "package.json"
-      - "package-lock.json"
+      - "tools/run-security-sql-tests.sh"
       - ".github/workflows/supabase-migrations.yml"
+
+permissions:
+  contents: read
+
+# A newer push makes the older run worthless.
+concurrency:
+  group: supabase-migrations-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   reset-and-lint:
-    runs-on: ubuntu-latest
+    # Not on drafts, and only for database changes: 417 runs from 22 to 24 December 2026
+    # took about 1,590 minutes, and a private repository pays for every minute.
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
       # The CLI's default, public.ecr.aws, limits anonymous downloads per address, and
@@ -28,6 +38,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -35,10 +47,13 @@ jobs:
           node-version: 24
           cache: npm
 
-      - name: Reserve the Supabase ports
-        # They lie in the range Linux gives to outgoing connections, so a download could
-        # hold one and the start failed with "address already in use".
-        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
+      - name: Move the Supabase ports
+        # 5432x lies in the range Linux gives to outgoing connections. One that was open before
+        # this job could hold a port, also a reserved one, and the start failed with "address
+        # already in use". 1432x is outside that range.
+        run: |
+          sed -i -E 's/^((shadow_)?port = )5432/\11432/' supabase/config.toml
+          grep -E '^(shadow_)?port = ' supabase/config.toml
 
       - name: Install dependencies
         run: npm ci
@@ -49,11 +64,26 @@ jobs:
         run: npx supabase db start
 
       - name: Reset local database from migrations
-        run: npx supabase db reset --local --no-seed
+        # After the migrations the tool restarts its containers, and on a slow
+        # runner its storage service sometimes answers too late (504, 502). What
+        # counts is that every migration went in: a fault in one leaves it out
+        # of the list, so the comparison fails.
+        run: |
+          npx supabase db reset --local --no-seed || npx supabase db reset --local --no-seed || {
+            applied="$(docker exec supabase_db_AddOne psql -U postgres -Atc 'select version from supabase_migrations.schema_migrations order by 1')"
+            files="$(ls supabase/migrations | sed -n 's/^\([0-9]*\)_.*\.sql$/\1/p' | sort)"
+            diff <(echo "$applied") <(echo "$files")
+          }
 
       - name: Lint local database
-        run: npx supabase db lint --local --fail-on error --schema public
+        run: npx supabase db lint --fail-on error --schema public
 
       - name: Stop Supabase local stack
         if: always()
         run: npx supabase stop --no-backup
+
+      # Who may see and change what: supabase/tests/security, in a second, empty database.
+      - name: Database rules
+        env:
+          ADDONE_SQL_TEST_IMAGE: ghcr.io/supabase/postgres:17.6.1.165
+        run: bash tools/run-security-sql-tests.sh

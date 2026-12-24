@@ -1,7 +1,8 @@
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { LinearGradient } from "expo-linear-gradient";
 import { ActivityIndicator, Pressable, Text, View, useWindowDimensions } from "react-native";
-import { theme } from "@/constants/theme";
+import { useAccent } from "@/hooks/use-accent";
+import { accentTint } from "@/lib/accent";
 import type { PrimaryActionState } from "./primary-action-button";
 
 export function RecordButton({
@@ -16,6 +17,7 @@ export function RecordButton({
   onPress: () => void;
 }) {
   const narrow = useWindowDimensions().width < 350;
+  const accent = useAccent();
   const busy = state === "applying";
   const disabled = locked || state === "disabled" || busy;
   const done = state === "done";
@@ -32,15 +34,15 @@ export function RecordButton({
           flexDirection: "row",
           alignItems: "center",
           gap: narrow ? 8 : 12,
-          backgroundColor: "#13241C",
+          backgroundColor: accentTint(accent, 0.07),
           borderWidth: 1,
-          borderColor: "#284939",
+          borderColor: accentTint(accent, 0.2),
         }}
       >
-        <Ionicons name="checkmark" size={24} color={theme.colors.accentSuccess} />
+        <Ionicons name="checkmark" size={24} color={accent} />
         <View style={{ flex: 1 }}>
           <Text style={{ color: "white", fontSize: 17, fontWeight: "600" }}>Checked in</Text>
-          <Text style={{ color: theme.colors.accentSuccess, fontSize: 14 }}>
+          <Text style={{ color: accent, fontSize: 14 }}>
             {reached ? "Weekly goal reached" : "Recorded for today"}
           </Text>
         </View>
@@ -55,7 +57,7 @@ export function RecordButton({
             justifyContent: "center",
             borderRadius: 24,
             borderWidth: 1,
-            borderColor: "#527760",
+            borderColor: accentTint(accent, 0.38),
             opacity: disabled || pressed ? 0.5 : 1,
           })}
         >

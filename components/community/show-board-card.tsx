@@ -8,20 +8,21 @@ import { useDevices } from "@/hooks/use-devices";
 import { useSocialProfile } from "@/hooks/use-social-profile";
 import { checkNames, classifyCommunityError, DISPLAY_NAME_MAX, NAME_PROBLEMS, profileStatusMessage } from "@/lib/community/rules";
 import type { BoardChoice } from "@/lib/community/types";
-import { showSheet } from "@/lib/dialog";
 import { triggerPrimaryActionFailureHaptic, triggerPrimaryActionSuccessHaptic } from "@/lib/haptics";
 import { isWideWebLayout } from "@/lib/web-layout";
+import type { AddOneDevice } from "@/types/addone";
 
 import { Body, Button, Notice } from "./community-ui";
 import { TextField } from "@/components/ui/text-field";
 
 /**
- * Asked once of people whose boards were private before boards were shown to
- * everyone. Nothing is shown until they press "Show my board".
+ * Asked once, before People opens. The board stays hidden until they press
+ * "Show my board", and nobody else's board is read before either answer.
  */
-export function ShowBoardQuestion({ choice, inBoardSettings = false, onAnswered }: { choice: BoardChoice; inBoardSettings?: boolean; onAnswered?: () => void }) {
+export function ShowBoardQuestion({ choice, settingsOf }: { choice: BoardChoice; /** Asked in the settings of this board. */ settingsOf?: AddOneDevice }) {
   const { setBoardsShown } = useCommunityActions();
   const { devices } = useDevices();
+  const pictured = settingsOf ?? devices[0];
   // On a computer the board already stands beside its settings.
   const wide = isWideWebLayout(useWindowDimensions().width);
   const { isFetchingProfile, isProfileKnown, profile, profileError, retryProfile, saveNames } = useSocialProfile();
@@ -57,7 +58,6 @@ export function ShowBoardQuestion({ choice, inBoardSettings = false, onAnswered 
         return;
       }
       triggerPrimaryActionSuccessHaptic();
-      onAnswered?.();
     } catch (error) {
       triggerPrimaryActionFailureHaptic();
       setProblem(classifyCommunityError(error).title);
@@ -68,7 +68,7 @@ export function ShowBoardQuestion({ choice, inBoardSettings = false, onAnswered 
 
   return (
     <View style={{ gap: 24 }}>
-      {devices[0] && !(inBoardSettings && wide) ? <OwnBoard device={devices[0]} /> : null}
+      {pictured && !(settingsOf && wide) ? <OwnBoard device={pictured} /> : null}
       <DialogHeading
         message={
           choice.needsName
@@ -96,16 +96,14 @@ export function ShowBoardQuestion({ choice, inBoardSettings = false, onAnswered 
         ) : (
           <Button disabled={isNameUnknown} label={several ? "Show my boards" : "Show my board"} loading={pending === true} onPress={() => void answer(true)} />
         )}
-        <Button label={several ? "Keep them hidden" : "Keep it hidden"} loading={pending === false} onPress={() => void answer(false)} tone="secondary" />
+        {settingsOf && choice.answered ? null : (
+          <Button label={several ? "Keep them hidden" : "Keep it hidden"} loading={pending === false} onPress={() => void answer(false)} tone="secondary" />
+        )}
       </View>
       <Body center tone="quiet">
         {several ? "Hidden boards are still seen" : "A hidden board is still seen"} by people you follow and by friends you already share with.
-        {inBoardSettings ? "" : " You can change this in board settings."}
+        {settingsOf ? "" : " You can change this any time in Profile."}
       </Body>
     </View>
   );
-}
-
-export function askToShowBoard(choice: BoardChoice) {
-  showSheet(choice.boards > 1 ? "Show your boards" : "Show your board", (close) => <ShowBoardQuestion choice={choice} onAnswered={close} />);
 }

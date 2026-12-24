@@ -22,6 +22,8 @@ function pushRecentColor(history: string[], color: string) {
 
 interface PaletteHistoryState {
   appliedColorsByRole: AppliedColorsByRole;
+  /** For the next person on this phone. */
+  forgetAll: () => void;
   rememberAppliedPalette: (draft: DeviceSettingsDraft) => void;
 }
 
@@ -29,6 +31,7 @@ export const usePaletteHistoryStore = create<PaletteHistoryState>()(
   persist(
     (set) => ({
       appliedColorsByRole: EMPTY_APPLIED_COLORS_BY_ROLE,
+      forgetAll: () => set({ appliedColorsByRole: EMPTY_APPLIED_COLORS_BY_ROLE }),
       rememberAppliedPalette: (draft) =>
         set((state) => {
           const next = { ...state.appliedColorsByRole };

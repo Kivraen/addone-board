@@ -1,7 +1,8 @@
 import { Stack, useRouter } from "expo-router";
-import { useEffect, useState } from "react";
-import { View } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Text, View } from "react-native";
 
+import { plainProblem } from "@/lib/device-command-messages";
 import { showDialog } from "@/lib/dialog";
 import { useRoutedDevice } from "@/components/devices/device-route-context";
 import { ScreenFrame } from "@/components/layout/screen-frame";
@@ -23,26 +24,36 @@ import { WifiNetworkPicker } from "@/components/ui/wifi-network-picker";
 import { theme } from "@/constants/theme";
 import { useDeviceActions, useDevices } from "@/hooks/use-devices";
 import { useDeviceAp } from "@/hooks/use-device-ap";
+import { useFinishRecovery } from "@/hooks/use-finish-recovery";
+import { useIsMountedRef } from "@/hooks/use-is-mounted-ref";
 import { useOnboarding } from "@/hooks/use-onboarding";
 import { useSetupFlowController } from "@/hooks/use-setup-flow-controller";
 import {
   canExitRecoveryFlow,
   isDeviceRecovering,
+  recoveryRequiresBoardRestore,
+  recoverySessionIsForDevice,
   recoverySessionNeedsFinalization,
   recoverySessionUsesReplacementDevice,
 } from "@/lib/device-recovery";
 import { deviceSettingsPath } from "@/lib/device-routes";
 import { BOARD_CAP_MESSAGE, canAddOwnedBoard } from "@/lib/owned-boards";
+import { wifiChangeWayOut } from "@/lib/setup/wifi-change-way-out";
 
 const RECOVERY_DEVICE_REFRESH_MS = 1500;
+// A board that is set up opens its own Wi-Fi only after this hold, in every firmware version.
+// Never "hold it while you plug it in": from power-on, 10 seconds is the factory reset.
+const HOLD_BUTTON_STEP = "Leave the board plugged in. Hold its button for about 5 seconds, until you see a blue light in the middle.";
 const RECOVERY_JOIN_DEVICE_AP_STEPS =
   process.env.EXPO_OS === "android"
     ? [
+        HOLD_BUTTON_STEP,
         "Open Settings > Wi‑Fi.",
         "Join the network that starts with AddOne-, then tap Stay connected if Android asks.",
         "Come back here when the phone is connected.",
       ]
     : [
+        HOLD_BUTTON_STEP,
         "Open Settings > Wi‑Fi.",
         "Join the network that starts with AddOne-.",
         "Come back here when the phone is connected.",
@@ -67,7 +78,7 @@ export default function DeviceRecoveryRoute() {
     markWaiting,
     refreshAuth,
     refreshSession,
-    session,
+    session: storedSession,
   } = useOnboarding({
     autoClearFinalizedSession: false,
     flowKind: "recovery",
@@ -80,11 +91,11 @@ export default function DeviceRecoveryRoute() {
     scanNetworks,
     submitProvisioning,
   } = useDeviceAp();
+  // An unfinished recovery of another board says nothing about this one, which starts its own.
+  const session = isDemo || recoverySessionIsForDevice(device.id, storedSession) ? storedSession : null;
   const [hasRequestedAutoRestore, setHasRequestedAutoRestore] = useState(false);
   const [hasFinalizedRecoverySession, setHasFinalizedRecoverySession] = useState(false);
   const [recoveryCompletionPhase, setRecoveryCompletionPhase] = useState<"idle" | "success">("idle");
-  const [isFinalizingRecovery, setIsFinalizingRecovery] = useState(false);
-  const [recoveryFinalizeError, setRecoveryFinalizeError] = useState<string | null>(null);
   const [recoveryRestoreError, setRecoveryRestoreError] = useState<string | null>(null);
   const [suppressInitialSceneAnimation, setSuppressInitialSceneAnimation] = useState(true);
   const isReplacementRecoveryFlow = recoverySessionUsesReplacementDevice({
@@ -94,6 +105,21 @@ export default function DeviceRecoveryRoute() {
   const replacementTargetDevice = isReplacementRecoveryFlow
     ? devices.find((candidate) => candidate.id === session?.deviceId) ?? null
     : null;
+  const isMountedRef = useIsMountedRef();
+  const {
+    error: recoveryFinalizeError,
+    isFinishing: isFinalizingRecovery,
+    retry: clearRecoveryFinalizeError,
+  } = useFinishRecovery({
+    finish: completeSession,
+    needed: recoveryCompletionPhase === "idle" && !isReplacementRecoveryFlow && recoverySessionNeedsFinalization(device, session),
+    onFinished: () => {
+      setHasFinalizedRecoverySession(true);
+      setRecoveryCompletionPhase("success");
+      setRecoveryRestoreError(null);
+    },
+    sessionId: session?.id ?? null,
+  });
   const hasRecoveryFlowInProgress =
     !!session &&
     !session.isExpired &&
@@ -139,10 +165,12 @@ export default function DeviceRecoveryRoute() {
     session,
     submitProvisioning,
   });
+  // After a factory reset the board has no Wi-Fi to go back to.
+  const wasReset = recoveryRequiresBoardRestore(device);
   const recoveryStage =
     recoveryCompletionPhase === "success"
       ? "restoring_board"
-      : recoveryRestoreError
+      : recoveryRestoreError || recoveryFinalizeError
           ? "failure"
           : controller.stage === "intro"
             ? "join_device_ap"
@@ -180,13 +208,13 @@ export default function DeviceRecoveryRoute() {
   useEffect(() => {
     if (session?.finalizedAt) {
       setHasFinalizedRecoverySession(true);
-      setRecoveryFinalizeError(null);
+      clearRecoveryFinalizeError();
       if (device.isLive && device.recoveryState === "ready") {
         setRecoveryCompletionPhase("success");
         setRecoveryRestoreError(null);
       }
     }
-  }, [device.isLive, device.recoveryState, session?.finalizedAt, session?.id]);
+  }, [clearRecoveryFinalizeError, device.isLive, device.recoveryState, session?.finalizedAt, session?.id]);
 
   useEffect(() => {
     if (recoveryCompleted) {
@@ -207,6 +235,29 @@ export default function DeviceRecoveryRoute() {
     }
   }, [device.isLive, device.recoveryState, hasFinalizedRecoverySession, recoveryCompletionPhase]);
 
+  const isOpeningSessionRef = useRef(false);
+  const openRecoverySession = useCallback(async () => {
+    if (isOpeningSessionRef.current) {
+      return;
+    }
+
+    isOpeningSessionRef.current = true;
+    try {
+      await createSession({
+        bootstrapDayResetTime: device.resetTime ? `${device.resetTime}:00` : "00:00:00",
+        bootstrapTimezone: device.timezone,
+        expectedDeviceId: device.id,
+        hardwareProfileHint: "addone-v1",
+      });
+    } catch (error) {
+      if (isMountedRef.current) {
+        setRecoveryRestoreError(plainProblem(error, "We couldn't start recovery."));
+      }
+    } finally {
+      isOpeningSessionRef.current = false;
+    }
+  }, [createSession, device.id, device.resetTime, device.timezone, isMountedRef]);
+
   useEffect(() => {
     if (
       recoveryCompletionPhase !== "idle" ||
@@ -219,20 +270,12 @@ export default function DeviceRecoveryRoute() {
       return;
     }
 
-    void createSession({
-      bootstrapDayResetTime: device.resetTime ? `${device.resetTime}:00` : "00:00:00",
-      bootstrapTimezone: device.timezone,
-      expectedDeviceId: device.id,
-      hardwareProfileHint: "addone-v1",
-    });
+    void openRecoverySession();
   }, [
     controller.terminalFailure,
-    createSession,
-    device,
-    device.resetTime,
-    device.timezone,
     isBusy,
     hasFinalizedRecoverySession,
+    openRecoverySession,
     recoveryCompletionPhase,
     recoveryRestoreError,
     session,
@@ -245,6 +288,8 @@ export default function DeviceRecoveryRoute() {
       isReplacementRecoveryFlow ||
       !isDeviceRecovering(device) ||
       isRestoringBoard ||
+      // Tried again on a press only: a failure that stays would ask the server without end.
+      recoveryRestoreError ||
       hasRequestedAutoRestore
     ) {
       return;
@@ -256,7 +301,7 @@ export default function DeviceRecoveryRoute() {
       try {
         await restoreRecoveringBoard(device.id);
       } catch (error) {
-        setRecoveryRestoreError(error instanceof Error ? error.message : "We couldn't finish recovery.");
+        setRecoveryRestoreError(plainProblem(error, "We couldn't finish recovery."));
         setHasRequestedAutoRestore(false);
       }
     })().catch(() => {
@@ -269,6 +314,7 @@ export default function DeviceRecoveryRoute() {
     isReplacementRecoveryFlow,
     isRestoringBoard,
     recoveryCompletionPhase,
+    recoveryRestoreError,
     restoreRecoveringBoard,
     session?.status,
   ]);
@@ -291,6 +337,7 @@ export default function DeviceRecoveryRoute() {
       !replacementTargetDevice ||
       !device.boardId ||
       isRestoringBoard ||
+      recoveryRestoreError ||
       hasRequestedAutoRestore
     ) {
       return;
@@ -298,10 +345,9 @@ export default function DeviceRecoveryRoute() {
 
     const targetDeviceId = replacementTargetDevice.id;
     const sessionId = session.id;
-    let cancelled = false;
     setHasRequestedAutoRestore(true);
     setRecoveryRestoreError(null);
-    setRecoveryFinalizeError(null);
+    clearRecoveryFinalizeError();
 
     void (async () => {
       try {
@@ -310,90 +356,44 @@ export default function DeviceRecoveryRoute() {
           sourceDeviceId: device.id,
           targetDeviceId,
         });
-        if (cancelled) {
+        if (!isMountedRef.current) {
           return;
         }
         await completeSession(sessionId);
-        if (cancelled) {
+        if (!isMountedRef.current) {
           return;
         }
         setHasFinalizedRecoverySession(true);
         setRecoveryCompletionPhase("success");
         setRecoveryRestoreError(null);
       } catch (error) {
-        if (cancelled) {
+        if (!isMountedRef.current) {
           return;
         }
-        setRecoveryRestoreError(error instanceof Error ? error.message : "We couldn't finish recovery.");
+        setRecoveryRestoreError(plainProblem(error, "We couldn't finish recovery."));
         setHasRequestedAutoRestore(false);
       }
     })().catch(() => {
-      if (!cancelled) {
+      if (isMountedRef.current) {
         setHasRequestedAutoRestore(false);
       }
     });
-
-    return () => {
-      cancelled = true;
-    };
   }, [
+    clearRecoveryFinalizeError,
     completeSession,
     device.boardId,
+    device.id,
     hasRequestedAutoRestore,
+    isMountedRef,
     isReplacementRecoveryFlow,
     isRestoringBoard,
     recoveryCompletionPhase,
+    recoveryRestoreError,
     replacementTargetDevice,
     restoreOwnedBoard,
     session?.id,
     session?.status,
   ]);
-
-  useEffect(() => {
-    if (
-      recoveryCompletionPhase !== "idle" ||
-      !session ||
-      isReplacementRecoveryFlow ||
-      !recoverySessionNeedsFinalization(device, session) ||
-      isFinalizingRecovery
-    ) {
-      return;
-    }
-
-    const sessionId = session.id;
-    let cancelled = false;
-    setIsFinalizingRecovery(true);
-    setRecoveryFinalizeError(null);
-
-    void completeSession(sessionId)
-      .then(() => {
-        if (cancelled) {
-          return;
-        }
-
-        setHasFinalizedRecoverySession(true);
-        setRecoveryCompletionPhase("success");
-        setRecoveryRestoreError(null);
-      })
-      .catch((error) => {
-        if (cancelled) {
-          return;
-        }
-
-        setRecoveryFinalizeError(error instanceof Error ? error.message : "We couldn't finish recovery.");
-      })
-      .finally(() => {
-        if (cancelled) {
-          return;
-        }
-
-        setIsFinalizingRecovery(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [completeSession, device, isFinalizingRecovery, isReplacementRecoveryFlow, recoveryCompletionPhase, session]);
 
   useEffect(() => {
     if (recoveryCompletionPhase !== "success") {
@@ -404,24 +404,30 @@ export default function DeviceRecoveryRoute() {
     router.replace("/");
   }, [clearLocalOnboardingSession, recoveryCompletionPhase, router]);
 
+  // A new function on every render: as a dependency, each answer would start the next read at once.
+  const refreshDevicesRef = useRef(refreshDevices);
   useEffect(() => {
-    if (controller.stage !== "reconnecting_board" && controller.stage !== "restoring_board") {
+    refreshDevicesRef.current = refreshDevices;
+  });
+
+  useEffect(() => {
+    if (recoveryStage !== "reconnecting_board" && recoveryStage !== "restoring_board") {
       return;
     }
 
     const probeDeviceId = replacementTargetDevice?.id ?? device.id;
 
-    void refreshDevices({ probeDeviceId }).catch((error) => {
+    void refreshDevicesRef.current({ probeDeviceId }).catch((error) => {
       console.warn("[recovery] refreshDevices failed", error);
     });
     const intervalId = setInterval(() => {
-      void refreshDevices({ probeDeviceId }).catch((error) => {
+      void refreshDevicesRef.current({ probeDeviceId }).catch((error) => {
         console.warn("[recovery] refreshDevices failed", error);
       });
     }, RECOVERY_DEVICE_REFRESH_MS);
 
     return () => clearInterval(intervalId);
-  }, [controller.stage, device.id, refreshDevices, replacementTargetDevice?.id]);
+  }, [device.id, recoveryStage, replacementTargetDevice?.id]);
 
   function closeRecoveryScreen() {
     clearLocalOnboardingSession();
@@ -439,13 +445,8 @@ export default function DeviceRecoveryRoute() {
     setHasFinalizedRecoverySession(false);
     setHasRequestedAutoRestore(false);
     setRecoveryRestoreError(null);
-    setRecoveryFinalizeError(null);
-    await createSession({
-      bootstrapDayResetTime: device.resetTime ? `${device.resetTime}:00` : "00:00:00",
-      bootstrapTimezone: device.timezone,
-      expectedDeviceId: device.id,
-      hardwareProfileHint: "addone-v1",
-    });
+    clearRecoveryFinalizeError();
+    await openRecoverySession();
   }
 
   async function handleCancelRecovery() {
@@ -468,14 +469,29 @@ export default function DeviceRecoveryRoute() {
     closeRecoveryScreen();
   }
 
+  // The board is connected and only the last part failed: no need to join its Wi-Fi again.
+  const canTryLastPartAgain = session?.status === "claimed" && Boolean(recoveryRestoreError || recoveryFinalizeError);
   const recoveryBottomAction =
     recoveryStage === "failure"
       ? (
-          <ActionButton
-            disabled={isBusy}
-            label={isBusy ? "Restarting…" : "Restart recovery"}
-            onPress={() => void startRecoverySession("restart_recovery")}
-          />
+          <>
+            {canTryLastPartAgain ? (
+              <ActionButton
+                disabled={isBusy}
+                label="Try again"
+                onPress={() => {
+                  setRecoveryRestoreError(null);
+                  clearRecoveryFinalizeError();
+                }}
+              />
+            ) : null}
+            <ActionButton
+              disabled={isBusy}
+              label={isBusy ? "Restarting…" : "Restart recovery"}
+              onPress={() => void startRecoverySession("restart_recovery")}
+              secondary={canTryLastPartAgain}
+            />
+          </>
         )
       : recoveryStage === "join_device_ap"
           ? (
@@ -536,13 +552,10 @@ export default function DeviceRecoveryRoute() {
         scroll
       >
         <SetupFeedbackOverlay
-          body={controller.overlay?.body ?? recoveryFinalizeError}
-          onClose={() => {
-            controller.dismissOverlay();
-            setRecoveryFinalizeError(null);
-          }}
-          title={controller.overlay?.title ?? (recoveryFinalizeError ? "Couldn't finish recovery" : "Status")}
-          visible={!!controller.overlay || !!recoveryFinalizeError}
+          body={controller.overlay?.body}
+          onClose={controller.dismissOverlay}
+          title={controller.overlay?.title ?? "Status"}
+          visible={!!controller.overlay}
         />
 
         <WifiNetworkPicker
@@ -559,8 +572,8 @@ export default function DeviceRecoveryRoute() {
             <SetupStageScene disableEnter={suppressInitialSceneAnimation} sceneKey="recovery_failure">
               <SetupStageLayout>
                 <StepHeader
-                  subtitle={recoveryRestoreError ?? controller.terminalFailure?.message ?? "Check the connection and try again."}
-                  title={controller.terminalFailure?.title ?? "Restart recovery"}
+                  subtitle={recoveryRestoreError ?? recoveryFinalizeError ?? controller.terminalFailure?.message ?? "Check the connection and try again."}
+                  title={canTryLastPartAgain ? "Couldn't finish recovery" : (controller.terminalFailure?.title ?? "Restart recovery")}
                 />
               </SetupStageLayout>
             </SetupStageScene>
@@ -570,12 +583,19 @@ export default function DeviceRecoveryRoute() {
             <SetupStageScene disableEnter={suppressInitialSceneAnimation} sceneKey="recovery_join_device_ap">
               <SetupStageLayout>
                 <StepHeader
-                  subtitle="The board has its own Wi‑Fi for setup. This page goes on by itself once the phone has joined it."
-                  title="Join AddOne Wi‑Fi"
+                  subtitle={
+                    device.isLive
+                      ? "Your board is connected now. If you go on, it leaves your Wi‑Fi until you finish this."
+                      : wasReset
+                        ? "Your habit and days come back once it is on your Wi‑Fi."
+                        : "Your board keeps the old Wi‑Fi until the new one works. Your days stay."
+                  }
+                  title={wasReset ? "Reconnect your board" : "Reset Wi‑Fi settings"}
                 />
                 <NumberedSteps
                   steps={RECOVERY_JOIN_DEVICE_AP_STEPS}
                 />
+                {wasReset ? null : <Text style={{ color: theme.colors.textSecondary, fontSize: 15, lineHeight: 21 }}>{wifiChangeWayOut(device.firmwareVersion)}</Text>}
               </SetupStageLayout>
             </SetupStageScene>
           ) : null}

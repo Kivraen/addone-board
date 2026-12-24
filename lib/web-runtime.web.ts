@@ -2,6 +2,7 @@ import { setWasmUrl } from "@lottiefiles/dotlottie-react";
 
 import { WEB_BASE_PATH } from "@/lib/web-app";
 import "@/lib/web-back-guard";
+import "@/lib/web-space-key.web";
 
 // The Lottie player would otherwise fetch its WebAssembly file from a public CDN.
 // web/app/build.mjs copies it next to the app, so nothing loads from other hosts.

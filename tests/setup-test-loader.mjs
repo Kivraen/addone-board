@@ -18,6 +18,7 @@ const SOURCES = [
   "lib/setup/types.ts",
   "lib/setup/serial-protocol.ts",
   "lib/setup/firmware-plan.ts",
+  "lib/setup/wifi-change-way-out.ts",
   "lib/setup/machine.ts",
   "lib/setup/adapters/demo.ts",
 ];
@@ -50,5 +51,6 @@ export async function loadSetupModules() {
     plan: await load("firmware-plan"),
     serial: await load("serial-protocol"),
     timezone: await load("../device-timezone"),
+    wayOut: await load("wifi-change-way-out"),
   };
 }

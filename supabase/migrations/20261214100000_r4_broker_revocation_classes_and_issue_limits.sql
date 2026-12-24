@@ -1009,13 +1009,8 @@ begin
         -- enrolled in this call (3.9, "During a claim") only when the caller
         -- presents the credential already stored for the board, so it is
         -- provably the board that was already there. A claim that installs a
-        -- new credential keeps R1's rule (the owner's session may install
-        -- it) but enrols nothing: a sniffed claim token must not let a
-        -- stranger pin their own key to the owner's board.
-        -- And only once that credential is old enough
-        -- (enrolment_min_token_age_hours): a credential that a racing
-        -- stranger installed on the owner's session is replaced at the
-        -- owner's next setup, long before then. Too new: nothing is
+        -- new credential enrols nothing. And only once that credential is old
+        -- enough (enrolment_min_token_age_hours). Too new: nothing is
         -- enrolled, the claim itself goes ahead.
         enrol_supplied_key := caller_is_board
           and public.device_auth_token_is_aged_for_enrolment(target_device.id);

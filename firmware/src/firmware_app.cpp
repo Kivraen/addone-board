@@ -9,6 +9,7 @@
 #include <freertos/task.h>
 
 #include "board_animation.h"
+#include "board_health.h"
 #include "cloud_config.h"
 #include "cloud_timing.h"
 #include "config.h"
@@ -38,6 +39,11 @@ constexpr uint32_t kHttpHeartbeatWithStorageIntervalMs = 6UL * 3600000UL;
 constexpr uint32_t kHttpHeartbeatJitterMs = 600000;
 constexpr uint8_t kWifiReconnectMaxAttempts = 3;
 constexpr size_t kFactoryQaCommandCapacity = 768;
+
+// Kept over a restart, not over a power cut: this outage had its restart
+// (board_health.h). Any other value is what the memory held at power-on.
+constexpr uint32_t kRestartedForServer = 0x5e44e200;
+RTC_NOINIT_ATTR uint32_t restartedForServer;
 
 enum class FriendCelebrationSpeed : uint8_t {
   VeryFast = 0,
@@ -194,38 +200,6 @@ bool parseWeekDateString(const String& input, HabitTracker::WeekDate& outDate) {
   return true;
 }
 
-void populateSettingsSyncPayload(JsonObjectConst settingsObject, DeviceSettingsSyncPayload& payload) {
-  payload.hasAmbientAuto = !settingsObject["ambient_auto"].isNull();
-  payload.hasBrightness = !settingsObject["brightness"].isNull();
-  payload.hasDayResetTime = !settingsObject["day_reset_time"].isNull();
-  payload.hasName = !settingsObject["name"].isNull();
-  payload.hasPaletteCustom = settingsObject.containsKey("palette_custom") && settingsObject["palette_custom"].is<JsonObjectConst>();
-  payload.hasPalettePreset = !settingsObject["palette_preset"].isNull();
-  payload.hasRewardEnabled = !settingsObject["reward_enabled"].isNull();
-  payload.hasRewardTrigger = !settingsObject["reward_trigger"].isNull();
-  payload.hasRewardType = !settingsObject["reward_type"].isNull();
-  payload.hasTimezone = !settingsObject["timezone"].isNull();
-  payload.hasWeeklyTarget = !settingsObject["weekly_target"].isNull();
-  payload.hasWeeklyTargetEffectiveWeekStart = !settingsObject["weekly_target_effective_week_start"].isNull();
-
-  payload.ambientAuto = payload.hasAmbientAuto ? settingsObject["ambient_auto"].as<bool>() : true;
-  payload.rewardEnabled = payload.hasRewardEnabled ? settingsObject["reward_enabled"].as<bool>() : false;
-  payload.dayResetTime = settingsObject["day_reset_time"] | "";
-  payload.name = settingsObject["name"] | "";
-  if (payload.hasPaletteCustom) {
-    serializeJson(settingsObject["palette_custom"], payload.paletteCustomJson);
-  } else {
-    payload.paletteCustomJson = "";
-  }
-  payload.palettePreset = settingsObject["palette_preset"] | "";
-  payload.rewardTrigger = settingsObject["reward_trigger"] | "";
-  payload.rewardType = settingsObject["reward_type"] | "";
-  payload.timezone = settingsObject["timezone"] | "";
-  payload.weeklyTargetEffectiveWeekStart = settingsObject["weekly_target_effective_week_start"] | "";
-  payload.brightness = payload.hasBrightness ? settingsObject["brightness"].as<uint8_t>() : 70;
-  payload.weeklyTarget = payload.hasWeeklyTarget ? settingsObject["weekly_target"].as<uint8_t>() : Config::kDefaultWeeklyMinimum;
-}
-
 const char* wifiCopyName(ProvisioningService::UpgradeCopy copy, bool hasSaved) {
   switch (copy) {
     case ProvisioningService::UpgradeCopy::AlreadySaved:
@@ -345,9 +319,10 @@ String buildWeekTargetsJson(const uint8_t* weekTargets) {
 
 // Board recipes: the board's recipe, era start and capability ride in the
 // settings object of the snapshot (contract v1).
+template <typename DescribeArt>
 String buildSettingsJson(const DeviceSettingsState& settings, BoardRecipe::Id recipe, int32_t anchor, bool recipeFallback,
-                         int32_t localStartDay) {
-  DynamicJsonDocument doc(1024);
+                         int32_t localStartDay, DescribeArt describeArt) {
+  DynamicJsonDocument doc(1536);
   doc["ambient_auto"] = settings.ambientAuto;
   doc["brightness"] = settings.brightness;
   doc["day_reset_time"] = settings.dayResetTime;
@@ -372,6 +347,8 @@ String buildSettingsJson(const DeviceSettingsState& settings, BoardRecipe::Id re
   }
   doc["recipe_caps"] = BoardRecipe::kCaps;
   doc["animation_caps"] = BoardAnimation::kCaps;
+  doc["art_caps"] = AfterCheckin::kCaps;
+  describeArt(doc.createNestedObject("art"));
   if (recipeFallback) {
     doc["recipe_fallback"] = true;
   }
@@ -440,7 +417,10 @@ bool FirmwareApp::hasAuthoritativeTime_() const {
   // Without an account nobody but the owner can say which is right, a clock
   // days behind or the days on the board: ask for the time, change nothing.
   tm logicalNow{};
-  return !standalone_ || (timeService_.nowLogical(logicalNow) && !habitTracker_.clockIsBehind(logicalNow));
+  // With an account the time servers settle it; until one has answered, a clock
+  // chip with an old date must not push the newest days off the board.
+  return (!standalone_ && timeService_.fromServer()) ||
+         (timeService_.nowLogical(logicalNow) && !habitTracker_.clockIsBehind(logicalNow));
 }
 
 bool FirmwareApp::prepareTrackerForCurrentTime_() {
@@ -630,7 +610,7 @@ void FirmwareApp::begin() {
   const ProvisioningCore::Boot provisioningBoot = provisioning_.boot();
   realtimeClient_.begin(identity_, cloudClient_);
   cloudClient_.makeRoomWith([this]() { return realtimeClient_.close(); });
-  rewardEngine_.clear();
+  loadArt_();
 
   const bool trackerShiftedAtBoot =
       (standalone_ || bootReadyForTracking_()) && hasAuthoritativeTime_() && prepareTrackerForCurrentTime_();
@@ -710,6 +690,7 @@ void FirmwareApp::begin() {
   // ~1s intro instead of running serially after it. Cuts boot-to-first-
   // publish wall time by roughly the animation duration.
   if (queueMutex_ && stateMutex_ && !syncTaskHandle_) {
+    loopRanAtMs_ = millis();  // the network task counts from here
     xTaskCreatePinnedToCore(syncTaskEntry_, "addone_sync", 16384, this, 1, &syncTaskHandle_, 0);
   }
 
@@ -1461,8 +1442,6 @@ void FirmwareApp::applyProvisioningOutcome_() {
   }
 }
 
-bool FirmwareApp::ProvisioningGlue::boardSetUp() { return app_.boardSetUp_(); }
-
 size_t FirmwareApp::ProvisioningGlue::hardwareUid(char* out, size_t capacity) {
   const String uid = app_.identity_.hardwareUid();  // the string /info reports
   if (uid.isEmpty() || uid.length() >= capacity) {
@@ -1661,6 +1640,11 @@ void FirmwareApp::enterState_(FirmwareState nextState) {
     // without a grant. A release from before setup never reaches the core.
     pairingWiring_.enteredSetup(takeSetupEntry_());
   }
+  if (previousState == FirmwareState::Reward && nextState == FirmwareState::Tracking && isTodayDone_()) {
+    // A press that came as the art ended, or is still held, meant the art: it must not take today back.
+    // While today is open there is nothing to take back, and the press is a check-in.
+    buttonInput_.ignoreHeldPress();
+  }
   state_ = nextState;
   enteredStateAtMs_ = millis();
   standaloneSetupIdleSinceMs_ = enteredStateAtMs_;
@@ -1668,7 +1652,10 @@ void FirmwareApp::enterState_(FirmwareState nextState) {
   snapshotUploadNow_ = true;
   lastHeartbeatAtMs_ = 0;
   lastLocalInteractionAtMs_ = 0;
-  resetWifiReconnectPolicy_();
+  // Art coming or going in daily use must not start a running Wi-Fi search over.
+  if (previousState != FirmwareState::Reward && nextState != FirmwareState::Reward) {
+    resetWifiReconnectPolicy_();
+  }
   if (nextState != FirmwareState::SetupRecovery) {
     hotspotSession_.closed();
   }
@@ -1695,8 +1682,8 @@ void FirmwareApp::enterState_(FirmwareState nextState) {
   } else {
     friendCelebrationPlayback_.active = false;
   }
-  if (nextState != FirmwareState::Reward) {
-    rewardEngine_.clear();
+  if (nextState != FirmwareState::Reward && nextState != FirmwareState::FriendCelebration) {
+    endArt_();
   }
   Serial.printf("State -> %s\n", stateName(nextState));
 }
@@ -2378,6 +2365,7 @@ bool FirmwareApp::copyRuntimeSnapshotPayload_(String& boardDaysJson,
   recipeFallback = habitTracker_.recipeFallback();
   dayLogJson = habitTracker_.buildDayLogJson();
   const bool clockJumpPending = habitTracker_.clockJumpPending();
+  const ArtReport art = artReport_();
 
   if (stateMutex_) {
     xSemaphoreGive(stateMutex_);
@@ -2391,7 +2379,8 @@ bool FirmwareApp::copyRuntimeSnapshotPayload_(String& boardDaysJson,
 
   boardDaysJson = buildBoardDaysJson(board);
   weekTargetsJson = buildWeekTargetsJson(weekTargets);
-  settingsJson = buildSettingsJson(settings, recipe, anchor, recipeFallback, localStartDay_);
+  settingsJson = buildSettingsJson(settings, recipe, anchor, recipeFallback, localStartDay_,
+                                   [&art](JsonObject out) { describeArt_(art, out); });
   generatedAt = timeService_.currentUtcIsoTimestamp();
   return true;
 }
@@ -2430,8 +2419,13 @@ bool FirmwareApp::applyCloudCommand_(const CloudClient::DeviceCommand& command, 
       return false;
     }
 
+    const bool wasDone = habitTracker_.isDoneOn(nowLogical);
+    const int8_t weekSuccessBefore = habitTracker_.currentWeekSuccess();
     const bool applied =
         habitTracker_.applyCloudState(command.localDate, command.isDone, nowLogical, command.baseRevision, failureReason);
+    // A check-in in the app plays on the board like a press.
+    const bool plays = applied && command.isDone && !wasDone && state_ == FirmwareState::Tracking &&
+                       !recoveryVisualActive_ && !onboardingVisualActive_ && startAfterCheckin_(weekSuccessBefore);
     if (stateMutex_) {
       xSemaphoreGive(stateMutex_);
     }
@@ -2444,6 +2438,9 @@ bool FirmwareApp::applyCloudCommand_(const CloudClient::DeviceCommand& command, 
     Serial.printf("Applied cloud day state %s -> %s\n",
                   command.localDate.c_str(),
                   command.isDone ? "done" : "not_done");
+    if (plays) {
+      enterState_(FirmwareState::Reward);
+    }
     return true;
   }
 
@@ -2645,7 +2642,14 @@ bool FirmwareApp::applyCloudCommand_(const CloudClient::DeviceCommand& command, 
     return true;
   }
 
+  if (command.kind == "apply_board_art") {
+    return applyArtCommand_(command.payloadJson, failureReason);
+  }
+
   if (command.kind == "begin_firmware_update") {
+    if (state_ == FirmwareState::Reward) {
+      enterState_(FirmwareState::Tracking);  // an update does not wait for the art
+    }
     if (!otaClient_.handleBeginUpdateCommand(command, failureReason)) {
       return false;
     }
@@ -2711,7 +2715,7 @@ bool FirmwareApp::applyCloudCommand_(const CloudClient::DeviceCommand& command, 
     }
 
     DeviceSettingsSyncPayload resetSettings{};
-    populateSettingsSyncPayload(doc.as<JsonObjectConst>(), resetSettings);
+    resetSettings.read(doc.as<JsonObjectConst>());
 
     tm nowLogical{};
     if (!timeService_.nowLogical(nowLogical)) {
@@ -2797,7 +2801,7 @@ bool FirmwareApp::applyCloudCommand_(const CloudClient::DeviceCommand& command, 
     }
 
     DeviceSettingsSyncPayload restoreSettings{};
-    populateSettingsSyncPayload(settingsObject, restoreSettings);
+    restoreSettings.read(settingsObject);
     const uint32_t nextRevision = static_cast<uint32_t>((doc["source_snapshot_revision"] | 0) + 1);
 
     if (stateMutex_ && xSemaphoreTake(stateMutex_, pdMS_TO_TICKS(25)) != pdTRUE) {
@@ -2867,7 +2871,10 @@ bool FirmwareApp::applyCloudCommand_(const CloudClient::DeviceCommand& command, 
       return false;
     }
 
-    if (state_ != FirmwareState::Tracking || recoveryVisualActive_ || pendingFactoryReset_ || recoveryRequestedAtRuntime_ ||
+    uint32_t artSince = 0;
+    const bool overArt = state_ == FirmwareState::Reward && !artPlayer_.trial() &&
+                         artPlayer_.phase(millis(), artSince) == AfterCheckin::Phase::Art;
+    if ((state_ != FirmwareState::Tracking && !overArt) || recoveryVisualActive_ || pendingFactoryReset_ || recoveryRequestedAtRuntime_ ||
         friendCelebrationPlayback_.active) {
       Serial.println("Ignoring friend celebration while tracking is unavailable.");
       failureReason = "Friend celebration unavailable while tracking is unavailable.";
@@ -2968,7 +2975,11 @@ bool FirmwareApp::applyCloudCommand_(const CloudClient::DeviceCommand& command, 
       return false;
     }
 
-    boardRenderer_.buildTrackingFrame(habitTracker_, deviceSettings_.current(), friendCelebrationPlayback_.ownerFrame);
+    if (overArt) {
+      drawArt_(artSince, friendCelebrationPlayback_.ownerFrame);
+    } else {
+      boardRenderer_.buildTrackingFrame(habitTracker_, deviceSettings_.current(), friendCelebrationPlayback_.ownerFrame);
+    }
     if (stateMutex_) {
       xSemaphoreGive(stateMutex_);
     }
@@ -3249,9 +3260,44 @@ void FirmwareApp::drainIncomingCommands_() {
   }
 }
 
+void FirmwareApp::restartItself_(const char* why) {
+  Serial.printf("Restarting: %s.\n", why);
+  LedRebootGuard::prepareForSoftwareReset();
+  ESP.restart();
+}
+
+// Holding the button must open setup also when the internet is gone, so it does
+// not wait for answers the server cannot get. A command from the app does: its
+// answer needs the Wi-Fi that setup closes.
+bool FirmwareApp::wantsWifiRecovery_() {
+  return recoveryRequestedAtRuntime_ && (pendingSetupGrant_ == SetupGrant::Hold || !hasPendingAcks_());
+}
+
+void FirmwareApp::restartIfStuck_() {
+  const uint32_t syncRanAt = syncRanAtMs_;  // before millis(): the network task runs on the other core
+  const uint32_t serverReachedAt = serverReachedAtMs_;
+  tm local{};
+  if (BoardHealth::networkIsStuck(millis(), syncRanAt)) {
+    restartItself_("the network task stands still");
+  } else if (!otaClient_.isPendingBootVerification() && timeService_.nowLocal(local) &&
+             BoardHealth::restartForServer(millis(), serverReachedAt, !standalone_, timeService_.isRtcPresent(),
+                                           local.tm_hour, restartedForServer == kRestartedForServer)) {
+    restartedForServer = kRestartedForServer;
+    restartItself_("no server for a day");
+  }
+}
+
 void FirmwareApp::syncTask_() {
   cloudClient_.keepConnectionFor(xTaskGetCurrentTaskHandle());
+  bool wasLive = false;
   for (;;) {
+    // Each task watches the other one; the chip's own watchdog sees neither.
+    syncRanAtMs_ = millis();
+    const uint32_t loopRanAt = loopRanAtMs_;  // before millis(): the loop runs on the other core
+    if (BoardHealth::loopIsStuck(millis(), loopRanAt)) {
+      restartItself_("the main loop stands still");
+    }
+    const bool loopRuns = millis() - loopRanAt < kLoopAliveMs;
     if (syncStopRequested_) {
       // Parked at a point where it holds no lock and no storage handle (full
       // wipe). The board restarts from the main task.
@@ -3263,8 +3309,7 @@ void FirmwareApp::syncTask_() {
 
     if (standalone_) {
       // No account: no server call of any kind, update checks included.
-      const unsigned long loopRanAt = loopRanAtMs_;  // before millis(): the loop runs on the other core
-      otaClient_.confirmWithoutAccount(state_, millis() - loopRanAt < kLoopAliveMs);
+      otaClient_.confirmWithoutAccount(state_, loopRuns);
       vTaskDelay(pdMS_TO_TICKS(250));
       continue;
     }
@@ -3285,7 +3330,8 @@ void FirmwareApp::syncTask_() {
                        bootReadyForTracking_(),
                        recoveryRequestedAtRuntime_,
                        pendingFactoryReset_,
-                       WiFi.status() == WL_CONNECTED);
+                       WiFi.status() == WL_CONNECTED,
+                       loopRuns);
 
     if (state_ == FirmwareState::SetupRecovery || !cloudClient_.isConfigured() || WiFi.status() != WL_CONNECTED) {
       cloudClient_.dropConnection();
@@ -3297,6 +3343,13 @@ void FirmwareApp::syncTask_() {
     processRealtimeCommands_();
 
     const bool realtimeConnected = realtimeClient_.isConnected();
+    if (wasLive && !realtimeConnected) {
+      // What was sent just before the live connection broke may never have
+      // arrived, and nothing says so: send the board's state once more.
+      runtimeSnapshotDirty_ = true;
+      snapshotUploadNow_ = true;
+    }
+    wasLive = realtimeConnected;
     tryEmitFriendCelebration_();
 
     sendDueSnapshot_();
@@ -3340,6 +3393,10 @@ void FirmwareApp::syncTask_() {
     // server holds a key.
     if (serverReached && !otaClient_.isPendingBootVerification()) {
       cloudClient_.enrollIdentityIfDue();
+    }
+    if (serverReached || realtimeConnected) {
+      serverReachedAtMs_ = millis();
+      restartedForServer = 0;
     }
 
     vTaskDelay(pdMS_TO_TICKS(15));
@@ -3403,7 +3460,7 @@ void FirmwareApp::tickSetupRecovery_() {
   if (tickLocalUpdate_()) {
     return;
   }
-  pairingWiring_.setupTick(Config::kRecoveryHoldMs);
+  const bool freePress = pairingWiring_.setupTick(Config::kRecoveryHoldMs, millis());
 
   // While an attempt is pending the service joins, retries and claims
   // (tickProvisioning_); the hotspot opens only when no attempt is pending,
@@ -3420,9 +3477,18 @@ void FirmwareApp::tickSetupRecovery_() {
     enterState_(hasAuthoritativeTime_() ? FirmwareState::Tracking : FirmwareState::TimeInvalid);
     return;
   }
-  // A set-up board left with the hotspot after an attempt ended: once nobody
-  // has used it for a while, back to tracking, whose reconnect policy keeps
-  // retrying the saved network (the router may just be off).
+  // The owner changed their mind: one press closes setup, and the board goes
+  // back to its saved Wi-Fi. Not while a phone sends a new Wi-Fi, and never on
+  // a board that has nothing to go back to.
+  if (freePress && !standalone_ && boardSetUp_() && !attemptPending && apServer_.isRunning() &&
+      apServer_.provisioningState() != ProvisioningContract::ProvisioningState::Busy) {
+    Serial.println("Setup: cancelled by the button; back to the saved network.");
+    leaveSetup_();
+    return;
+  }
+  // A set-up board left with the hotspot: once nobody has used it for a while,
+  // back to tracking, whose reconnect policy keeps retrying the saved network
+  // (the router may just be off).
   const bool phoneOnHotspot = apServer_.isRunning() && WiFi.softAPgetStationNum() > 0;
   if (standalone_) {
     const bool working = attemptPending || localUpdate_.state() != LocalUpdate::Upload::State::Idle;
@@ -3448,7 +3514,7 @@ void FirmwareApp::tickSetupRecovery_() {
   }
   const bool userAskedForHotspot = recoveryRequestedAtRuntime_ || recoveryRequestedAtBoot_;
   if (!apServer_.isRunning() && ((!attemptPending && !returnToTracking_) || userAskedForHotspot)) {
-    hotspotSession_.opened(userAskedForHotspot, millis());  // the owner's: it stays
+    hotspotSession_.opened(userAskedForHotspot, millis());  // the owner's: it waits longer
     apServer_.begin(identity_, pairingHttp_, boardPage_, standalone_ || !cloudClient_.isConfigured());
     recoveryRequestedAtRuntime_ = false;
     pendingSetupGrant_ = SetupGrant::None;  // N2: a request applied here never grants later
@@ -3521,6 +3587,8 @@ void FirmwareApp::tickTracking_() {
   tickWifiReconnectPolicy_(false);
 
   drainIncomingCommands_();
+  // The app just marked today done, or a friend's flash began: a press waiting here belongs to that.
+  if (state_ != FirmwareState::Tracking) return;
 
   if (!hasAuthoritativeTime_()) {
     enterState_(FirmwareState::TimeInvalid);
@@ -3554,14 +3622,8 @@ void FirmwareApp::tickTracking_() {
                         timeService_.currentLogicalDate().c_str(),
                         isDone ? "done" : "not_done");
 
-          const int8_t weekSuccessAfter = habitTracker_.currentWeekSuccess();
-          // No weekly reward in Simple (there is no weekly goal).
-          const bool weeklyRewardOff =
-              habitTracker_.isSimple() && deviceSettings_.current().rewardTrigger == RewardTrigger::Weekly;
-          if (!weeklyRewardOff &&
-              rewardEngine_.shouldTrigger(deviceSettings_.current(), isDone, weekSuccessBefore, weekSuccessAfter)) {
+          if (isDone && startAfterCheckin_(weekSuccessBefore)) {
             updateFriendCelebrationSenderStateLocked_(logicalNow);
-            rewardEngine_.start(deviceSettings_.current());
             xSemaphoreGive(stateMutex_);
             enterState_(FirmwareState::Reward);
             return;
@@ -3586,7 +3648,7 @@ void FirmwareApp::tickTracking_() {
     }
   }
 
-  if (!pendingOtaBoot && recoveryRequestedAtRuntime_ && !hasPendingAcks_()) {
+  if (!pendingOtaBoot && wantsWifiRecovery_()) {
     enterWifiRecoveryMode_();
     return;
   }
@@ -3594,52 +3656,7 @@ void FirmwareApp::tickTracking_() {
   if (!pendingOtaBoot && pendingFactoryReset_ && !hasPendingAcks_()) {
     performFactoryReset_("App-triggered factory reset requested.", false, true);
   }
-}
-
-void FirmwareApp::tickReward_() {
-  buttonInput_.loop();
-  ambientLight_.loop();
-  timeService_.update(WiFi.status() == WL_CONNECTED);
-  tickWifiReconnectPolicy_(false);
-  drainIncomingCommands_();
-
-  const bool pendingOtaBoot = otaClient_.isPendingBootVerification();
-  if (!pendingOtaBoot && buttonInput_.consumeLongHold()) {
-    recoveryRequestedAtRuntime_ = true;
-    pendingSetupGrant_ = SetupGrant::Hold;
-    enterState_(FirmwareState::Tracking);
-    return;
-  } else if (pendingOtaBoot) {
-    while (buttonInput_.consumeLongHold()) {
-    }
-  }
-
-  if (!pendingOtaBoot && pendingFactoryReset_ && !hasPendingAcks_()) {
-    performFactoryReset_("App-triggered factory reset requested.", false, true);
-    return;
-  }
-
-  if (buttonInput_.consumeShortPress() || rewardEngine_.shouldDismiss()) {
-    enterState_(FirmwareState::Tracking);
-    return;
-  }
-
-  tm logicalNow{};
-  const tm* logicalNowPtr = timeService_.nowLogical(logicalNow) ? &logicalNow : nullptr;
-  DeviceSettingsState settings{};
-  uint8_t brightness = deviceSettings_.resolveBrightness(ambientLight_.normalized01());
-  if (stateMutex_ && xSemaphoreTake(stateMutex_, pdMS_TO_TICKS(25)) == pdTRUE) {
-    if (logicalNowPtr) {
-      updateFriendCelebrationSenderStateLocked_(logicalNow);
-    } else {
-      clearPendingFriendCelebrationSenderStateLocked_();
-    }
-    settings = deviceSettings_.current();
-    brightness = deviceSettings_.resolveBrightness(ambientLight_.normalized01());
-    xSemaphoreGive(stateMutex_);
-  }
-  boardRenderer_.renderReward(
-      settings, rewardEngine_.type(), logicalNowPtr, rewardEngine_.elapsedMs(), brightness);
+  restartIfStuck_();
 }
 
 void FirmwareApp::tickFriendCelebration_() {
@@ -3658,7 +3675,7 @@ void FirmwareApp::tickFriendCelebration_() {
     return;
   }
 
-  if (!pendingOtaBoot && recoveryRequestedAtRuntime_ && !hasPendingAcks_()) {
+  if (!pendingOtaBoot && wantsWifiRecovery_()) {
     enterWifiRecoveryMode_();
     return;
   }
@@ -3668,14 +3685,18 @@ void FirmwareApp::tickFriendCelebration_() {
     return;
   }
 
+  // The flash may have come in the middle of the owner's art, which then goes on.
+  const FirmwareState afterwards = artPlayer_.active() ? FirmwareState::Reward : FirmwareState::Tracking;
   if (!friendCelebrationPlayback_.active) {
-    enterState_(FirmwareState::Tracking);
+    enterState_(afterwards);
     return;
   }
 
   const uint8_t brightness = deviceSettings_.resolveBrightness(ambientLight_.normalized01());
   if (buttonInput_.hasShortPress()) {
-    // A press ends the flash. It stays queued, so Tracking counts it for today.
+    // A press ends the flash. It stays queued, so Tracking counts it for today; over art it ends
+    // both, as it does without a flash, unless today was undone in the app or a new day came meanwhile.
+    if (artPlayer_.active() && isTodayDone_()) buttonInput_.consumeShortPress();
     boardRenderer_.renderFrame(friendCelebrationPlayback_.ownerFrame, brightness);
     enterState_(FirmwareState::Tracking);
     return;
@@ -3687,7 +3708,7 @@ void FirmwareApp::tickFriendCelebration_() {
   const unsigned long totalDurationMs = dissolveDurationMs + dwellDurationMs + dissolveDurationMs;
   if (elapsedMs >= totalDurationMs) {
     boardRenderer_.renderFrame(friendCelebrationPlayback_.ownerFrame, brightness);
-    enterState_(FirmwareState::Tracking);
+    enterState_(afterwards);
     return;
   }
 
@@ -3783,7 +3804,7 @@ void FirmwareApp::tickTimeInvalid_() {
     boardRenderer_.renderTimeErrorState(apServer_.isRunning(), WiFi.status() == WL_CONNECTED, brightness);
   }
 
-  if (!pendingOtaBoot && recoveryRequestedAtRuntime_ && !hasPendingAcks_()) {
+  if (!pendingOtaBoot && wantsWifiRecovery_()) {
     enterWifiRecoveryMode_();
     return;
   }

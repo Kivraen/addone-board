@@ -24,6 +24,33 @@ const sentryPlugin =
       ]
     : null;
 
+// The Home Screen widgets, one for each style (widgets/addone-widgets.tsx). Each can be set to one of
+// the person's boards; the app fills in the names, and "Automatic" is the first board.
+const widget = (name, displayName, description, supportedFamilies) => ({
+  name,
+  displayName,
+  description,
+  ios: {
+    supportedFamilies,
+    contentMarginsDisabled: true,
+    // What the widget shows until the app has run once.
+    initialLayout: "./widgets/addone-widgets.tsx",
+    configuration: {
+      title: displayName,
+      parameters: {
+        habit: {
+          title: "Habit",
+          type: "enum",
+          dynamic: true,
+          values: [{ name: "Automatic", value: "Automatic" }],
+          default: "Automatic",
+        },
+      },
+    },
+  },
+});
+const homeSizes = ["systemSmall", "systemMedium"];
+
 // Path the web app is served under, empty for the root. Set by web/app/build.mjs only.
 const webBasePath = process.env.ADDONE_WEB_BASE_PATH?.trim() || "";
 
@@ -53,7 +80,7 @@ module.exports = {
     name: variantConfig.name,
     slug: "addone-app",
     scheme: variantConfig.scheme,
-    version: "2.0.1",
+    version: "2.1.1",
     orientation: "default",
     userInterfaceStyle: "dark",
     icon: "./assets/branding/app-icon-rounded.png",
@@ -68,13 +95,28 @@ module.exports = {
       output: "single",
     },
     plugins: [
-      "./plugins/with-ios-build",
-      "./plugins/with-ios-scenes",
-      "expo-router",
+      // One file per version: a tab that was open during an update would ask for parts that are gone.
+      ["expo-router", { asyncRoutes: { web: false } }],
       "expo-sharing",
       "@react-native-community/datetimepicker",
       "expo-image",
       "expo-updates",
+      [
+        "expo-widgets",
+        {
+          bundleIdentifier: `${variantConfig.bundleIdentifier}.widgets`,
+          groupIdentifier: `group.${variantConfig.bundleIdentifier}`,
+          widgets: [
+            widget("AddOneBoard", "Board", "Your board, in its own case.", homeSizes),
+            widget("AddOneNumber", "Number", "This week, with your latest weeks beside it.", homeSizes),
+            widget("AddOneWeek", "Week", "The days of this week as large lights.", homeSizes),
+            widget("AddOneLock", "Lock Screen", "Your board or this week, above your notifications.", [
+              "accessoryRectangular",
+              "accessoryCircular",
+            ]),
+          ],
+        },
+      ],
       [
         "expo-splash-screen",
         {

@@ -16,6 +16,7 @@ import type { SerialPortLike } from "../../../lib/setup/adapters/usb";
 import { createSetupCloud } from "../../../lib/setup/cloud";
 import { DEFAULT_SETUP_HABIT, DEFAULT_WEEKLY_TARGET, HABIT_NAME_MAX_LENGTH, habitEntryMessage, habitMode } from "../../../lib/setup/habit";
 import type { HabitDraft, HabitField, HabitMode } from "../../../lib/setup/habit";
+import { canReplaceOwnFirmware } from "../../../lib/setup/firmware-plan";
 import { canSetUpLocally } from "../../../lib/setup/local";
 import type { LocalField } from "../../../lib/setup/local";
 import { boardIsSetUp, suggestedHabit } from "../../../lib/setup/machine";
@@ -26,6 +27,8 @@ import { checkBrowser, isSupported } from "./browser-support";
 import type { SupportVerdict } from "./browser-support";
 import {
   ANDROID_NOTE,
+  HELP,
+  helpMail,
   AUTH_ERRORS,
   BACK_TO_APP,
   BAND_HINT,
@@ -60,6 +63,7 @@ import {
   PRACTICE,
   REPOSITORY_URL,
   WIRED_AFTER,
+  type RichText,
   newBoardShown,
   SHOWING,
   stepOfWords,
@@ -142,7 +146,11 @@ const COUNTED_FAILURES = new Set([
 // Tells the page's visit counter, where the build has one (web/measure), which step this is. Never a name or an ID.
 function measure(name: string, params: Record<string, string>) {
   const page = window as unknown as { addoneMeasure?: unknown[][] };
-  (page.addoneMeasure ??= []).push(["event", name, params]);
+  try {
+    (page.addoneMeasure ??= []).push(["event", name, params]);
+  } catch {
+    // Counting never stops a setup.
+  }
 }
 
 // --- Setup of the page ----------------------------------------------------------------------
@@ -383,6 +391,14 @@ function para(text: string, cls = "body") {
   return h("p", { class: cls }, text);
 }
 
+function rich(parts: RichText): (Node | string)[] {
+  return parts.map((part) => (typeof part === "string" ? part : h("a", { href: part.href, rel: "noopener noreferrer", target: "_blank" }, part.text)));
+}
+
+// How often each failure came up, so the second time says something new.
+const failures = new Map<string, number>();
+let lastFailure: unknown = null;
+
 // Cancel while the board was joining: the start page says so once.
 let cancelledNote = false;
 let cancelledShown = false;
@@ -406,7 +422,7 @@ function portWindow(): HTMLElement {
       h("p", { class: "port-buttons" }, h("span", {}, PORT_WINDOW.cancel), h("span", { class: "port-connect" }, PORT_WINDOW.connect)),
     ),
     para(PORT_WINDOW.harmless, "note"),
-    h("details", { class: "note" }, h("summary", {}, PORT_WINDOW.help), para(PORT_WINDOW.many), para(`${PORT_WINDOW.none} ${DRIVER_HINT}`)),
+    h("details", { class: "note" }, h("summary", {}, PORT_WINDOW.help), para(PORT_WINDOW.many), h("p", { class: "body" }, `${PORT_WINDOW.none} `, ...rich(DRIVER_HINT))),
   );
 }
 
@@ -418,6 +434,8 @@ function intro(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
     return {
       body: [
         para("A board in your account still needs its habit. Until it has one, the AddOne app does not show it."),
+        // "Set up a board instead" goes straight to the port window.
+        para(START.supply, "note warn"),
         h(
           "div",
           { class: "actions" },
@@ -443,8 +461,9 @@ function intro(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
       ...notes.map((note) =>
         note === "cancelled" ? para(CANCELLED_NOTE, "note") : note === "android" ? para(ANDROID_NOTE, "note") : para(START.narrowNote, "note narrow-only"),
       ),
-      para(START.plugIn),
+      // Before the cable: people do what they read first.
       para(START.supply, "note warn"),
+      para(START.plugIn),
       para(START.building, "note"),
       portWindow(),
       h("div", { class: "actions" }, button("Connect board", () => runner.start())),
@@ -458,7 +477,7 @@ function intro(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
 // once more, with keeping as the first choice.
 function eraseOwnScreen(ctx: PageContext, plan: FlashPlan, mine: boolean): Screen {
   const { runner } = ctx;
-  const canKeep = !plan.eraseRequired && plan.kind !== "refuse_downgrade";
+  const canKeep = !plan.eraseRequired;
   return {
     body: [
       para(mine ? (canKeep ? ERASE_OWN.mine : ERASE_OWN.mineCannotKeep) : ERASE_OWN.unknown),
@@ -530,8 +549,18 @@ function planScreen(ctx: PageContext, plan: FlashPlan, choiceError: string | nul
     );
     primary = `Update to ${release}`;
   } else if (plan.warnings.includes("own_firmware")) {
-    title = "Your own firmware";
-    body.push(para(`It runs AddOne ${board}, which you changed. It stays as it is. To go back to the official ${release}, erase the board.`));
+    title = "This board runs its own firmware";
+    const canReplace = canReplaceOwnFirmware(plan);
+    body.push(
+      para(`It says ${board}, so somebody changed it. It stays as it is.`),
+      para(
+        canReplace
+          ? `The official AddOne ${release} would remove those changes. The board keeps its Wi-Fi, settings and days, unless the changes store them in another way.`
+          : `To go back to the official AddOne ${release}, erase the board.`,
+        "note",
+      ),
+    );
+    if (canReplace) secondary = button(`Replace it with ${release}`, () => runner.accept({ erase: isErase(), reinstall: true }), "secondary");
     primary = "Continue";
     primaryWithErase = `Erase and install ${release}`;
   } else if (plan.kind === "none") {
@@ -540,11 +569,10 @@ function planScreen(ctx: PageContext, plan: FlashPlan, choiceError: string | nul
     primary = "Continue";
     primaryWithErase = `Erase and reinstall ${release}`;
     if (!plan.warnings.includes("may_have_account")) secondary = button("Reinstall", () => runner.accept({ erase: isErase(), reinstall: true }), "secondary");
-  } else if (plan.kind === "refuse_downgrade") {
+  } else if (plan.kind === "newer") {
     title = "Your board is newer";
-    body.push(para(`It runs AddOne ${board ?? "a newer version"}; this page offers ${release}. Going back needs a full erase.`));
-    erase = "required";
-    secondary = button("Leave it as it is", () => runner.cancel(), "secondary");
+    body.push(para(`It runs AddOne ${board ?? "a newer version"}. This page has ${release}, so nothing is written. Go on to change its Wi-Fi or finish its setup.`));
+    primary = "Continue";
   }
 
   if (plan.warnings.includes("grows_slots")) body.push(para("It also makes more room for future updates. Leave the cable in until it is done.", "note"));
@@ -596,7 +624,7 @@ function planScreen(ctx: PageContext, plan: FlashPlan, choiceError: string | nul
   }
 
   if (choiceError) form.append(h("p", { class: "error", role: "alert" }, CHOICE_ERRORS[choiceError] ?? "Check your choice."));
-  const startOver = plan.kind === "refuse_downgrade" ? null : button("Start over", () => runner.cancel(), "quiet");
+  const startOver = button("Start over", () => runner.cancel(), "quiet");
   form.append(h("div", { class: "actions" }, primaryButton, secondary, startOver));
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -973,7 +1001,7 @@ function wifiScreen(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
     runner.send({ type: "RESCAN" });
   });
   other.addEventListener("click", () => {
-    const opening = nameField.hidden;
+    const opening = Boolean(nameField.hidden);
     typing = opening;
     if (opening) {
       picked = null;
@@ -1025,7 +1053,8 @@ function wifiScreen(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
       listArea.append(h("p", { class: "scanning" }, h("span", { "aria-hidden": "true", class: "spinner" }), h("span", {}, SCAN.looking)));
       longScan = setTimeout(() => {
         const words = listArea.querySelector(".scanning span:last-child");
-        if (!words) return;
+        // Another step is on the page by now: nothing to say.
+        if (!words?.isConnected) return;
         words.textContent = SCAN.long;
         announce(SCAN.long);
       }, SCAN.longAfterMs);
@@ -1062,7 +1091,7 @@ function wifiScreen(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
       const access = row.secure ? "password needed" : "open network";
       const rowButton = h(
         "button",
-        { "aria-pressed": "false", class: "network", type: "button" },
+        { "aria-pressed": "false", class: "network", "data-measure-private": "", type: "button" },
         h("span", { class: "network-name" }, row.ssid),
         h("span", { class: "sr-only" }, `, ${signalWords(row.level)}, ${access}`),
         h("span", { "aria-hidden": "true", class: "network-meta" }, row.secure ? lockMark() : null, signalBars(row.level)),
@@ -1084,7 +1113,7 @@ function wifiScreen(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    const fromList = picked !== null && nameField.hidden;
+    const fromList = picked !== null && Boolean(nameField.hidden);
     const check = checkWifiForm(fromList ? (picked as string) : ssid.value, password.value, { picked: fromList });
     lastSsid = check.ssid;
     if (!check.ok) {
@@ -1763,7 +1792,7 @@ function shownNote(ctx: PageContext): HTMLElement {
 }
 
 function wiredAfter(): HTMLElement {
-  return h("div", { class: "note" }, h("strong", {}, WIRED_AFTER.title), h("ol", { class: "next" }, ...WIRED_AFTER.steps.map((step) => h("li", {}, step))));
+  return h("div", { class: "note" }, h("strong", {}, WIRED_AFTER.title), h("ol", { class: "next" }, ...WIRED_AFTER.steps.map((step) => h("li", {}, ...rich(step)))));
 }
 
 // The end of the practice copy: the pretend button, and what a board looks like after a while.
@@ -1784,7 +1813,7 @@ function practiceDoneScreen(ctx: PageContext): Screen {
         button(PRACTICE.press, () => change({ pressed: !practiceDays.pressed })),
         button(PRACTICE.history, () => change({ history: true }), "secondary"),
       ),
-      h("div", { class: "actions" }, link(PRACTICE.build, REPOSITORY_URL, "secondary"), button(PRACTICE.again, () => ctx.runner.cancel(), "quiet")),
+      h("div", { class: "actions" }, link(PRACTICE.build, REPOSITORY_URL, "secondary"), button(PRACTICE.again, () => location.reload(), "quiet")),
     ],
     key: "done:practice",
     title: PRACTICE.title,
@@ -2022,13 +2051,23 @@ function screenFor(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
       return doneScreen(ctx, snapshot);
     case "failed": {
       const failure = state.failure;
-      const message = failureMessage(failure?.code ?? "", snapshot.fault, failure?.message ?? null, state.ctx.flow);
+      const code = failure?.code ?? "";
+      if (failure !== lastFailure) {
+        lastFailure = failure;
+        failures.set(code, (failures.get(code) ?? 0) + 1);
+      }
+      const message = failureMessage(code, snapshot.fault, failure?.message ?? null, state.ctx.flow, {
+        again: (failures.get(code) ?? 0) > 1,
+        everyPort,
+        linux: /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent),
+      });
       // The primary button is the step the message recommends.
       const canRetry = Boolean(failure?.retryTo) && !message.noRetry;
       const retryFirst = canRetry && message.primary !== "start_over";
       return {
         body: [
           h("p", { class: "body", role: "alert" }, message.body),
+          message.more ? h("p", { class: "body" }, ...rich(message.more)) : null,
           h(
             "div",
             { class: "actions" },
@@ -2043,8 +2082,9 @@ function screenFor(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
             button("Start over", () => runner.cancel(), retryFirst ? "quiet" : "primary"),
             !retryFirst && canRetry ? button("Try again", () => runner.retry(), "quiet") : null,
           ),
-        ],
-        key: `failed:${failure?.code}:${snapshot.fault ?? ""}`,
+          h("p", { class: "note" }, HELP.before, h("a", { class: "link", href: helpMail(message.title) }, HELP.email), HELP.after),
+        ].filter(Boolean) as HTMLElement[],
+        key: `failed:${code}:${snapshot.fault ?? ""}:${failures.get(code) ?? 0}`,
         title: message.title,
       };
     }
@@ -2109,8 +2149,23 @@ function mount(ctx: PageContext) {
     // The one on the page: a redraw of the same screen builds a note that is never put there.
     document.querySelector<HTMLElement>("[data-shown-note]")?.remove();
     if (change !== "signed_in") clearHabitForm();
+    if (change === "signed_out") {
+      // Somebody else may use this computer next: no email, network or habit stays
+      // in the tab. Before the machine hears of it: its answer draws the next form.
+      lastEmail = "";
+      lastSsid = "";
+    }
     if (change === "signed_in") ctx.runner.send({ type: "SIGNED_IN" });
     else ctx.runner.send({ expired: change === "expired", type: "SIGNED_OUT" });
+    if (change === "signed_out") {
+      // A screen that stays, such as the home Wi-Fi without an account, keeps its fields.
+      for (const id of ["wifi-password", "wifi-ssid"]) {
+        const field = document.getElementById(id) as HTMLInputElement | null;
+        if (field) field.value = "";
+      }
+      const { ctx: now, name } = ctx.runner.snapshot().state;
+      if (name === "done" && !now.localAck) ctx.runner.cancel();
+    }
   });
 
   if (isPracticeCopy(document)) {

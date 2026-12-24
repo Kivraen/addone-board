@@ -37,6 +37,7 @@ export const BoardPhoto = memo(function BoardPhoto({
   return (
     <View
       accessibilityElementsHidden
+      aria-hidden
       importantForAccessibility="no-hide-descendants"
       pointerEvents="none"
       style={{ width: "100%", aspectRatio: BOARD_PHOTO_WIDTH / height, opacity: dimmed ? 0.5 : 1 }}

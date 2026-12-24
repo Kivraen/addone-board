@@ -28,7 +28,8 @@ export function CommunityPeopleScreen() {
   const wide = isWideWebLayout(useWindowDimensions().width);
   const params = useLocalSearchParams<{ list?: string }>();
   const list: List = params.list === "followers" ? "followers" : "following";
-  const { me } = useCommunityMe();
+  const community = useCommunityMe();
+  const { me } = community;
   const available = me?.available === true;
   const following = useFollowing(available);
   const followers = useFollowers(available);
@@ -107,12 +108,18 @@ export function CommunityPeopleScreen() {
 
   return (
     <CommunityScreen fill title={list === "following" ? "Following" : "Followers"}>
-      {read.isLoading ? (
+      {community.isLoading || read.isLoading ? (
         <LoadingCard label="Loading…" />
+      ) : !me && community.problem ? (
+        <ProblemCard onRetry={() => void community.refetch()} problem={community.problem} />
       ) : read.problem ? (
         <ProblemCard onRetry={() => void read.refetch()} problem={read.problem} />
       ) : people.length === 0 ? (
-        <StateCard icon="people" title={list === "following" ? "You don’t follow anyone yet" : "Nobody follows you yet"} />
+        list === "following" ? (
+          <StateCard actionLabel="See everyone" icon="people" onAction={() => router.navigate("/friends?tab=everyone" as Href)} title="You don’t follow anyone yet" />
+        ) : (
+          <StateCard icon="people" title="Nobody follows you yet" />
+        )
       ) : (
         <View style={wide ? { flexDirection: "row", flexWrap: "wrap", columnGap: 72, rowGap: 8 } : { gap: 4 }}>
           {people.map((person) => {

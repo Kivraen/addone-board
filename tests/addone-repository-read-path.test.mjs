@@ -16,6 +16,7 @@ const SOURCES = [
   "types/addone.ts",
   "constants/palettes.ts",
   "lib/board-layout.ts",
+  "lib/board-art/settings.ts",
   "lib/board-recipe.ts",
   "lib/celebration-transitions.ts",
   "lib/device-connection.ts",
@@ -104,7 +105,7 @@ function createBackend() {
       throw new Error(`Unscripted backend call: ${key}`);
     }
     const response = typeof scripted === "function" ? scripted(detail) : scripted;
-    return Promise.resolve({ data: null, error: null, ...response });
+    return Promise.resolve(response).then((value) => ({ data: null, error: null, ...value }));
   }
 
   function tableQuery(table) {
@@ -215,7 +216,7 @@ function makeMetricsRow(overrides = {}) {
 }
 
 function scriptOwnedBackend(overrides = {}) {
-  const device = overrides.device ?? makeDeviceRow();
+  const device = (typeof overrides.device === "function" ? overrides.device() : overrides.device) ?? makeDeviceRow();
   backend.tables = {
     device_memberships: { data: [{ device, device_id: device.id, reminder_enabled: true, reminder_time: "20:15:00" }] },
     device_onboarding_sessions: { data: [] },
@@ -289,7 +290,25 @@ test("fetchOwnedDevices returns the mapped device from the rows the backend sent
     ],
   );
   const snapshotCall = backend.calls.find((call) => call.key === "device_runtime_snapshots");
-  assert.deepEqual(snapshotCall.filters.find(([method]) => method === "in"), ["in", "device_id", [DEVICE_ID]]);
+  assert.deepEqual(snapshotCall.filters.find(([method]) => method === "eq"), ["eq", "device_id", DEVICE_ID]);
+  // The newest few, not all 50 the server keeps.
+  assert.deepEqual(snapshotCall.filters.find(([method]) => method === "limit"), ["limit", 3]);
+  assert.equal(callCount("device_runtime_snapshots"), 1);
+});
+
+test("fetchOwnedDevices reads all of a board's snapshots when its last one is not among the newest", async () => {
+  // The board's clock went back: what it said last is dated before what it said earlier.
+  const last = makeSnapshotRow({ created_at: ago(5 * 3_600_000), generated_at: ago(5 * 3_600_000) });
+  const dated = [9, 10, 11].map((revision) => makeSnapshotRow({ created_at: ago(3_600_000), generated_at: ago(3_600_000), id: `snapshot-${revision}`, revision }));
+  scriptOwnedBackend({
+    tables: {
+      device_runtime_snapshots: ({ filters }) => ({ data: filters.some(([method]) => method === "limit") ? dated : [...dated, last] }),
+    },
+  });
+
+  const [device] = await repository.fetchOwnedDevices({ userId: USER_ID });
+  assert.equal(device.runtimeRevision, 12);
+  assert.equal(callCount("device_runtime_snapshots"), 2);
 });
 
 test("fetchOwnedDevices with no owned device returns an empty list without loading snapshots or metrics", async () => {
@@ -419,7 +438,7 @@ const olderBackendCases = [
   },
   {
     name: "removal finalizer function missing",
-    override: { functions: { finalize_stale_device_account_removals_for_user: { error: { message: "Could not find the function public.finalize_stale_device_account_removals_for_user in the schema cache" } } } },
+    override: { device: () => makeDeviceRow({ account_removal_state: "pending_device_reset" }), functions: { finalize_stale_device_account_removals_for_user: { error: { message: "Could not find the function public.finalize_stale_device_account_removals_for_user in the schema cache" } } } },
     check: (device) => assert.equal(device.name, "Read"),
   },
   {
@@ -439,7 +458,10 @@ for (const testCase of olderBackendCases) {
 }
 
 test("fetchOwnedDevices passes other removal-finalizer and onboarding-session errors on", async () => {
-  scriptOwnedBackend({ functions: { finalize_stale_device_account_removals_for_user: { error: { message: "boom" } } } });
+  scriptOwnedBackend({
+    device: makeDeviceRow({ account_removal_state: "pending_device_reset" }),
+    functions: { finalize_stale_device_account_removals_for_user: { error: { message: "boom" } } },
+  });
   await assert.rejects(repository.fetchOwnedDevices({ userId: USER_ID }), /boom/);
 
   scriptOwnedBackend({ tables: { device_onboarding_sessions: { error: { message: "permission denied" } } } });
@@ -451,6 +473,56 @@ test("fetchOwnedDevices names the owner AddOne User when the profile cannot be l
 
   const devices = await repository.fetchOwnedDevices({ userId: USER_ID });
   assert.equal(devices[0].ownerName, "AddOne User");
+});
+
+test("fetchOwnedDevices asks to finish removals only when a board is being removed, then reads the list again", async () => {
+  scriptOwnedBackend();
+  await repository.fetchOwnedDevices({ userId: USER_ID });
+  assert.equal(callCount("finalize_stale_device_account_removals_for_user"), 0);
+
+  let isFinished = false;
+  const leaving = makeDeviceRow({ account_removal_state: "pending_device_reset" });
+  scriptOwnedBackend({
+    functions: { finalize_stale_device_account_removals_for_user: () => { isFinished = true; return { data: 1 }; } },
+    tables: { device_memberships: () => ({ data: isFinished ? [] : [{ device: leaving, device_id: leaving.id, reminder_enabled: true, reminder_time: "20:15:00" }] }) },
+  });
+  assert.deepEqual(await repository.fetchOwnedDevices({ userId: USER_ID }), []);
+});
+
+test("fetchOwnedDevices asks about known boards together with the list, and again for a board it didn't expect", async () => {
+  scriptOwnedBackend();
+  await repository.fetchOwnedDevices({ userId: USER_ID });
+
+  // The list never answers: everything about the known board has been asked for all the same.
+  let answerList;
+  backend.tables.device_memberships = () => new Promise((resolve) => { answerList = resolve; });
+  backend.calls.length = 0;
+  void repository.fetchOwnedDevices({ userId: USER_ID });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(callCount("device_runtime_snapshots"), 1);
+  assert.equal(callCount("list_device_history_metrics_for_user"), 1);
+  assert.equal(typeof answerList, "function");
+
+  const added = makeDeviceRow({ id: OTHER_DEVICE_ID });
+  scriptOwnedBackend({ device: added, tables: { device_runtime_snapshots: { data: [makeSnapshotRow({ device_id: OTHER_DEVICE_ID, revision: 77 })] } } });
+  backend.calls.length = 0;
+  const devices = await repository.fetchOwnedDevices({ userId: USER_ID });
+  assert.equal(devices[0].runtimeRevision, 77);
+  assert.equal(callCount("device_runtime_snapshots"), 2);
+});
+
+test("boards from kept rows are the same boards, and a newer answer isn't replaced by them", async () => {
+  scriptOwnedBackend();
+  const fresh = await repository.fetchOwnedDevices({ userId: USER_ID });
+  const rows = JSON.parse(JSON.stringify(repository.lastOwnedBoardRows(USER_ID)));
+  assert.deepEqual(repository.boardsFromKeptRows(USER_ID, rows), fresh);
+  assert.notEqual(repository.lastOwnedBoardRows(USER_ID), rows);
+  assert.equal(repository.lastOwnedBoardRows("someone-else"), null);
+
+  repository.resetAddOneRepositoryLocalState();
+  assert.equal(repository.lastOwnedBoardRows(USER_ID), null);
+  repository.boardsFromKeptRows(USER_ID, rows);
+  assert.equal(repository.lastOwnedBoardRows(USER_ID), rows);
 });
 
 // ---------------------------------------------------------------------------

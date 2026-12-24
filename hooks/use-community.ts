@@ -1,7 +1,8 @@
-import { type InfiniteData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type InfiniteData, infiniteQueryOptions, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { useAuth } from "@/hooks/use-auth";
+import { useDevices } from "@/hooks/use-devices";
 import { addOneQueryKeys } from "@/lib/addone-query-keys";
 import type { CommunityBackend } from "@/lib/community/backend";
 import { cloudCommunityBackend } from "@/lib/community/cloud-backend";
@@ -14,10 +15,13 @@ import {
   FOLLOWING_BOARDS_POLL_MS,
   listOrEmpty,
   otherPeoplesBoards,
+  peopleGateState,
   recordOrEmpty,
 } from "@/lib/community/rules";
+import { NoAnswerError, withReadLimit } from "@/lib/read-limit";
 import type { SharedBoard } from "@/types/addone";
 import type {
+  BoardChoice,
   BoardVisibility,
   CommunityBoard,
   CommunityMe,
@@ -59,6 +63,8 @@ export const communityKeys = {
 
 /** Retries a failed read only when it may work on its own (never a rate limit). */
 function shouldRetry(failureCount: number, error: unknown) {
+  // That one has waited long enough already.
+  if (error instanceof NoAnswerError) return false;
   const problem = classifyCommunityError(error);
   return problem.canRetry && failureCount < 2;
 }
@@ -68,8 +74,10 @@ export function useCommunityMe() {
   const query = useQuery({
     enabled,
     queryKey: communityKeys.me(scope),
-    queryFn: () => (backend.fetchMe(userId!)),
+    queryFn: () => withReadLimit(backend.fetchMe(userId!)),
     retry: shouldRetry,
+    // As in useBoardChoice: pages behind the People question read this too, and would come and go without end.
+    retryOnMount: false,
     staleTime: 15_000,
   });
   const me: CommunityMe | null = query.data ?? null;
@@ -87,7 +95,7 @@ export function useFollowing(enabledByCaller = true) {
   const query = useQuery({
     enabled: enabled && enabledByCaller,
     queryKey: communityKeys.following(scope),
-    queryFn: () => backend.listFollowing(),
+    queryFn: () => withReadLimit(backend.listFollowing()),
     retry: shouldRetry,
   });
   return {
@@ -118,7 +126,7 @@ export function useFollowingBoards(options: { enabled: boolean; poll?: boolean }
     queryKey: communityKeys.followingBoards(scope),
     queryFn: async () => {
       try {
-        return await backend.listFollowingBoards();
+        return await withReadLimit(backend.listFollowingBoards());
       } catch (error) {
         const outcome = followingBoardsAfterError(
           queryClient.getQueryData<FollowingBoard[]>(communityKeys.followingBoards(scope)),
@@ -145,13 +153,14 @@ export function useFollowingBoards(options: { enabled: boolean; poll?: boolean }
   };
 }
 
-export function useFollowers(enabledByCaller = true) {
+/** `poll`: read again every minute, for a page on screen. */
+export function useFollowers(enabledByCaller = true, { poll = true }: { poll?: boolean } = {}) {
   const { backend, enabled, scope } = useCommunityScope();
   const query = useQuery({
     enabled: enabled && enabledByCaller,
     queryKey: communityKeys.followers(scope),
-    queryFn: () => backend.listFollowers(),
-    refetchInterval: FOLLOWING_BOARDS_POLL_MS,
+    queryFn: () => withReadLimit(backend.listFollowers()),
+    refetchInterval: poll ? FOLLOWING_BOARDS_POLL_MS : false,
     retry: shouldRetry,
   });
   return {
@@ -160,6 +169,7 @@ export function useFollowers(enabledByCaller = true) {
     isLoading: query.isLoading && enabled && enabledByCaller,
     problem: query.error ? classifyCommunityError(query.error) : null,
     refetch: query.refetch,
+    updatedAt: query.dataUpdatedAt,
   };
 }
 
@@ -169,7 +179,7 @@ export function useFollowerBoards(enabledByCaller = true) {
   const query = useQuery({
     enabled: enabled && enabledByCaller,
     queryKey: communityKeys.followerBoards(scope),
-    queryFn: () => backend.listFollowerBoards(),
+    queryFn: () => withReadLimit(backend.listFollowerBoards()),
     refetchInterval: FOLLOWING_BOARDS_POLL_MS,
     retry: shouldRetry,
     staleTime: 30_000,
@@ -188,11 +198,35 @@ export function useBoardChoice(enabledByCaller = true) {
   const query = useQuery({
     enabled: enabled && enabledByCaller,
     queryKey: communityKeys.boardChoice(scope),
-    queryFn: () => backend.fetchBoardChoice(),
+    queryFn: () => withReadLimit(backend.fetchBoardChoice()),
     retry: shouldRetry,
+    // A failure shows a page with "Try again" in place of People. Read again because that page
+    // appeared, it would go and come back without end.
+    retryOnMount: false,
     staleTime: 60_000,
   });
-  return { choice: enabledByCaller ? (query.data ?? null) : null, isLoading: query.isLoading && enabled && enabledByCaller };
+  // The list of my boards is newer than what was read here when a board has just been added, also
+  // one that joined after its setup was closed. Without it, People would open without the question.
+  const { devices, unfinishedSetup } = useDevices();
+  const known = devices.length + (unfinishedSetup ? 1 : 0);
+  const read = enabledByCaller ? query.data : undefined;
+  const choice = useMemo(() => (read ? { ...read, boards: Math.max(read.boards, known) } : null), [known, read]);
+  return {
+    choice,
+    isLoading: query.isLoading && enabled && enabledByCaller,
+    problem: query.error ? classifyCommunityError(query.error) : null,
+    refetch: query.refetch,
+  };
+}
+
+/**
+ * Someone with a board says who sees it before anything of other people is read or shown
+ *. Whatever reads other people's boards waits for `state === "open"`.
+ */
+export function usePeopleGate() {
+  const { isLoading, me } = useCommunityMe();
+  const { choice, problem, refetch } = useBoardChoice(me?.available === true);
+  return { choice, problem, refetch, state: peopleGateState({ available: me?.available === true, choice, choiceFailed: problem !== null, isLoadingMe: isLoading }) };
 }
 
 export function useBlockedPeople(enabledByCaller = true) {
@@ -200,7 +234,7 @@ export function useBlockedPeople(enabledByCaller = true) {
   const query = useQuery({
     enabled: enabled && enabledByCaller,
     queryKey: communityKeys.blocked(scope),
-    queryFn: () => backend.listBlocked(),
+    queryFn: () => withReadLimit(backend.listBlocked()),
     retry: shouldRetry,
   });
   return {
@@ -216,7 +250,7 @@ export function useBoardSearch(search: string) {
   const query = useQuery({
     enabled,
     queryKey: communityKeys.boardSearch(scope, search.toLowerCase()),
-    queryFn: () => backend.searchBoards(search),
+    queryFn: () => withReadLimit(backend.searchBoards(search)),
     retry: shouldRetry,
     staleTime: 30_000,
   });
@@ -228,16 +262,33 @@ export function useBoardSearch(search: string) {
   };
 }
 
+function everyoneQuery(backend: CommunityBackend, scope: string) {
+  return infiniteQueryOptions({
+    queryKey: communityKeys.everyone(scope),
+    initialPageParam: null as EveryoneCursor | null,
+    queryFn: ({ pageParam }) => withReadLimit(backend.listEveryone(pageParam)),
+    getNextPageParam: (lastPage: EveryonePage) => lastPage.nextCursor,
+    retry: shouldRetry,
+    staleTime: 30_000,
+  });
+}
+
+/** Reads the first page of Everyone before it is opened. */
+export function usePrefetchEveryone() {
+  const { backend, enabled, scope } = useCommunityScope();
+  const queryClient = useQueryClient();
+  return useCallback(() => {
+    if (enabled) void queryClient.prefetchInfiniteQuery(everyoneQuery(backend, scope));
+  }, [backend, enabled, queryClient, scope]);
+}
+
 export function useEveryone(options: { poll: boolean }) {
   const { backend, enabled, scope, userId } = useCommunityScope();
   const query = useInfiniteQuery({
+    ...everyoneQuery(backend, scope),
     enabled,
-    queryKey: communityKeys.everyone(scope),
-    initialPageParam: null as EveryoneCursor | null,
-    queryFn: ({ pageParam }) => backend.listEveryone(pageParam),
-    getNextPageParam: (lastPage) => lastPage.nextCursor,
-    retry: shouldRetry,
-    staleTime: 30_000,
+    // Read ahead or a while ago: shown at once, and read again, so a board hidden since then goes.
+    staleTime: 15_000,
     // Every loaded page is read again, and the server allows 200 an hour: only while there are few.
     refetchInterval: (current) => (options.poll && (current.state.data?.pages.length ?? 0) <= 2 ? FOLLOWING_BOARDS_POLL_MS : false),
   });
@@ -267,7 +318,7 @@ export function useCommunityPerson(handle: string | null) {
   const query = useQuery({
     enabled: enabled && Boolean(normalized),
     queryKey: communityKeys.person(scope, normalized),
-    queryFn: () => backend.getPerson(normalized),
+    queryFn: () => withReadLimit(backend.getPerson(normalized)),
     retry: shouldRetry,
   });
   return {
@@ -285,7 +336,7 @@ export function useBoardVisibility(deviceIds: string[]) {
   const query = useQuery({
     enabled: enabled && deviceIds.length > 0,
     queryKey: communityKeys.visibility(scope, key),
-    queryFn: () => backend.fetchBoardVisibility(deviceIds),
+    queryFn: () => withReadLimit(backend.fetchBoardVisibility(deviceIds)),
     retry: shouldRetry,
   });
   return {
@@ -304,7 +355,7 @@ export function useBoardFlash(deviceIds: string[]) {
   const query = useQuery({
     enabled: enabled && deviceIds.length > 0,
     queryKey: communityKeys.boardFlash(scope, key),
-    queryFn: () => backend.fetchBoardFlash(deviceIds),
+    queryFn: () => withReadLimit(backend.fetchBoardFlash(deviceIds)),
     retry: shouldRetry,
   });
   return { byDeviceId: recordOrEmpty(query.data), isLoading: enabled && deviceIds.length > 0 && query.isLoading };
@@ -362,6 +413,7 @@ export function useCommunityActions() {
   ) =>
     // eslint-disable-next-line react-hooks/rules-of-hooks
     useMutation({
+    networkMode: "always",
       mutationFn: run,
       onSettled: () => refreshReads(reads),
       onSuccess: (output, input) => onSuccess?.(input, output),
@@ -389,6 +441,11 @@ export function useCommunityActions() {
   const setBoardsShown = make(
     (input: { shown: boolean; displayName: string | null }) => backend.setBoardsShown(input),
     ["board-choice", "me", "profile", "visibility", "everyone"],
+    (input, status) => {
+      if (status !== "ok") return;
+      // The answer is saved: People opens now, also when reading it back fails.
+      queryClient.setQueryData<BoardChoice>(communityKeys.boardChoice(scope), (current) => current && { ...current, answered: true, shown: input.shown });
+    },
   );
   const updateProfile = make(
     (input: { handle?: string | null; displayName?: string | null }) => backend.updateProfile(input),

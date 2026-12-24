@@ -1,5 +1,6 @@
 import { useLocalSearchParams } from "expo-router";
 
+import { PeopleGate } from "@/components/community/people-gate";
 import { CommunityPersonScreen } from "@/components/community/person-screen";
 
 // A person link: addone://community/u/<handle> or <web>/community/u/<handle>[?board=<id>].
@@ -8,5 +9,9 @@ import { CommunityPersonScreen } from "@/components/community/person-screen";
 export default function CommunityPersonRoute() {
   const { handle } = useLocalSearchParams<{ handle?: string | string[] }>();
   const key = (Array.isArray(handle) ? handle[0] : handle) ?? "";
-  return <CommunityPersonScreen key={key.toLowerCase()} />;
+  return (
+    <PeopleGate title="">
+      <CommunityPersonScreen key={key.toLowerCase()} />
+    </PeopleGate>
+  );
 }

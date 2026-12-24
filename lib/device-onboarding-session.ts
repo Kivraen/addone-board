@@ -13,3 +13,17 @@ export function claimedSessionShouldHideDevice(
 
   return session.flowKind !== "recovery" && !session.finalizedAt;
 }
+
+/** Too little time left to finish a setup with it. A claimed session no longer runs out. */
+export function sessionEndsWithin(
+  session: Pick<DeviceOnboardingSession, "expiresAt" | "status">,
+  withinMs?: number | null,
+  nowMs = Date.now(),
+) {
+  if (!withinMs || session.status === "claimed") {
+    return false;
+  }
+
+  const remainingMs = new Date(session.expiresAt).getTime() - nowMs;
+  return Number.isFinite(remainingMs) && remainingMs <= withinMs;
+}

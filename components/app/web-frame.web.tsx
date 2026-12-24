@@ -16,7 +16,7 @@ export function WebFrame({ children }: PropsWithChildren) {
   return (
     <View style={{ flex: 1, flexDirection: "row", backgroundColor: theme.colors.bgBase }}>
       {wide && signedIn && hasSideNav(pathname) ? <WebNav key="nav" pathname={pathname} /> : null}
-      <View key="page" style={{ flex: 1, minWidth: 0 }}>
+      <View key="page" role="main" style={{ flex: 1, minWidth: 0 }}>
         {children}
       </View>
     </View>

@@ -1,4 +1,5 @@
-// Host tests for ota_layout.h, against the partition tables the builds use.
+// Host tests for ota_layout.h, against the partition tables the builds use, and
+// for ota_signature.h (the signing itself: tests/firmware-signature.test.mjs).
 
 #include <cstdio>
 #include <cstdlib>
@@ -6,8 +7,10 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include "ota_layout.h"
+#include "ota_signature.h"
 
 namespace {
 int checks = 0;
@@ -76,6 +79,45 @@ int main(int argc, char** argv) {
   check(!OtaLayout::accepts("addone-dual-ota-v1", "addone-dual-ota-v2"), "v1 board refuses a v2 release");
   check(!OtaLayout::accepts("", "addone-dual-ota-v1"), "an unknown board layout takes nothing");
   check(!OtaLayout::accepts("addone-dual-ota-v2", ""), "a release without a layout is refused");
+
+  // However the download is cut into pieces, the signed part and the trailer come out whole.
+  const uint32_t fileBytes = 1000;
+  for (size_t piece : {1u, 7u, 95u, 96u, 97u, 500u, 904u, 1000u}) {
+    size_t signedTotal = 0;
+    std::vector<int> trailer(OtaSignature::kTrailerBytes, 0);
+    for (uint32_t offset = 0; offset < fileBytes; offset += piece) {
+      const size_t length = piece < fileBytes - offset ? piece : fileBytes - offset;
+      const size_t part = OtaSignature::signedPart(offset, length, fileBytes);
+      signedTotal += part;
+      for (size_t i = part; i < length; ++i) ++trailer.at(offset + i - OtaSignature::signedBytes(fileBytes));
+    }
+    check(signedTotal == 904, "signed part");
+    check(trailer == std::vector<int>(OtaSignature::kTrailerBytes, 1), "trailer");
+  }
+  check(OtaSignature::signedBytes(96) == 0 && OtaSignature::signedPart(0, 96, 96) == 0, "a file of 96 bytes is all trailer");
+
+  uint8_t trailer[OtaSignature::kTrailerBytes] = {};
+  const uint8_t* signature = nullptr;
+  size_t length = 0;
+  check(!OtaSignature::parse(trailer, signature, length), "an unsigned file");
+  memcpy(trailer, OtaSignature::kMagic, OtaSignature::kMagicBytes);
+  check(strlen(OtaSignature::kMagic) == OtaSignature::kMagicBytes, "magic length");
+  for (int size : {0, 7, 73, 255}) {
+    trailer[16] = static_cast<uint8_t>(size);
+    check(!OtaSignature::parse(trailer, signature, length), "a signature of an impossible length");
+  }
+  trailer[16] = 72;
+  trailer[17 + 71] = 9;
+  check(OtaSignature::parse(trailer, signature, length) && length == 72 && signature == trailer + 17, "a signed file");
+  trailer[17 + 72] = 1;
+  check(!OtaSignature::parse(trailer, signature, length), "something after the signature");
+
+  uint8_t point[65];
+  const std::string key = "04" + std::string(126, '0') + "af";
+  check(OtaSignature::keyFromHex(key.c_str(), point) && point[0] == 4 && point[64] == 0xaf, "a key");
+  check(!OtaSignature::keyFromHex("", point), "no key");
+  check(!OtaSignature::keyFromHex(("05" + key.substr(2)).c_str(), point), "a key of another form");
+  check(!OtaSignature::keyFromHex((key.substr(0, 129) + "g").c_str(), point), "a key with a wrong digit");
 
   std::printf("ota layout host tests: %d checks, %d failures\n", checks, failures);
   return failures == 0 ? 0 : 1;

@@ -1,9 +1,18 @@
 import { MAX_OWNED_BOARDS } from "@/lib/owned-boards";
 import { AddOneDevice } from "@/types/addone";
 
-const dateGrid = Array.from({ length: 21 }, (_, week) => Array.from({length: 7}, (_, day) =>
-  new Date(Date.UTC(2026,11,7 - week*7 + day)).toISOString().slice(0,10)
-));
+/** This week (Monday first) and the 20 before it, by the clock of the phone or computer. */
+function sampleDates(now: Date) {
+  const dayIndex = (now.getDay() + 6) % 7;
+  return {
+    dayIndex,
+    dateGrid: Array.from({ length: 21 }, (_, week) =>
+      Array.from({ length: 7 }, (_, day) =>
+        new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate() - dayIndex - week * 7 + day)).toISOString().slice(0, 10),
+      ),
+    ),
+  };
+}
 
 function popcount(bits: number) {
   let count = 0;
@@ -25,9 +34,14 @@ type DemoBoard = {
   live?: boolean;
 };
 
-function demoDevice(board: DemoBoard): AddOneDevice {
+function demoDevice(board: DemoBoard, now: Date): AddOneDevice {
+  const { dateGrid, dayIndex } = sampleDates(now);
   const habitWeeks = Math.min(board.habitWeeks, board.weeks.length);
-  const weeks = board.weeks.map((bits, week) => (week < habitWeeks ? bits : 0));
+  const weeks = board.weeks.map((bits, week) => {
+    if (week >= habitWeeks) return 0;
+    // Today is still open, and the days after it have not come yet.
+    return week === 0 ? bits & ((1 << dayIndex) - 1) : bits;
+  });
   const live = board.live !== false;
   return {
     accountRemovalDeadlineAt: null,
@@ -64,12 +78,12 @@ function demoDevice(board: DemoBoard): AddOneDevice {
     reminderEnabled: true,
     reminderTime: "19:30",
     firmwareVersion: "1.0.0",
-    logicalToday: dateGrid[0][6],
+    logicalToday: dateGrid[0][dayIndex],
     isProjectedBeyondSnapshot: false,
     needsSnapshotRefresh: false,
     today: {
       weekIndex: 0,
-      dayIndex: 6,
+      dayIndex,
     },
     dateGrid,
     days: weeks.map(bits=>Array.from({length:7},(_,day)=>!!(bits & (1<<day)))),
@@ -131,7 +145,7 @@ const demoBoards: DemoBoard[] = [
   },
 ];
 
-export const initialDevices: AddOneDevice[] = [demoDevice(demoBoards[0])];
+export const initialDevices: AddOneDevice[] = [demoDevice(demoBoards[0], new Date())];
 
 function shiftDate(localDate: string, offset: number) {
   const date = new Date(`${localDate}T00:00:00.000Z`);
@@ -159,7 +173,7 @@ function simpleDemoDevice(device: AddOneDevice): AddOneDevice {
     dayLog[shiftDate(today, -daysAgo)] = simpleDemoDayDone(daysAgo);
   }
 
-  const grid = device.dateGrid ?? dateGrid;
+  const grid = device.dateGrid ?? [];
   const days = grid.map((week) => week.map((localDate) => localDate >= anchorDate && localDate <= today && Boolean(dayLog[localDate])));
   return {
     ...device,
@@ -179,13 +193,13 @@ function simpleDemoDevice(device: AddOneDevice): AddOneDevice {
  * The first `count` demo boards (1 to MAX_OWNED_BOARDS). With more than one, the second
  * board is Simple; the single default board stays the Goal sample App Review has seen.
  */
-export function demoDevicesForCount(count: number): AddOneDevice[] {
+export function demoDevicesForCount(count: number, now = new Date()): AddOneDevice[] {
   const clamped = Math.max(1, Math.min(MAX_OWNED_BOARDS, Math.floor(count) || 1));
   return demoBoards
     .slice(0, clamped)
-    .map(demoDevice)
+    .map((board) => demoDevice(board, now))
     .map((device, index) => (clamped > 1 && index === 1 ? simpleDemoDevice(device) : { ...device, recipeCaps: 1 }))
-    .map((device) => ({ ...device, animationCaps: 1 }));
+    .map((device) => ({ ...device, animationCaps: 1, artCaps: 1 }));
 }
 
 /**

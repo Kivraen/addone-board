@@ -4,11 +4,13 @@
 import type { DeviceCommandProblem } from "@/lib/device-command-roundtrip";
 
 export const NO_ACTIVE_DEVICE_MESSAGE = "No AddOne device is active.";
-export const DEVICE_OFFLINE_MESSAGE =
-  "The device is offline. Reconnect it through cloud or join its AddOne AP for live changes.";
+export const DEVICE_OFFLINE_MESSAGE = "Your board is offline.";
 export const SNAPSHOT_REFRESH_TIMEOUT_MESSAGE = "The device did not publish a fresh runtime snapshot in time.";
 export const NEW_HABIT_STARTED_MESSAGE = "A new habit was started on this board.";
 export const COMMAND_REJECTED_MESSAGE = "The device rejected the requested change.";
+
+/** Its text is written for people, so `plainProblem` shows it as it is. */
+export class PlainError extends Error {}
 
 export type DeviceCommandMessages = {
   /** Shown when a snapshot refresh run on the command's behalf timed out. Defaults to the standard refresh message. */
@@ -33,7 +35,9 @@ export function commandProblemToError(problem: DeviceCommandProblem, messages: D
     case "board_date_missing":
       return new Error("The device board is missing today's date.");
     case "board_date_changed":
-      return new Error("The board date changed. Try again.");
+      return new PlainError("The board date changed. Try again.");
+    case "habit_changed":
+      return new PlainError(`${NEW_HABIT_STARTED_MESSAGE} Try again.`);
     case "superseded":
       return new Error(timeoutMessage);
     case "request_failed":
@@ -65,28 +69,92 @@ export const RESTORE_WAITING_MESSAGE =
 export function requireRestored<TOutcome extends { status: string }>(outcome: TOutcome, messages: DeviceCommandMessages) {
   const problem = outcome as unknown as DeviceCommandProblem;
   if (problem.status === "unconfirmed" && problem.phase !== "snapshot_refresh") {
-    throw new Error(RESTORE_WAITING_MESSAGE);
+    throw new PlainError(RESTORE_WAITING_MESSAGE);
   }
 
   return requireConfirmed(outcome, messages);
 }
 
+const LOST_CONNECTION =
+  /network request|failed to fetch|load failed|timed out|no answer in time|connection was lost|appears to be offline|could not connect|network is unreachable/i;
+const NO_ANSWER = /(did not|didn't) (confirm|publish|answer|finish|clear|start)/i;
+
+const textOf = (error: unknown) => (error instanceof Error ? error.message : "");
+
+/** What went wrong, read from an error's text: the only place that does. */
+function problemKind(error: unknown) {
+  const text = textOf(error);
+  if (LOST_CONNECTION.test(text)) return "no-connection";
+  if (text === DEVICE_OFFLINE_MESSAGE) return "board-offline";
+  if (text.startsWith(NEW_HABIT_STARTED_MESSAGE)) return "new-habit";
+  return NO_ANSWER.test(text) ? "no-answer" : "other";
+}
+
 /**
- * What the History page says when saving fails. A server's or a board's own error text names fields
- * nobody has heard of, so it never gets through. After a lost connection or no answer the days may
+ * Any error as a sentence for people. A server's or a board's own error text names fields nobody
+ * has heard of, so it never gets through: then it is `fallback`, which says what to do.
+ */
+export function plainProblem(error: unknown, fallback: string) {
+  if (error instanceof PlainError) return error.message;
+  switch (problemKind(error)) {
+    case "no-connection":
+      return "No connection. Check your internet, then try again.";
+    case "board-offline":
+      return "Your board is offline. Check that it has power and Wi-Fi, then try again.";
+    case "no-answer":
+      return "Your board didn't answer in time. Look at the board before you try again.";
+    default:
+      return fallback;
+  }
+}
+
+/**
+ * What the History page says when saving fails. After a lost connection or no answer the days may
  * still arrive, so those don't claim that nothing was saved.
  */
 export function historySaveProblem(error: unknown, { isStartSaved }: { isStartSaved: boolean }) {
-  const text = error instanceof Error ? error.message : "";
-  if (text === NEW_HABIT_STARTED_MESSAGE) {
-    return `${text} The days on this page belong to the old habit, so they are not saved. Go back and open History again.`;
+  const kind = problemKind(error);
+  if (kind === "new-habit") {
+    return `${NEW_HABIT_STARTED_MESSAGE} The days on this page belong to the old habit, so they are not saved. Go back and open History again.`;
   }
-  const days = /network request|failed to fetch|load failed|timed out|connection was lost|appears to be offline|could not connect|network is unreachable/i.test(text)
-    ? "The connection was lost, so your days may not be saved."
-    : text === DEVICE_OFFLINE_MESSAGE
-      ? "Your board is offline, so your days are not saved."
-      : /(did not|didn't) (confirm|publish)/i.test(text)
-        ? "Your board didn't answer in time, so your days may not be saved."
-        : "Something went wrong, and your days are not saved.";
+  const days = {
+    "no-connection": "The connection was lost, so your days may not be saved.",
+    "board-offline": "Your board is offline, so your days are not saved.",
+    "no-answer": "Your board didn't answer in time, so your days may not be saved.",
+    other: "Something went wrong, and your days are not saved.",
+  }[kind];
   return `${days}${isStartSaved ? " The earlier start is saved." : ""} Your changes are still on this page, so you can try again.`;
+}
+
+/** Whether it failed for want of a connection: then the next answer from AddOne shows what really happened. */
+export const isLostConnection = (error: unknown) => problemKind(error) === "no-connection";
+
+/** What Home says when a check-in fails. It may have reached the board, unless the board was offline. */
+export function checkInProblem(error: unknown) {
+  switch (problemKind(error)) {
+    case "no-connection":
+      return "No connection. Your check-in may not have been saved.";
+    case "board-offline":
+      return "Your board is offline. You can still press its button.";
+    case "no-answer":
+      return "Your board didn't answer in time. Look at the board before you try again.";
+    default:
+      return plainProblem(error, "That didn't work. Try again.");
+  }
+}
+
+/** What settings say when Apply fails. */
+export function settingsSaveProblem(error: unknown, { areChangesKept }: { areChangesKept: boolean }) {
+  const kind = problemKind(error);
+  if (kind === "new-habit") {
+    return `${NEW_HABIT_STARTED_MESSAGE} Check its settings, then try again.`;
+  }
+  if (error instanceof PlainError) return error.message;
+  const what = {
+    "no-connection": "The connection was lost, so your board may not have your changes.",
+    "board-offline": "Your board is offline, so it doesn't have your changes yet.",
+    "no-answer": "Your board didn't answer in time, so it may not have your changes.",
+    other: "Something went wrong, so your board may not have your changes.",
+  }[kind];
+  return `${what} ${areChangesKept ? "They are still here, so you can try again." : "To try again, open that board's settings."}`;
 }

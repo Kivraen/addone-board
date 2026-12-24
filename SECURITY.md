@@ -14,6 +14,22 @@ This is a hobby project, so an answer or a fix can take a while. If you have a f
 
 Please do not access other people's boards or accounts, change data that is not yours, or run tests that slow the service down for others.
 
+## What a board sends, and where
+
+This is all of it, for firmware 2.2.1. You can check each line in the file named, or ask a coding agent to do it.
+
+| When | Where | What | Code |
+| --- | --- | --- | --- |
+| It has a home Wi-Fi, with or without an account | `pool.ntp.org`, `time.nist.gov`, `time.google.com` | A question for the time, nothing about you | `firmware/src/time_service.cpp` |
+| It is in an account, or is joining one | The AddOne server, `ndaxtojifxnvigelapon.supabase.co`, over HTTPS | Its ID and key, firmware version and free storage; the days and settings; that a command arrived; how an update went; that the board was cleared; a message for followers' boards when you mark a day | `firmware/src/cloud_client.cpp` |
+| It is in an account | The AddOne message server, port 8883, encrypted. It has no name of its own: the bare number at `kMqttBrokerHost` in `cloud_config.public.h` is this server | The same days and settings, faster, and the changes you make in the app coming back. The board checks the server's certificate | `firmware/src/realtime_client.cpp` |
+| A new version has just started and gets no answer from the server | The same server, port 80, not encrypted | A question whether the server is there. No key, no ID, nothing about you | `serverIsThere_` in `firmware/src/ota_client.cpp` |
+| An update starts, because you tapped Install in the app | The address our server names, normally the server itself | It downloads the new firmware. The server is also able to start an update by itself; we don't use that for boards people built | `firmware/src/ota_client.cpp` |
+
+The addresses are in `firmware/include/cloud_config.public.h`. The board never sends the name or password of your Wi-Fi to our servers. It uses them only to join your Wi-Fi. A board without an account sends nothing but the question for the time. As with any connection, the servers see your internet address.
+
+**Updates over the internet are signed, in the official builds from 2.2.1 on.** A board with one of them refuses a file that this project did not sign, even if it comes from our server. The check is in `firmware/src/ota_signature.h` and `ota_client.cpp`, and the public keys are in `firmware/include/release_keys.h`. Older boards don't check a signature. Files you install yourself, over USB or over the board's own Wi-Fi, are not checked, so that you can install your own.
+
 ## With an account
 
 A board you add to an account sends its state to the AddOne server over an encrypted connection, so the app can show it.
@@ -23,7 +39,7 @@ A board you add to an account sends its state to the AddOne server over an encry
 - **The board proves who it is** with a key it made itself. When it joins, it gives our server a copy over the encrypted connection, so the server can recognise it. Someone who has the board and reads its chip can copy the key too.
 - **You can delete the account** in the app or at https://justadd.one/account-deletion. **That also clears its boards:** habit, days and settings are gone, and each board starts like new. A board that is offline is cleared when it connects again.
 - **Don't want any of this?** Set the board up without an account. Then it sends nothing about you or your days.
-- **Updates.** A board in an account can get an AddOne update over the internet, from our server. A firmware you changed yourself refuses our updates when its version ends in something like `-mine.1` ([how](firmware/DEVELOPING.md)).
+- **Updates.** A board in an account can get an AddOne update over the internet, from our server. From 2.2.1, the official firmware takes only files with this project's signature, and the key for that is not on the server. A firmware you changed yourself refuses our updates when its version ends in something like `-mine.1` ([how](firmware/DEVELOPING.md)).
 
 ## Who sees your board
 
@@ -44,7 +60,7 @@ You can change a finished board without a cable: hold its button for 5 seconds, 
 - **The Wi-Fi has no password.** It is on when a board is new, and after someone holds the button. It closes after a save, after a second hold, after 5 minutes with nobody connected, or after 30 minutes at most unless a firmware file is being sent.
 - **While it is on, anyone nearby can read and change the habit, the goal, the day start, the time zone and the clock.** They can also see the name of your home Wi-Fi and make the board forget it, which disconnects every phone. A date that would lose recorded days is refused until someone saves it a second time, but anyone nearby can do that too.
 - **Nobody can install firmware without pressing the button.** The board first shows a 5-digit code that must match the one on the page. If the codes differ, do not press.
-- **Firmware files are not signed.** The board refuses files that are damaged, older or made for something else. It cannot recognise a harmful file made to look like AddOne. Take firmware only from this project's Releases page.
+- **A firmware file you install yourself is not checked for our signature**, neither on this page nor over USB, so that you can install your own. The board refuses files that are damaged, older or made for something else. It cannot recognise a harmful file made to look like AddOne. Take firmware only from this project's Releases page.
 - **Someone could set up a fake Wi-Fi with the same name** and show their own page, which could also ask for your home Wi-Fi password. If that worries you, give the board your Wi-Fi over USB instead.
 
 A new version has to run for 30 seconds, or the board goes back to the old one.
@@ -59,5 +75,6 @@ This is also for boards without an account, and it is optional. A board that has
 - **The page is plain `http`, not `https`.** Someone already on your Wi-Fi who records its traffic could copy a browser's key, and then change days, habit and lights.
 - **Firmware is never taken over the home Wi-Fi.** That works only over USB, or on the board's own Wi-Fi with a press of the button.
 - **The board stores your Wi-Fi password readable.** Over its own Wi-Fi the password arrives encrypted, over the USB cable it does not. Someone who has the board and a USB cable can read it from the chip. [Clear the board](hardware/README.md#start-over-with-a-new-habit) before you give it away: that erases the password and every connected browser.
+- **A fake copy of your Wi-Fi without a password doesn't work.** From 2.2.1, a board that knows your Wi-Fi with a password doesn't join a network of the same name without one. Routers that only offer the old WEP stop working too.
 - **Without an account, the board asks public time servers for the time, and nothing else** (`pool.ntp.org`, `time.nist.gov` and `time.google.com`). It sends nothing about you or your days.
 - **Do not open the board to the internet**, for example with port forwarding on your router. It was not made for that.

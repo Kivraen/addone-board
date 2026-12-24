@@ -47,4 +47,8 @@ export const boardPalettes: BoardPalette[] = [
   },
 ];
 
-export const paletteById = Object.fromEntries(boardPalettes.map((palette) => [palette.id, palette]));
+/** Without the names every object has: a stored "constructor" from someone's changed board is not a palette. */
+export const paletteById: Record<string, BoardPalette> = Object.assign(
+  Object.create(null),
+  Object.fromEntries(boardPalettes.map((palette) => [palette.id, palette])),
+);

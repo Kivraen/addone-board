@@ -9,7 +9,7 @@
 // and everything it decides is returned as a typed `DeviceCommandOutcome`. The hook in
 // `hooks/use-devices.ts` supplies the adapters and turns outcomes back into UI messages.
 
-import { createTodayToggleSession, getDayStateByLocalDate } from "@/lib/device-history-view";
+import { createTodayToggleSession, getDayStateByLocalDate, isSameHabit } from "@/lib/device-history-view";
 import type { AddOneDevice, PendingDeviceMirrorState, TodayToggleSession } from "@/types/addone";
 
 export const DEVICE_COMMAND_WAIT_TIMEOUT_MS = 12_000;
@@ -19,6 +19,12 @@ export const DAY_TOGGLE_COMMAND_APPLIED_GRACE_MS = 1_200;
 export const DAY_TOGGLE_REFRESH_FALLBACK_TIMEOUT_MS = 8_000;
 export const LIVE_WAIT_CACHE_POLL_MS = 100;
 export const LIVE_WAIT_REFRESH_MS = 1_500;
+/** The first look after sending. Earlier no board can have answered, and its live message comes by itself. */
+export const LIVE_WAIT_FIRST_REFRESH_MS = 600;
+/** Between two looks at the command's own row, each a request. */
+export const COMMAND_STATUS_POLL_MS = 300;
+/** The same for a check-in, which its snapshot confirms: the row matters only when that is late. */
+export const DAY_TOGGLE_STATUS_POLL_MS = 1_000;
 
 // The board and the RPC layer report a stale base revision with this text. It is the wire
 // format today; this is the only place that reads it.
@@ -32,6 +38,12 @@ export type DeviceCommandPorts = {
     displayed(deviceId?: string | null): AddOneDevice | null;
     /** The target device; `fresh` loads from the network first, otherwise the current render's copy. */
     resolve(deviceId: string | null | undefined, options: { fresh: boolean }): Promise<AddOneDevice | null>;
+    /**
+     * The target device if the last answer is recent, nothing newer is known to be on the way, and
+     * the board is live. Null: ask the network. A command sent on it that turns out to be based on
+     * an older state is refused by the board and sent once more.
+     */
+    recent?(deviceId?: string | null): AddOneDevice | null;
     /** Latest locally cached copy of exactly this device. Cheap; polled while waiting. */
     peek(deviceId: string): AddOneDevice | null;
     /** Network read of exactly this device; the last look before a wait gives up. */
@@ -156,7 +168,7 @@ export function createDeviceCommandLanes(
 }
 
 export type DeviceCommandFailure =
-  | { code: "no_device" | "device_offline" | "board_date_missing" | "board_date_changed" }
+  | { code: "no_device" | "device_offline" | "board_date_missing" | "board_date_changed" | "habit_changed" }
   /** The lane gave up on this command (it outlived the lane deadline) before it was sent. */
   | { code: "superseded" }
   /** The RPC, or a device read the lifecycle depends on, threw. `cause` is the original error. */
@@ -243,8 +255,11 @@ export type DeviceCommandPlan<TReceipt> = {
 export type DeviceCommandRequest<TReceipt> = {
   target: {
     deviceId?: string | null;
-    /** Default true: resolve the device from the network before sending. */
-    fresh?: boolean;
+    /**
+     * Default true: resolve the device from the network before sending. `unless_recent`: only when
+     * there is no recent answer (`devices.recent`). For commands that don't build on a revision.
+     */
+    fresh?: boolean | "unless_recent";
     requireLive: boolean | ((device: AddOneDevice) => boolean);
   };
   plan(device: AddOneDevice): DeviceCommandPlan<TReceipt>;
@@ -399,7 +414,7 @@ export function createDeviceCommandRunner(ports: DeviceCommandPorts, lanes: Devi
 
   const pollSnapshot = async (deviceId: string, wait: SnapshotWait): Promise<SignalResult> => {
     const startedAt = clock.now();
-    let lastRefreshAt = Number.NEGATIVE_INFINITY;
+    let lastRefreshAt = startedAt - LIVE_WAIT_REFRESH_MS + LIVE_WAIT_FIRST_REFRESH_MS;
     const satisfied = (device: AddOneDevice | null): device is AddOneDevice =>
       !!device && (!wait.requireRevisionAdvance || device.runtimeRevision > wait.baseRevision) && wait.matches(device);
 
@@ -444,15 +459,15 @@ export function createDeviceCommandRunner(ports: DeviceCommandPorts, lanes: Devi
   };
 
   // Signal 2: the command row itself reports that the board applied it.
-  const waitForCommand = async (commandId: string, timeoutMs: number): Promise<SignalResult> => {
+  const waitForCommand = async (commandId: string, timeoutMs: number, pollMs = COMMAND_STATUS_POLL_MS): Promise<SignalResult> => {
     try {
-      return await pollCommand(commandId, timeoutMs);
+      return await pollCommand(commandId, timeoutMs, pollMs);
     } catch (cause) {
       return { cause, ok: false, reason: "error" };
     }
   };
 
-  const pollCommand = async (commandId: string, timeoutMs: number): Promise<SignalResult> => {
+  const pollCommand = async (commandId: string, timeoutMs: number, pollMs: number): Promise<SignalResult> => {
     const startedAt = clock.now();
 
     while (clock.now() - startedAt < timeoutMs) {
@@ -471,7 +486,7 @@ export function createDeviceCommandRunner(ports: DeviceCommandPorts, lanes: Devi
         return { detail: command.last_error ?? null, ok: false, reason: "rejected", seenBy: "command" };
       }
 
-      await clock.sleep(LIVE_WAIT_CACHE_POLL_MS);
+      await clock.sleep(pollMs);
     }
 
     return { ok: false, reason: "timeout" };
@@ -543,10 +558,14 @@ export function createDeviceCommandRunner(ports: DeviceCommandPorts, lanes: Devi
   };
 
   const run = async <TReceipt>(request: DeviceCommandRequest<TReceipt>): Promise<DeviceCommandOutcome<TReceipt>> => {
-    const target = await resolveTarget(request.target.deviceId, {
-      fresh: request.target.fresh !== false,
-      requireLive: request.target.requireLive,
-    });
+    const recent = request.target.fresh === "unless_recent" ? ports.devices.recent?.(request.target.deviceId) : null;
+    // A recent answer is only given for a live board, so `requireLive` holds.
+    const target = recent
+      ? { device: recent, ok: true as const }
+      : await resolveTarget(request.target.deviceId, {
+          fresh: request.target.fresh !== false,
+          requireLive: request.target.requireLive,
+        });
     if (!target.ok) {
       return problemFromFailure(target.failure, { attempts: 0, deviceId: request.target.deviceId ?? null });
     }
@@ -728,11 +747,28 @@ export function createDeviceCommandRunner(ports: DeviceCommandPorts, lanes: Devi
     }
   };
 
+  type TappedDay = Pick<AddOneDevice, "historyEraStartedAt"> & { localDate: string | null };
+
+  const tappedDay = (device: AddOneDevice): TappedDay => ({
+    historyEraStartedAt: device.historyEraStartedAt,
+    localDate: todayLocalDate(device),
+  });
+
+  // Never guess what a tap means on another day or habit: ask for a new one.
+  const movedOn = (seen: TappedDay, device: AddOneDevice): DeviceCommandFailure | null => {
+    if (!isSameHabit(seen, device)) {
+      return { code: "habit_changed" };
+    }
+    return todayLocalDate(device) === seen.localDate ? null : { code: "board_date_changed" };
+  };
+
   type ToggleLane = {
     allowConflictRetry: boolean;
     /** What the user meant when they tapped; null only when no device was on screen to read it from. */
     desiredState: boolean | null;
     key: string;
+    /** The day and habit on screen at the tap. The intent is about these alone, also on a retry; null as above. */
+    seen: TappedDay | null;
     sends: { count: number };
     ticket: number;
   };
@@ -747,6 +783,13 @@ export function createDeviceCommandRunner(ports: DeviceCommandPorts, lanes: Devi
     const localDate = todayLocalDate(displayed);
     if (!localDate) {
       return problemFromFailure({ code: "board_date_missing" }, { attempts: lane.sends.count, deviceId: sessionDeviceId });
+    }
+
+    // The screen can have moved on since the tap: while it waited in the lane, or before a retry.
+    const seen = lane.seen ?? tappedDay(displayed);
+    const movedOnScreen = movedOn(seen, displayed);
+    if (movedOnScreen) {
+      return problemFromFailure(movedOnScreen, { attempts: lane.sends.count, deviceId: sessionDeviceId });
     }
 
     const desiredState = lane.desiredState ?? !displayed.days[displayed.today.weekIndex][displayed.today.dayIndex];
@@ -804,17 +847,23 @@ export function createDeviceCommandRunner(ports: DeviceCommandPorts, lanes: Devi
       if (refreshed.status !== "confirmed") {
         await invalidateQuietly();
       }
-      return toggleAttempt(request, { ...lane, allowConflictRetry: false, desiredState });
+      return toggleAttempt(request, { ...lane, allowConflictRetry: false, desiredState, seen });
     };
 
     const failWith = (failure: DeviceCommandFailure) => giveUp(problemFromFailure(failure, problemContext()));
 
     const attempt = async (): Promise<TodayToggleOutcome> => {
-      const resolved = await resolveTarget(request.deviceId, { fresh: true, requireLive: true });
-      if (!resolved.ok) {
-        return failWith(resolved.failure);
+      // The retry after a conflict always asks: what was known here has just been refused.
+      const recent = lane.allowConflictRetry ? ports.devices.recent?.(request.deviceId) : null;
+      if (recent) {
+        target = recent;
+      } else {
+        const resolved = await resolveTarget(request.deviceId, { fresh: true, requireLive: true });
+        if (!resolved.ok) {
+          return failWith(resolved.failure);
+        }
+        target = resolved.device;
       }
-      target = resolved.device;
 
       if (target.needsSnapshotRefresh) {
         const refreshed = await refreshSnapshot({ deviceId: target.id });
@@ -829,15 +878,14 @@ export function createDeviceCommandRunner(ports: DeviceCommandPorts, lanes: Devi
         target = reresolved.device;
       }
 
-      const targetLocalDate = todayLocalDate(target);
-      if (!targetLocalDate) {
+      if (!todayLocalDate(target)) {
         return failWith({ code: "board_date_missing" });
       }
 
-      // The board rolled over to another day between the tap and now. The intent was about the
-      // day the user saw, so do not guess: ask them to tap again.
-      if (targetLocalDate !== localDate) {
-        return failWith({ code: "board_date_changed" });
+      // The board rolled over to another day, or got a new habit, between the tap and now.
+      const movedOnBoard = movedOn(seen, target);
+      if (movedOnBoard) {
+        return failWith(movedOnBoard);
       }
 
       if (!owns()) {
@@ -861,7 +909,7 @@ export function createDeviceCommandRunner(ports: DeviceCommandPorts, lanes: Devi
       trace("command queued");
 
       const commandWait = commandId
-        ? waitForCommand(commandId, DAY_TOGGLE_BACKGROUND_CONFIRM_TIMEOUT_MS).then((result) => {
+        ? waitForCommand(commandId, DAY_TOGGLE_BACKGROUND_CONFIRM_TIMEOUT_MS, DAY_TOGGLE_STATUS_POLL_MS).then((result) => {
             if (result.ok) {
               trace("command applied");
             }
@@ -1054,6 +1102,7 @@ export function createDeviceCommandRunner(ports: DeviceCommandPorts, lanes: Devi
             allowConflictRetry: true,
             desiredState: intent?.desiredState ?? null,
             key,
+            seen: displayed ? tappedDay(displayed) : null,
             sends: { count: 0 },
             ticket,
           });

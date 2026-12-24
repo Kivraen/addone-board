@@ -1,10 +1,13 @@
 const { getSentryExpoConfig } = require("@sentry/react-native/metro");
-const exclusionList =
-  require(require.resolve("metro-config/package.json").replace("package.json", "src/defaults/exclusionList.js")).default;
 
-const config = getSentryExpoConfig(__dirname);
+// The browser version sends error reports only: no screen recordings and no feedback form.
+const config = getSentryExpoConfig(__dirname, { includeWebFeedback: false, includeWebReplay: false });
 
 // Keep Metro out of large backup/experiment folders that are not part of the app bundle.
-config.resolver.blockList = exclusionList([/[/\\]AddOne-Experiments[/\\].*/, /[/\\]node_modules_sdk54_backup[/\\].*/]);
+config.resolver.blockList = [
+  config.resolver.blockList ?? [],
+  /[/\\]AddOne-Experiments[/\\].*/,
+  /[/\\]node_modules_sdk54_backup[/\\].*/,
+].flat();
 
 module.exports = config;

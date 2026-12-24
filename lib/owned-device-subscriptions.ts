@@ -7,10 +7,11 @@
 //
 // - the user channel: one channel with `in` filters over the listed boards. It exists only once
 //   the legal documents are accepted, and a membership change also re-checks the session.
-// - the owned channels: a membership channel, one channel per owned device and one per owned
-//   board, with `eq` filters. They exist as soon as the user is signed in, cover every fetched
-//   board (also one that is hidden while it is being set up or removed) and the board history
-//   tables, and the membership channel refreshes the list each time it (re)subscribes.
+// - the owned channels: a membership channel and one channel per owned device, with `eq` filters.
+//   They exist as soon as the user is signed in, cover every fetched board (also one that is
+//   hidden while it is being set up or removed), and the membership channel refreshes the list
+//   each time it (re)subscribes. The board history tables are not published to realtime: a change
+//   there shows through the device and its snapshot.
 //
 // Devices, snapshots and memberships are therefore still covered by both groups. That overlap
 // is deliberate for now: which of the two filter styles actually delivers has only been read
@@ -27,7 +28,7 @@ export type OwnedDeviceChannelBinding = {
   /** Also exchange the refresh token, so a session revoked by account deletion signs out. */
   revalidateSession: boolean;
   refresh: DeviceListRefresh;
-  table: "board_habit_eras" | "board_weekly_target_changes" | "device_memberships" | "device_runtime_snapshots" | "devices";
+  table: "device_memberships" | "device_runtime_snapshots" | "devices";
 };
 
 export type OwnedDeviceChannelPlan = {
@@ -91,8 +92,7 @@ export function planUserChannel(params: {
 }
 
 /**
- * The owned channels. The keys are `subscriptionIdsKey` of every fetched board's device id and
- * board id.
+ * The owned channels. The key is `subscriptionIdsKey` of every fetched board's device id.
  *
  * `instanceId` must be new for every plan that gets opened. A channel that was just removed
  * stays registered under its name until the server acknowledges the leave, and asking for that
@@ -101,7 +101,6 @@ export function planUserChannel(params: {
  */
 export function planOwnedChannels(params: {
   instanceId: string;
-  ownedBoardIdsKey: string;
   ownedDeviceIdsKey: string;
   signedIn: boolean;
   userId: string | null | undefined;
@@ -128,17 +127,6 @@ export function planOwnedChannels(params: {
         { filter: `device_id=eq.${deviceId}`, refresh, revalidateSession: false, table: "device_runtime_snapshots" },
       ],
       name: `owned-device-runtime:${deviceId}:${params.instanceId}`,
-      refreshOnSubscribed: null,
-    });
-  }
-
-  for (const boardId of idsFromKey(params.ownedBoardIdsKey)) {
-    channels.push({
-      bindings: [
-        { filter: `board_id=eq.${boardId}`, refresh, revalidateSession: false, table: "board_habit_eras" },
-        { filter: `board_id=eq.${boardId}`, refresh, revalidateSession: false, table: "board_weekly_target_changes" },
-      ],
-      name: `owned-board-history:${boardId}:${params.instanceId}`,
       refreshOnSubscribed: null,
     });
   }

@@ -46,3 +46,34 @@ test("nothing is said after it is stopped", async () => {
   await after(80);
   assert.deepEqual(seen, []);
 });
+
+test("a version allowed the last time opens at once, and a later no still counts", async () => {
+  const seen = [];
+  followReleaseGate({
+    ask: async () => {
+      await after(30);
+      return "too old";
+    },
+    onAnswer: (answer) => seen.push(answer),
+    onUnavailable: () => seen.push("open"),
+    patienceMs: 1000,
+    wasAllowed: async () => true,
+  });
+  await after(10);
+  assert.deepEqual(seen, ["open"]);
+  await after(60);
+  assert.deepEqual(seen, ["open", "too old"]);
+});
+
+test("a memory read after the answer changes nothing", async () => {
+  const seen = [];
+  followReleaseGate({
+    ask: async () => "too old",
+    onAnswer: (answer) => seen.push(answer),
+    onUnavailable: () => seen.push("open"),
+    patienceMs: 40,
+    wasAllowed: () => after(20).then(() => true),
+  });
+  await after(80);
+  assert.deepEqual(seen, ["too old"]);
+});

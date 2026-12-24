@@ -2,12 +2,12 @@ import { showDialog, showSheet, showToast } from "@/lib/dialog";
 import { showProblem } from "@/lib/problem-dialog";
 import { demoTransport, useAddOneStore } from "@/store/addone-store";
 import { StatusBar } from "expo-status-bar";
-import { useNavigation, usePreventRemove } from "@react-navigation/native";
-import { Stack, useNavigationContainerRef, useRouter } from "expo-router";
+import { useNavigation, usePreventRemove } from "expo-router/react-navigation";
+import { Stack, useRouter } from "expo-router";
 import { HistoryWeek } from "@/components/board/history-week";
 import { useAuth } from "@/hooks/use-auth";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { View, useWindowDimensions } from "react-native";
+import { Text, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { PixelGrid } from "@/components/board/pixel-grid";
@@ -30,8 +30,9 @@ import {
   resolveHabitStartLocalDate,
   toggleHistoryCell as toggleHistoryCellLocal,
 } from "@/lib/board";
-import { applySimpleHistoryUpdates, collectSimpleHistoryUpdates, simpleDayLogPatch } from "@/lib/simple-history";
+import { applySimpleHistoryUpdates, collectSimpleHistoryUpdates, simpleColumnDates, simpleDayLogPatch, simpleEditableColumnCount } from "@/lib/simple-history";
 import { resolveDeviceWeekTarget } from "@/lib/device-history-view";
+import { columnRange, shortDate, spokenDate } from "@/lib/history-dates";
 import {
   applyBackdatedHabitStartTarget,
   finalizeHistoryDraftWeekTargetsForSave,
@@ -39,7 +40,7 @@ import {
 import { collectHistoryDraftUpdates, collectPastWeekBackfillUpdates } from "@/lib/history-draft";
 import { isWideWebLayout } from "@/lib/web-layout";
 import { type HistorySave, prepareHistorySave, requireSameHabit } from "@/lib/history-save";
-import { historySaveProblem } from "@/lib/device-command-messages";
+import { historySaveProblem, plainProblem } from "@/lib/device-command-messages";
 import { connectionGraceState } from "@/lib/device-connection";
 import { AddOneDevice } from "@/types/addone";
 
@@ -80,7 +81,6 @@ function backdateTargetPromptBody(selection: PendingBackdateTargetSelection) {
 
 export default function DeviceHistoryRoute() {
   const navigation = useNavigation();
-  const rootNavigation = useNavigationContainerRef();
   const router = useRouter();
   // After a reload in a browser there is no earlier screen to go back to.
   const goBack = () => (navigation.canGoBack() ? navigation.goBack() : router.replace("/"));
@@ -135,7 +135,7 @@ export default function DeviceHistoryRoute() {
 
   const isSaveInFlight = isPersistingHistorySession || isSavingHistoryDraft || isUpdatingHabitStartDate;
 
-  usePreventRemove(isSaveInFlight || isDirty, ({ data }) => {
+  usePreventRemove(isSaveInFlight || isDirty, ({ repeat }) => {
     if (isSaveInFlight) {
       showDialog("Saving history", "AddOne is still applying your history changes.");
       return;
@@ -154,8 +154,7 @@ export default function DeviceHistoryRoute() {
             setDraftDevice(baseDevice);
             setIsDirty(false);
             if (navigation.canGoBack()) {
-              // Sent from this page, a step meant for the pages around it would be ignored.
-              rootNavigation.dispatch(data.action);
+              repeat();
             } else {
               setLeavingForHome(true);
             }
@@ -250,6 +249,7 @@ export default function DeviceHistoryRoute() {
   const hasHabitStartChange = baseHabitStartLocalDate !== draftHabitStartLocalDate;
   // Simple: days from the era start to today, no week goals, no start-date moves.
   const simple = isSimpleBoard(draftDevice);
+  const hasDaysBeforeStart = !simple && draftDevice.days.some((days, col) => days.some((_, row) => isCellBeforeHabitStart(draftDevice, row, col)));
   const explicitUpdates = useMemo(
     () => (simple ? collectSimpleHistoryUpdates(baseDevice, draftDevice) : collectHistoryDraftUpdates(baseDevice, draftDevice)),
     [baseDevice, draftDevice, simple],
@@ -259,13 +259,29 @@ export default function DeviceHistoryRoute() {
   const gridAvailableWidth = Math.max(320, boardViewport.width - 16 || width - 32);
   const gridAvailableHeight = Math.max(140, boardViewport.height - 16 || height - 64);
 
+  const columnDates = useMemo<(string | null)[][]>(
+    () => (simple ? Array.from({ length: 21 }, (_, col) => simpleColumnDates(draftDevice, col)) : draftDevice.dateGrid ?? []),
+    [draftDevice, simple],
+  );
+  // The dates of the column in hand: the last one pressed, or on a computer the one under the pointer or the keys.
+  const range = columnRange(columnDates[week]);
+  const selectedDates = range && !simple && week === draftDevice.today.weekIndex ? `This week · ${range}` : range;
+
+  /** "Monday, December 21". A day still to come says so, because pressing it does nothing. */
+  function cellName(row: number, col: number) {
+    const date = columnDates[col]?.[row];
+    if (!date) return null;
+    const name = spokenDate(date);
+    return date === draftDevice.logicalToday ? `${name}, today` : date > draftDevice.logicalToday ? `${name}, still to come` : name;
+  }
+
   async function handleRefreshAvailability() {
     setIsRefreshingAvailability(true);
 
     try {
       await refreshDevicesRef.current();
     } catch (error) {
-      showToast(error instanceof Error ? error.message : "Could not check the board.", "error");
+      showToast(plainProblem(error, "Could not check the board."), "error");
     } finally {
       setIsRefreshingAvailability(false);
     }
@@ -288,6 +304,13 @@ export default function DeviceHistoryRoute() {
           // On its side a phone has no room for it: it would lie on the lights.
           title={isLandscape && !wideWeb ? "" : "History"}
         />
+        {isLandscape && !wideWeb && canRenderEditor && selectedDates ? (
+          <View pointerEvents="none" style={{ position: "absolute", top: 0, right: 90, bottom: 0, left: 90, alignItems: "center", justifyContent: "center" }}>
+            <Text adjustsFontSizeToFit maxFontSizeMultiplier={1.3} numberOfLines={1} style={{ color: theme.colors.textPrimary, fontSize: 17, fontWeight: "600", letterSpacing: -0.35 }}>
+              {selectedDates}
+            </Text>
+          </View>
+        ) : null}
       </View>
     );
   }
@@ -415,7 +438,7 @@ export default function DeviceHistoryRoute() {
         <StatusBar hidden={isLandscape} animated style="light" />
 
         {!isLandscape ? (
-          <HistoryWeek device={draftDevice} palette={palette} col={week} select={setWeek}
+          <HistoryWeek device={draftDevice} palette={palette} col={simple ? Math.min(week, simpleEditableColumnCount(draftDevice) - 1) : week} select={setWeek}
             back={()=>goBack()} saving={isSaveInFlight} saveDisabled={saveDisabled} save={handleSave}
             online={canEditHistory} refresh={handleRefreshAvailability} refreshing={isRefreshingAvailability}
             toggle={(row,col)=>{
@@ -471,16 +494,25 @@ export default function DeviceHistoryRoute() {
                   <PixelGrid
                     availableHeight={gridAvailableHeight}
                     availableWidth={gridAvailableWidth}
+                    caption={wideWeb ? selectedDates : null}
                     cells={buildBoardCells(draftDevice)}
+                    cellName={cellName}
+                    columnLabels={wideWeb ? columnDates.map((dates, col) => (!simple && col === draftDevice.today.weekIndex ? "This week" : dates[0] ? shortDate(dates[0]) : "")) : undefined}
                     footerHint={
                       simple
                         ? "Tap a day to change it. Newest days are on the left."
-                        : "Dimmed days are before this habit started. Tap one to start earlier."
+                        : hasDaysBeforeStart
+                          ? "Days with a cross are before this habit started. Tap one to start earlier."
+                          : "Tap a day to change it. The newest week is on the left."
                     }
                     highlightToday={simple ? getTodayHighlight(draftDevice) : undefined}
                     isCellLocked={(row, col) => isCellBeforeHabitStart(draftDevice, row, col)}
                     maxWidth={2200}
                     mode="edit"
+                    onColumn={(col) => {
+                      // A column before the first day has no dates: the heading keeps the last one that has.
+                      if (!simple || columnRange(columnDates[col])) setWeek(col);
+                    }}
                     onLockedCellPress={handleLockedCellPress}
                     onCellPress={(row, col) => {
                       if (isSaveInFlight) {
@@ -491,9 +523,11 @@ export default function DeviceHistoryRoute() {
                       setIsDirty(true);
                     }}
                     palette={palette}
+                    selectedColumn={week}
                     rowLabels={wideWeb && !simple ? WEEKDAY_LABELS : undefined}
                     showWeekNumbers={!simple}
                     statusRow={!simple}
+                    tabCell={getTodayHighlight(draftDevice)}
                   />
               </View>
             </View>

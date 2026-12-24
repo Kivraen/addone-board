@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-process.env.SUPABASE_URL = "https://jashcyyrkludhogfeqkn.supabase.co";
+process.env.SUPABASE_URL = "https://exampledevprojectref.supabase.co";
 process.env.SUPABASE_SERVICE_ROLE_KEY = "service-role";
 process.env.MQTT_BROKER_URL = "mqtt://127.0.0.1:1883";
 process.env.MQTT_TOPIC_PREFIX = "addone-dev";
@@ -18,7 +18,7 @@ test("dev Supabase requires addone-dev MQTT prefix", () => {
     buildConfig({
       ...baseEnv,
       MQTT_TOPIC_PREFIX: "addone-dev",
-      SUPABASE_URL: "https://jashcyyrkludhogfeqkn.supabase.co",
+      SUPABASE_URL: "https://exampledevprojectref.supabase.co",
     }).supabase.target,
     "dev",
   );
@@ -27,7 +27,7 @@ test("dev Supabase requires addone-dev MQTT prefix", () => {
     () => buildConfig({
       ...baseEnv,
       MQTT_TOPIC_PREFIX: "addone",
-      SUPABASE_URL: "https://jashcyyrkludhogfeqkn.supabase.co",
+      SUPABASE_URL: "https://exampledevprojectref.supabase.co",
     }),
     /requires MQTT_TOPIC_PREFIX=addone-dev/,
   );
@@ -58,7 +58,7 @@ test("legacy beta requires explicit gateway opt-in", () => {
     () => buildConfig({
       ...baseEnv,
       MQTT_TOPIC_PREFIX: "addone",
-      SUPABASE_URL: "https://sqhzaayqacmgxseiqihs.supabase.co",
+      SUPABASE_URL: "https://exampleoldprojectref.supabase.co",
     }),
     /REALTIME_GATEWAY_ALLOW_LEGACY_BETA=1/,
   );
@@ -68,7 +68,7 @@ test("legacy beta requires explicit gateway opt-in", () => {
       ...baseEnv,
       MQTT_TOPIC_PREFIX: "addone",
       REALTIME_GATEWAY_ALLOW_LEGACY_BETA: "1",
-      SUPABASE_URL: "https://sqhzaayqacmgxseiqihs.supabase.co",
+      SUPABASE_URL: "https://exampleoldprojectref.supabase.co",
     }).supabase.target,
     "legacy-beta",
   );

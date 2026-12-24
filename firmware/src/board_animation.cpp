@@ -2,12 +2,13 @@
 
 #include <string.h>
 
-// Time and shares run from 0 to 1024, a full turn is 1024, brightness runs from 0 to 256.
+#include "board_draw.h"
+
 namespace BoardAnimation {
 namespace {
 
-constexpr int kOne = 1024;
-constexpr int kLights = kRows * kCols;
+using namespace BoardDraw;
+
 constexpr int kMiddle = 94;  // Row 4, column 10.
 
 const char* const kNames[kCount] = {
@@ -15,9 +16,6 @@ const char* const kNames[kCount] = {
     "black_hole", "water_drop", "equalizer", "snake",     "shooting_stars", "aurora",
 };
 
-const uint8_t kWhite[3] = {255, 255, 255};
-const uint8_t kGreen[3] = {77, 255, 0};
-const uint8_t kRed[3] = {255, 45, 0};
 const uint8_t kWater[3] = {40, 190, 255};
 const uint8_t kStar[3] = {90, 190, 255};
 const uint8_t kLeaf[3] = {30, 255, 110};
@@ -32,61 +30,6 @@ struct Shot {
   uint8_t row;
 };
 const Shot kShots[3] = {{205, 5, 2}, {369, 15, 3}, {532, 10, 2}};
-
-// The frame being drawn. The board draws one at a time.
-uint8_t* canvas;
-bool flipped;
-
-int low(int a, int b) { return a < b ? a : b; }
-int high(int a, int b) { return a > b ? a : b; }
-int size(int value) { return value < 0 ? -value : value; }
-
-// How far t is between a and b.
-int part(int t, int a, int b) { return high(0, low(kOne, (t - a) * kOne / (b - a))); }
-
-int ease(int p) { return (((p * p) >> 10) * (3 * kOne - 2 * p)) >> 10; }
-
-// Close to a sine, from -256 to 256.
-int wave(int angle) {
-  const int half = angle & 511;
-  const int value = (half * (512 - half)) >> 8;
-  return (angle & 512) ? -value : value;
-}
-
-// Always the same "random" number for n, 0 to 255.
-int dice(int n) {
-  uint32_t x = static_cast<uint32_t>(n + 1) * 0x9e3779b1UL;
-  x = (x ^ (x >> 15)) * 0x85ebca6bUL;
-  return static_cast<int>(x >> 24);
-}
-
-int root(int value) {
-  int result = 0;
-  for (int bit = 256; bit > 0; bit >>= 1) {
-    if ((result + bit) * (result + bit) <= value) result += bit;
-  }
-  return result;
-}
-
-int offset(int row, int col) { return (row * kCols + (flipped ? kCols - 1 - col : col)) * 3; }
-
-// Adds a light; where two meet, the brighter one shows.
-void put(int row, int col, const uint8_t* color, int level) {
-  if (row < 0 || row >= kRows || col < 0 || col >= kCols) return;
-  uint8_t* light = canvas + offset(row, col);
-  for (int k = 0; k < 3; ++k) light[k] = static_cast<uint8_t>(high(light[k], (color[k] * level) >> 8));
-}
-
-// The same for a place between lights, in 1024ths.
-void place(int row, int col, const uint8_t* color, int level) {
-  put((row + 512) >> 10, (col + 512) >> 10, color, level);
-}
-
-void putMix(int row, int col, const uint8_t* x, const uint8_t* y, int p, int level) {
-  uint8_t color[3];
-  for (int k = 0; k < 3; ++k) color[k] = static_cast<uint8_t>(x[k] + (((y[k] - x[k]) * p) >> 10));
-  put(row, col, color, level);
-}
 
 // The lit lights, column by column.
 int listLights(const uint8_t* frame, uint8_t* list) {

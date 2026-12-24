@@ -5016,6 +5016,10 @@ export type Database = {
         Args: { p_details?: Json; p_message: string }
         Returns: Json
       }
+      send_board_art_from_app: {
+        Args: { p_choice: Json; p_device_id: string }
+        Returns: Json
+      }
       set_active_habit_start_date_from_app: {
         Args: { p_device_id: string; p_habit_started_on_local: string }
         Returns: Json
@@ -5243,6 +5247,7 @@ export type Database = {
         | "restore_board_backup"
         | "reset_history"
         | "play_friend_celebration"
+        | "apply_board_art"
         | "begin_firmware_update"
         | "apply_board_recipe"
       device_command_status:
@@ -5464,6 +5469,7 @@ export const Constants = {
         "restore_board_backup",
         "reset_history",
         "play_friend_celebration",
+        "apply_board_art",
         "begin_firmware_update",
         "apply_board_recipe",
       ],

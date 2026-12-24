@@ -1,6 +1,7 @@
-import { Children, type ReactNode, useState } from "react";
+import { Children, type ReactNode } from "react";
 import { useWindowDimensions, View } from "react-native";
 
+import { useMeasuredWidth } from "@/hooks/use-measured-width";
 import { isWideWebLayout } from "@/lib/web-layout";
 
 /** Space between two boards in a list. */
@@ -13,7 +14,7 @@ const THREE_FROM = 360;
 /** Boards one under the other on a phone, beside each other on a computer. */
 export function BoardGrid({ children }: { children: ReactNode }) {
   const wide = isWideWebLayout(useWindowDimensions().width);
-  const [width, setWidth] = useState(0);
+  const { width, ...measured } = useMeasuredWidth();
   if (!wide) return <View style={{ gap: BOARD_GAP }}>{children}</View>;
   const items = Children.toArray(children);
   const columns =
@@ -21,7 +22,7 @@ export function BoardGrid({ children }: { children: ReactNode }) {
   const column = Math.floor((width - COLUMN_GAP * (columns - 1)) / columns);
   return (
     <View
-      onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
+      {...measured}
       style={{ flexDirection: "row", flexWrap: "wrap", columnGap: COLUMN_GAP, rowGap: COLUMN_GAP, opacity: width > 0 ? 1 : 0 }}
     >
       {items.map((item, index) => (
@@ -36,11 +37,11 @@ export function BoardGrid({ children }: { children: ReactNode }) {
 /** The lines of a long list: one column on a phone, two on a computer. */
 export function LineGrid({ children }: { children: ReactNode }) {
   const wide = isWideWebLayout(useWindowDimensions().width);
-  const [width, setWidth] = useState(0);
+  const { width, ...measured } = useMeasuredWidth();
   if (!wide) return <View>{children}</View>;
   const column = width >= 680 ? Math.floor((width - 40) / 2) : width;
   return (
-    <View onLayout={(event) => setWidth(event.nativeEvent.layout.width)} style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 40, opacity: width > 0 ? 1 : 0 }}>
+    <View {...measured} style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 40, opacity: width > 0 ? 1 : 0 }}>
       {Children.map(children, (item) => (
         <View style={{ width: width > 0 ? column : "100%" }}>{item}</View>
       ))}

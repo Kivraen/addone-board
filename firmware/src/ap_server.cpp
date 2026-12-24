@@ -422,7 +422,6 @@ void ApServer::begin(DeviceIdentity& identity, PairingHttp::Endpoint& endpoint, 
   delay(100);
   WiFi.mode(WIFI_AP_STA);
   WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
-  WiFi.setMinSecurity(WIFI_AUTH_OPEN);
   delay(100);
   // The radio is on now: create the identity before the hotspot takes its name
   // from the ID (design 2, "ensure()"). Never changes the Wi-Fi mode.

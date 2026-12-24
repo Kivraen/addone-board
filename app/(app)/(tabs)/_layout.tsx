@@ -1,22 +1,25 @@
-import { Ionicons } from "@expo/vector-icons";
-import { NativeTabs } from "expo-router/unstable-native-tabs";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import { NativeTabs } from "expo-router/native-tabs";
 
 import { theme } from "@/constants/theme";
 import { IosTabs } from "@/components/app/ios-dock";
+import { useAccent } from "@/hooks/use-accent";
+import { usePeopleAhead } from "@/hooks/use-people-ahead";
 import { usePeopleBadge } from "@/hooks/use-people-badge";
 import { useSocialProfile } from "@/hooks/use-social-profile";
 import { withAlpha } from "@/lib/color";
 
 // Always visible: someone without a board still needs People and Profile. iOS and Android. Browsers use `_layout.web.tsx`.
 export default function TabsLayout() {
-  // Loaded ahead, so Profile opens with a name on it.
+  // Loaded ahead, so Profile opens with a name on it and People complete.
   useSocialProfile();
+  usePeopleAhead();
   const peopleBadge = usePeopleBadge();
+  const accentColor = useAccent();
   if (process.env.EXPO_OS === "ios") {
     return <IosTabs requests={peopleBadge} />;
   }
-  const accentColor = theme.colors.accentSuccess;
-  return (
+    return (
     <NativeTabs
       backgroundColor={process.env.EXPO_OS === "android" ? theme.colors.bgCanvas : undefined}
       indicatorColor={process.env.EXPO_OS === "android" ? theme.colors.bgStrong : undefined}

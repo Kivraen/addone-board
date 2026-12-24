@@ -1,5 +1,8 @@
-import { createClient } from "npm:@supabase/supabase-js@2.98.0";
+import { createClient } from "npm:@supabase/supabase-js@2.121.0";
 
+import type { PendingHide } from "../_shared/report-email.ts";
+import { serverKey } from "../_shared/server-key.ts";
+import { purgeVendorContacts, type VendorDeletion } from "../_shared/vendor-deletion.ts";
 import {
   corsHeaders,
   jsonResponse,
@@ -9,6 +12,20 @@ import {
 } from "../_shared/email-utils.ts";
 import { sendProblemReports, type ProblemReport } from "../_shared/problem-email.ts";
 import { sendPendingReports, type PendingReport } from "../_shared/report-email.ts";
+import { FIXED_DATES } from "../_shared/status-dates.ts";
+import {
+  alertMail,
+  backupTime,
+  checkAll,
+  type Figures,
+  type Memory,
+  monthOf,
+  newsMail,
+  type ServerFigures,
+  type StatusEmail,
+  summaryMail,
+} from "../_shared/status-email.ts";
+import { checkIn, probeAll } from "../_shared/status-probes.ts";
 
 type EmailOutboxRow = {
   attempts: number;
@@ -47,18 +64,12 @@ type EmailSequenceDefinitionRow = {
 
 type FeedbackSurveyStage = "first_setup" | "week_11" | "week_17" | "week_21";
 
-type EmailVendorDeletionQueueRow = {
-  email: string | null;
-  id: string;
-  status: string;
-};
-
 type RequestVerification =
   | { ok: true }
   | { error: string; ok: false; status: number };
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
-const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+const serviceRoleKey = serverKey((name) => Deno.env.get(name));
 const brevoApiKey = Deno.env.get("BREVO_API_KEY") ?? "";
 const lifecycleSyncToken = Deno.env.get("ADDONE_LIFECYCLE_SYNC_TOKEN")?.trim() ?? "";
 const sendMode = (Deno.env.get("BREVO_SEND_MODE") ?? "test_only").trim().toLowerCase();
@@ -74,6 +85,11 @@ const feedbackWeek11Url = Deno.env.get("ADDONE_FEEDBACK_WEEK_11_URL")?.trim() ??
 const feedbackWeek17Url = Deno.env.get("ADDONE_FEEDBACK_WEEK_17_URL")?.trim() ?? "";
 const feedbackWeek21Url = Deno.env.get("ADDONE_FEEDBACK_WEEK_21_URL")?.trim() ?? "";
 const reportsEmail = Deno.env.get("ADDONE_REPORTS_EMAIL")?.trim() || "support@justadd.one";
+const statusEmail = Deno.env.get("ADDONE_STATUS_EMAIL")?.trim() || "support@justadd.one";
+// name=https://address or name=tcp://host:port, separated by commas.
+const statusProbes = parseCsvEnv(Deno.env.get("ADDONE_STATUS_PROBES"));
+// Sentry's check-in address of the hourly job: https://<ingest host>/api/<project>/cron/<monitor>/<public key>/
+const statusMonitorUrl = Deno.env.get("ADDONE_STATUS_MONITOR_URL")?.trim() ?? "";
 const appUsersListId = parseIntegerEnv(Deno.env.get("BREVO_APP_USERS_LIST_ID"));
 const boardProgressListId = parseIntegerEnv(Deno.env.get("BREVO_BOARD_PROGRESS_LIST_ID"));
 const habitCoachingListId = parseIntegerEnv(Deno.env.get("BREVO_HABIT_COACHING_LIST_ID"));
@@ -407,10 +423,10 @@ async function processFounderWelcome(request: Request, row: EmailOutboxRow) {
   }
 
   const preferences = (preferencesResponse.data ?? {
-    all_non_service_email_enabled: true,
-    board_progress_enabled: true,
-    habit_coaching_enabled: true,
-    product_news_enabled: true,
+    all_non_service_email_enabled: false,
+    board_progress_enabled: false,
+    habit_coaching_enabled: false,
+    product_news_enabled: false,
   }) as EmailPreferencesRow;
   const lifecycle = (lifecycleResponse.data ?? null) as EmailLifecycleRow | null;
 
@@ -583,10 +599,10 @@ async function processConfiguredLifecycleEmail(request: Request, row: EmailOutbo
   }
 
   const preferences = (preferencesResponse.data ?? {
-    all_non_service_email_enabled: true,
-    board_progress_enabled: true,
-    habit_coaching_enabled: true,
-    product_news_enabled: true,
+    all_non_service_email_enabled: false,
+    board_progress_enabled: false,
+    habit_coaching_enabled: false,
+    product_news_enabled: false,
   }) as EmailPreferencesRow;
   const lifecycle = (lifecycleResponse.data ?? null) as EmailLifecycleRow | null;
 
@@ -736,72 +752,51 @@ async function processOutboxRow(request: Request, row: EmailOutboxRow) {
   }
 }
 
-async function purgeDeletedContacts() {
-  const { data, error } = await supabase
-    .from("email_vendor_deletion_queue")
-    .select("id, email, status")
-    .eq("provider", "brevo")
-    .in("status", ["pending", "failed"])
-    .not("email", "is", null)
-    .order("requested_at", { ascending: true })
-    .limit(25);
+// A run that stopped halfway leaves its row at "processing". After this long it is taken again.
+const DELETION_RETRY_MS = 60 * 60 * 1000;
 
-  if (error) {
-    throw new Error(error.message);
-  }
-
-  const results = [];
-  for (const row of (data ?? []) as EmailVendorDeletionQueueRow[]) {
-    const email = row.email?.trim().toLowerCase() ?? "";
-
-    if (!canTouchBrevo(email)) {
-      results.push({
-        blocked: true,
-        email,
-        queueId: row.id,
-        reason: "test_only_guard",
-      });
-      continue;
+function purgeDeletedContacts() {
+  const queue = () => supabase.from("email_vendor_deletion_queue");
+  const check = ({ error }: { error: { message: string } | null }) => {
+    if (error) {
+      throw new Error(error.message);
     }
+  };
+  const due = `status.in.(pending,failed),and(status.eq.processing,updated_at.lt.${new Date(Date.now() - DELETION_RETRY_MS).toISOString()})`;
 
-    await supabase
-      .from("email_vendor_deletion_queue")
-      .update({
-        last_error: null,
-        status: "processing",
-      })
-      .eq("id", row.id)
-      .in("status", ["pending", "failed"]);
-
-    try {
-      await deleteBrevoContact(email);
-      await supabase
-        .from("email_vendor_deletion_queue")
-        .update({
-          email: null,
-          last_error: null,
-          processed_at: new Date().toISOString(),
-          status: "deleted",
-        })
-        .eq("id", row.id);
-
-      results.push({
-        deleted: true,
-        queueId: row.id,
-      });
-    } catch (error) {
-      await supabase
-        .from("email_vendor_deletion_queue")
-        .update({
-          last_error: error instanceof Error ? error.message : String(error),
-          status: "failed",
-        })
-        .eq("id", row.id);
-      throw error;
-    }
-  }
-
-  return results;
+  return purgeVendorContacts(
+    {
+      claim: async (row) => {
+        // Whoever changes the row first has it: the change moves updated_at.
+        const claimed = await queue()
+          .update({ last_error: null, status: "processing" })
+          .eq("id", row.id)
+          .eq("updated_at", row.updated_at)
+          .select("id");
+        check(claimed);
+        return (claimed.data ?? []).length > 0;
+      },
+      listDue: async () => {
+        const listed = await queue()
+          .select("id, email, updated_at")
+          .eq("provider", "brevo")
+          .or(due)
+          .not("email", "is", null)
+          .order("updated_at", { ascending: true })
+          .limit(25);
+        check(listed);
+        return (listed.data ?? []) as VendorDeletion[];
+      },
+      markDeleted: async (id) => {
+        check(await queue().update({ email: null, last_error: null, processed_at: new Date().toISOString(), status: "deleted" }).eq("id", id));
+      },
+      markFailed: async (id, error) => {
+        check(await queue().update({ last_error: error, status: "failed" }).eq("id", id));
+      },
+    },
+    canTouchBrevo,
+    deleteBrevoContact,
+  );
 }
 
 async function emailPendingReports() {
@@ -822,6 +817,25 @@ async function emailPendingReports() {
           throw new Error(error.message);
         }
         return (data ?? []) as PendingReport[];
+      },
+      listPendingHides: async () => {
+        const { data, error } = await supabase
+          .from("community_support_alerts")
+          .select("id, user_id, details, created_at")
+          .eq("kind", "auto_hide")
+          .eq("notify_state", "pending")
+          .order("created_at", { ascending: true })
+          .limit(50);
+        if (error) {
+          throw new Error(error.message);
+        }
+        return (data ?? []) as PendingHide[];
+      },
+      markHidesSent: async (ids) => {
+        const { error } = await supabase.from("community_support_alerts").update({ notify_state: "sent" }).in("id", ids);
+        if (error) {
+          throw new Error(error.message);
+        }
       },
       markSent: async (ids) => {
         const { error } = await supabase.from("user_reports").update({ notify_state: "sent" }).in("id", ids);
@@ -897,6 +911,114 @@ async function emailProblemReports() {
   );
 }
 
+const NO_MEMORY: Memory = { alerts: {}, news_at: null, news_mailed_at: null, summary_month: null };
+
+async function readStatusState() {
+  const { data, error } = await supabase.from("ops_state").select("key, value").in("key", ["memory", "server", "backup"]);
+  if (error) {
+    throw new Error(error.message);
+  }
+  return new Map((data ?? []).map((row) => [row.key as string, row.value as unknown]));
+}
+
+async function writeStatusState(key: string, value: unknown) {
+  const { error } = await supabase.from("ops_state").upsert({ key, updated_at: new Date().toISOString(), value });
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+/** Looks at everything and mails what is due. Each mail is remembered on its own, so a later failure never sends it twice. */
+async function runStatus({ backupAt, figures: serverFigures }: ServerReport) {
+  if (!canTouchBrevo(statusEmail)) {
+    return { blocked: true, reason: "test_only_guard" };
+  }
+  const now = Date.now();
+  // Shows that the key still works also in the months when there is nothing to mail.
+  await brevoFetch("/account", { method: "GET" });
+  if (serverFigures) {
+    await writeStatusState("server", { ...serverFigures, at: new Date(now).toISOString() });
+  }
+  // Kept when a later call leaves it out: a backup that disappears must grow old, not unknown.
+  if (backupAt) {
+    await writeStatusState("backup", { at: backupAt });
+  }
+
+  const [state, probes] = await Promise.all([readStatusState(), probeAll(statusProbes)]);
+  let memory: Memory = { ...NO_MEMORY, ...((state.get("memory") as Partial<Memory> | undefined) ?? {}) };
+  const { data, error } = await supabase.rpc("ops_status", { p_since: memory.news_at });
+  if (error) {
+    throw new Error(error.message);
+  }
+  const figures = data as Figures;
+  const checks = checkAll({
+    backupAt: (state.get("backup") as { at?: string } | undefined)?.at ?? null,
+    dates: FIXED_DATES,
+    figures,
+    now,
+    probes,
+    server: (state.get("server") as ServerFigures | undefined) ?? null,
+  });
+
+  const mailed: string[] = [];
+  const send = async (kind: string, mail: StatusEmail | null, next: Partial<Memory>) => {
+    if (mail) {
+      await brevoFetch("/smtp/email", {
+        body: JSON.stringify({
+          ...mail,
+          sender: { email: fromEmail, name: "AddOne" },
+          tags: ["addone_status"],
+          to: [{ email: statusEmail }],
+        }),
+        method: "POST",
+      });
+      mailed.push(kind);
+    }
+    memory = { ...memory, ...next };
+    await writeStatusState("memory", memory);
+  };
+
+  const alert = alertMail(checks, memory, now);
+  await send("alert", alert.mail, { alerts: alert.alerts });
+  const news = newsMail(figures, memory, now);
+  // The database's own clock: a person who joins while this runs is counted next time.
+  if (news || !memory.news_at) {
+    await send("news", news, { news_at: figures.at, ...(news ? { news_mailed_at: new Date(now).toISOString() } : {}) });
+  }
+  const summary = summaryMail(checks, figures, memory, now);
+  if (summary) {
+    await send("summary", summary, { summary_month: monthOf(now) });
+  }
+  return { mailed, open: checks.filter((check) => check.state !== "ok").map((check) => `${check.state}: ${check.id}`) };
+}
+
+type ServerReport = { backupAt: string | null; figures: Omit<ServerFigures, "at"> | null };
+
+async function readServerReport(request: Request): Promise<ServerReport> {
+  const nothing = { backupAt: null, figures: null };
+  try {
+    const body = await request.json();
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return nothing;
+    }
+    const figure = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : undefined);
+    const certificates = Object.entries(body.certificates && typeof body.certificates === "object" ? body.certificates : {})
+      .slice(0, 10)
+      .map(([name, until]) => [name.slice(0, 60), String(until).slice(0, 40)]);
+    return {
+      backupAt: backupTime(body.backup_at, Date.now()),
+      figures: {
+        certificates: Object.fromEntries(certificates),
+        disk_used_percent: figure(body.disk_used_percent),
+        gateway_ok: typeof body.gateway_ok === "boolean" ? body.gateway_ok : undefined,
+        memory_free_mb: figure(body.memory_free_mb),
+      },
+    };
+  } catch {
+    return nothing;
+  }
+}
+
 async function enqueueDueLifecycleEmails(limit: number) {
   const { data, error } = await supabase.rpc("enqueue_due_lifecycle_emails", {
     p_limit: limit,
@@ -960,6 +1082,32 @@ Deno.serve(async (request) => {
     );
   }
 
+  // The status mails. Sentry is told that the job ran, or that it failed. If it hears nothing, because the
+  // server, the database or this function is down, it mails by itself.
+  if (action === "status") {
+    try {
+      const report = await readServerReport(request);
+      const { data: mayRun, error: runError } = await supabase.rpc("ops_begin_run");
+      if (runError) {
+        throw new Error(runError.message);
+      }
+      if (!mayRun) {
+        return jsonResponse({ mode: sendMode, status: { skipped: "another run is not finished" } });
+      }
+      let result;
+      try {
+        result = await runStatus(report);
+      } finally {
+        await supabase.rpc("ops_end_run");
+      }
+      const monitor = await checkIn(statusMonitorUrl, "ok");
+      return jsonResponse({ mode: sendMode, monitor, status: result });
+    } catch (error) {
+      const monitor = await checkIn(statusMonitorUrl, "error");
+      return jsonResponse({ error: error instanceof Error ? error.message : String(error), monitor }, 500);
+    }
+  }
+
   const limit = Math.max(1, Math.min(Number.parseInt(url.searchParams.get("limit") ?? "10", 10), 25));
   let deletionPurgeResult: unknown = null;
   let enqueueResult: unknown = null;
@@ -977,7 +1125,12 @@ Deno.serve(async (request) => {
   if (action === "enqueue_due" || action === "enqueue_and_send") {
     try {
       if (action === "enqueue_and_send") {
-        deletionPurgeResult = await purgeDeletedContacts();
+        // One refused address may not hold back the mails to everyone else.
+        try {
+          deletionPurgeResult = await purgeDeletedContacts();
+        } catch (error) {
+          deletionPurgeResult = { error: error instanceof Error ? error.message : String(error) };
+        }
         const postalAddressError = productionPostalAddressError();
         if (postalAddressError) {
           return jsonResponse({ error: postalAddressError, mode: sendMode }, 500);

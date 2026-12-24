@@ -17,7 +17,7 @@
   --text-primary: #f9f9f9;
   --text-secondary: #bcbdc1;
   --text-tertiary: #999ca1;
-  --mint: #a5f6ce;
+  --accent: #f9f9f9;
   --amber: #e0b46e;
   --error: #ff9589;
   --press: 140ms;
@@ -271,7 +271,7 @@ h2.sub-next {
 }
 
 .steps li.done::before {
-  background: #fff;
+  background: rgba(255, 255, 255, 0.45);
 }
 
 .steps li.current .step-name {
@@ -284,7 +284,7 @@ h2.sub-next {
 }
 
 .steps li.current::before {
-  background: var(--mint);
+  background: var(--accent);
 }
 
 /* The step a failure happened on. */
@@ -353,6 +353,12 @@ h2.sub-next {
   text-decoration: underline;
   text-underline-offset: 3px;
   cursor: pointer;
+}
+
+.panel p a,
+.panel li a {
+  color: var(--text-primary);
+  text-underline-offset: 3px;
 }
 
 .account span {
@@ -641,7 +647,7 @@ a.btn {
 .option:has(input:focus-visible),
 .check:has(input:focus-visible),
 .day:has(input:focus-visible) {
-  outline: 2px solid var(--mint);
+  outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
 
@@ -744,6 +750,10 @@ a.btn {
   display: none;
 }
 
+.note > .link {
+  padding: 0;
+}
+
 details.note summary {
   cursor: pointer;
 }
@@ -784,7 +794,7 @@ details.note > p {
 .bar-fill {
   height: 100%;
   width: 0;
-  background: var(--mint);
+  background: var(--accent);
   border-radius: 999px;
   transition: width 300ms linear;
 }
@@ -823,7 +833,7 @@ details.note > p {
 }
 
 .field input:focus-visible {
-  outline: 2px solid var(--mint);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -875,7 +885,7 @@ details.note > p {
   width: 20px;
   height: 20px;
   margin: 0;
-  accent-color: var(--mint);
+  accent-color: var(--accent);
 }
 
 /* --- The Wi-Fi pick list: one group of rows, strongest first ------------------------- */
@@ -925,7 +935,7 @@ details.note > p {
 
 /* Inside the rounded group, so the ring is drawn inside the row. */
 .network:focus-visible {
-  outline: 2px solid var(--mint);
+  outline: 2px solid var(--accent);
   outline-offset: -3px;
 }
 
@@ -1015,7 +1025,7 @@ details.note > p {
   height: 16px;
   flex: none;
   border: 2px solid var(--line-strong);
-  border-top-color: var(--mint);
+  border-top-color: var(--accent);
   border-radius: 50%;
   animation: spin 900ms linear infinite;
 }

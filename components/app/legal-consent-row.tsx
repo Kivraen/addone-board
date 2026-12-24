@@ -6,7 +6,13 @@ import { withAlpha } from "@/lib/color";
 
 function LegalInlineLink({ label, onPress }: { label: string; onPress: () => void }) {
   return (
-    <Text accessibilityRole="link" onPress={onPress} style={{ color: theme.colors.textPrimary, fontWeight: "500" }}>
+    <Text
+      accessibilityRole="link"
+      onPress={(event) => {
+        // In a browser the press would also reach the sentence around it.
+        event.stopPropagation();
+        onPress();
+      }} style={{ color: theme.colors.textPrimary, fontWeight: "500" }}>
       {label}
     </Text>
   );
@@ -47,10 +53,14 @@ export function LegalConsentRow(props: {
       >
         {props.accepted ? <Icon color={theme.colors.textInverse} name="check" size={13} weight="semibold" /> : null}
       </Pressable>
-      <Text style={{ flex: 1, color: theme.colors.textSecondary, fontSize: 14, lineHeight: 20, letterSpacing: -0.05 }}>
+      <Text
+        // The box is what a screen reader uses; for a finger the sentence is the bigger target.
+        onPress={canToggle ? props.onToggle : undefined}
+        suppressHighlighting
+        style={{ flex: 1, color: theme.colors.textSecondary, fontSize: 14, lineHeight: 20, letterSpacing: -0.05 }}
+      >
         I agree to the <LegalInlineLink label="Terms of Use" onPress={props.onOpenTerms} /> and{" "}
-        <LegalInlineLink label="Privacy Policy" onPress={props.onOpenPrivacy} />. AddOne may send onboarding, habit, and product emails that I can
-        unsubscribe from.
+        <LegalInlineLink label="Privacy Policy" onPress={props.onOpenPrivacy} />.
       </Text>
     </View>
   );

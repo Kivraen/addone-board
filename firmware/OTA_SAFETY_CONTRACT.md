@@ -76,6 +76,7 @@ Required semantics:
 - `partition_layout` must be `addone-dual-ota-v1` or `addone-dual-ota-v2`, and the artifact must fit that layout's slot.
 - `artifact.url` must be immutable HTTPS.
 - `artifact.sha256` and `artifact.size_bytes` are mandatory and must be verified on-device before staging.
+- When `firmware/include/release_keys.h` holds keys, the file must end with a signature from one of them (`firmware/src/ota_signature.h`, written by `tools/firmware-release/sign.mjs`). `sha256` and `size_bytes` are those of the signed file. The private keys never lie on the server. Boards with keys refuse an unsigned release. Never sign a version before 2.2.1: it asks for no signature, so it would open the board to unsigned files. A refused file is also cleared from its slot. The board's own rollback to its other slot still works. USB and the board's Wi-Fi page don't ask for a signature.
 - `rollback.previous_stable_release_id` is mandatory for every `active` release, even if the operator does not expect to use it.
 - `boot_confirmation.confirm_window_seconds` is mandatory and defines the maximum provisional-boot window before the image must confirm or roll back.
 - `boot_confirmation.require_normal_runtime_state` must remain `true`.
@@ -135,6 +136,9 @@ The new image must remain provisional until all of the following succeed:
 Frozen launch values:
 - confirmation window: `45` seconds
 - cloud check-in is best effort only and must not be required for confirmation
+- one exception, from 2.2.0: while the server is proven to be there and refuses this image (its key, or any secure connection), the board waits up to `15` minutes and then goes back, because an image that cannot reach the server can never be updated again
+
+No Wi-Fi, no internet, a captive portal, a server that is down and a missing clock chip are never that proof. Every case, and how it is told apart: `DEVELOPING.md`, "When the board restarts by itself".
 
 The confirm window is local-first because AddOne runtime is offline-first.
 Loss of Wi-Fi after download must not force a healthy image to roll back.
@@ -186,6 +190,7 @@ Recommended blocking or failure codes:
 - `partition_layout_mismatch`
 - `version_not_allowed`
 - `sha256_mismatch`
+- `signature_invalid`
 - `artifact_too_large`
 - `slot_write_failed`
 - `health_gate_failed`
@@ -199,6 +204,6 @@ The next OTA control-plane and firmware-client work can assume:
 - `addone-dual-ota-v1` and `addone-dual-ota-v2` are the field-OTA partition layouts
 - release eligibility is decided over authenticated HTTPS, not MQTT
 - user-triggered install is the default launch policy, with optional internal auto-apply only for controlled validation cohorts
-- the device confirms locally after a healthy boot window and does not require cloud reachability to mark a good image valid
+- the device confirms locally after a healthy boot window and does not require cloud reachability to mark a good image valid; it goes back only if the reachable server refuses the image
 - automatic rollback is mandatory for failed verification, failed staging, failed boot, or failed confirmation
 - operator rollback always points to the prior stable release, not an arbitrary historical build

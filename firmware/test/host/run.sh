@@ -21,6 +21,9 @@ PURE_SOURCES="
   $FIRMWARE_DIR/src/local_setup.cpp
   $FIRMWARE_DIR/src/serial_setup.cpp
   $FIRMWARE_DIR/src/board_animation.cpp
+  $FIRMWARE_DIR/src/board_draw.cpp
+  $FIRMWARE_DIR/src/board_art.cpp
+  $FIRMWARE_DIR/src/checkin_animation.cpp
 "
 
 RECIPE_SOURCES="
@@ -32,7 +35,7 @@ RECIPE_SOURCES="
 "
 
 # The pure modules must also build as the board builds them (gnu++11).
-"$CXX" -std=gnu++11 -Wall -Wextra -Werror -fsyntax-only -I"$FIRMWARE_DIR/src" -include cloud_timing.h -include cloud_poll.h -x c++ /dev/null
+"$CXX" -std=gnu++11 -Wall -Wextra -Werror -fsyntax-only -I"$FIRMWARE_DIR/src" -include cloud_timing.h -include cloud_poll.h -include board_health.h -x c++ /dev/null
 for source in $PURE_SOURCES $RECIPE_SOURCES "$FIRMWARE_DIR/src/time_zone.cpp"; do
   "$CXX" -std=gnu++11 -Wall -Wextra -Werror -fsyntax-only -I"$FIRMWARE_DIR/src" "$source"
 done
@@ -77,6 +80,11 @@ done
   -o "$OUT_DIR/cloud_timing_host_tests"
 
 "$CXX" -std=c++17 -O1 -g -Wall -Wextra -Werror \
+  -I"$FIRMWARE_DIR/src" -I"$FIRMWARE_DIR/test/host" \
+  "$FIRMWARE_DIR/test/host/board_health_host_tests.cpp" \
+  -o "$OUT_DIR/board_health_host_tests"
+
+"$CXX" -std=c++17 -O1 -g -Wall -Wextra -Werror \
   -I"$FIRMWARE_DIR/src" \
   "$FIRMWARE_DIR/test/host/ota_layout_host_tests.cpp" \
   -o "$OUT_DIR/ota_layout_host_tests"
@@ -89,8 +97,15 @@ done
 
 "$CXX" -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
   -I"$FIRMWARE_DIR/src" \
-  "$FIRMWARE_DIR/src/board_animation.cpp" "$FIRMWARE_DIR/test/host/board_animation_host_tests.cpp" \
+  "$FIRMWARE_DIR/src/board_animation.cpp" "$FIRMWARE_DIR/src/board_draw.cpp" "$FIRMWARE_DIR/test/host/board_animation_host_tests.cpp" \
   -o "$OUT_DIR/board_animation_host_tests"
+
+for name in after_checkin_host_tests board_art_vectors; do
+  "$CXX" -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+    -I"$FIRMWARE_DIR/src" \
+    "$FIRMWARE_DIR/src/board_draw.cpp" "$FIRMWARE_DIR/src/board_art.cpp" "$FIRMWARE_DIR/src/checkin_animation.cpp" \
+    "$FIRMWARE_DIR/test/host/$name.cpp" -o "$OUT_DIR/$name"
+done
 
 "$OUT_DIR/identity_host_tests" \
   "$FIRMWARE_DIR/test/vectors/identity_proof_v1.json" \
@@ -107,8 +122,14 @@ done
 
 "$OUT_DIR/cloud_timing_host_tests" "$FIRMWARE_DIR"
 
+"$OUT_DIR/board_health_host_tests" "$FIRMWARE_DIR"
+
 "$OUT_DIR/ota_layout_host_tests" "$FIRMWARE_DIR"
 
 "$OUT_DIR/time_zone_host_tests" "$FIRMWARE_DIR/../tests/fixtures"
 
 "$OUT_DIR/board_animation_host_tests"
+
+"$OUT_DIR/after_checkin_host_tests"
+
+"$OUT_DIR/board_art_vectors" | cmp - "$FIRMWARE_DIR/../tests/fixtures/board-art.txt"

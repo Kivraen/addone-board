@@ -17,22 +17,14 @@ export function readMeasureId(id = process.env.ADDONE_GA_ID) {
   return id.trim();
 }
 
-// Google's list for Analytics without its advertising features, without the wildcard for all of google.com.
-export const MEASURE_HOSTS = {
-  connect: "https://www.googletagmanager.com https://*.google-analytics.com https://*.analytics.google.com",
-  img: "https://www.googletagmanager.com https://*.google-analytics.com",
-  script: "https://www.googletagmanager.com",
-};
+// The one address hits go to. No script and no picture of Google's: see measure.js.
+export const MEASURE_HOST = "https://www.google-analytics.com";
 
-/** Adds the hosts to a policy that has script-src, img-src and connect-src. */
+/** Adds it to a policy that has connect-src. */
 export function allowMeasuring(policy) {
-  let next = policy;
-  for (const [kind, hosts] of Object.entries(MEASURE_HOSTS)) {
-    const directive = new RegExp(`(^|; )(${kind}-src [^;]*)`);
-    if (!directive.test(next)) throw new Error(`The policy has no ${kind}-src to add Google Analytics to.`);
-    next = next.replace(directive, `$1$2 ${hosts}`);
-  }
-  return next;
+  const directive = /(^|; )(connect-src [^;]*)/;
+  if (!directive.test(policy)) throw new Error("The policy has no connect-src to add Google Analytics to.");
+  return policy.replace(directive, `$1$2 ${MEASURE_HOST}`);
 }
 
 // Where the words of a button stand in the code: label="…", title={busy ? "…" : "…"}, confirm: "…", button("…").

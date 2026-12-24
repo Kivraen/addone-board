@@ -1,7 +1,8 @@
 import { type PropsWithChildren, useEffect, useRef } from "react";
-import { View } from "react-native";
+import { View, type ViewInstance } from "react-native";
 
 import { theme } from "@/constants/theme";
+import { returnFocus } from "@/lib/web-focus.web";
 import { isWideWebLayout } from "@/lib/web-layout";
 
 // In a browser the stack swaps screens from one frame to the next. This wraps a stack
@@ -42,6 +43,13 @@ function findScreens(root: HTMLElement) {
 function watch(container: HTMLElement) {
   let shown = Array.from(container.children).find((child) => isShown(child as HTMLElement)) as HTMLElement | undefined;
   let stop: (() => void) | null = null;
+  // Back on a page, the keyboard goes on from where it was there.
+  const focused = new WeakMap<Element, Element>();
+  const onFocus = ({ target }: FocusEvent) => {
+    const screen = Array.from(container.children).find((child) => child.contains(target as Node));
+    if (screen) focused.set(screen, target as Element);
+  };
+  container.addEventListener("focusin", onFocus);
 
   const observer = new MutationObserver((records) => {
     const next = Array.from(container.children)
@@ -51,6 +59,9 @@ function watch(container: HTMLElement) {
     if (!next || next === previous) return;
     shown = next;
     stop?.();
+    requestAnimationFrame(() => {
+      if (shown === next) returnFocus(focused.get(next));
+    });
     const touch = window.matchMedia("(pointer: coarse)").matches;
     const swiped = touch && performance.now() - lastBrowserMove < SWIPE_WINDOW_MS;
     if (!previous || swiped || document.hidden || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -150,13 +161,14 @@ function watch(container: HTMLElement) {
 
   return () => {
     stop?.();
+    container.removeEventListener("focusin", onFocus);
     observer.disconnect();
     added.disconnect();
   };
 }
 
 export function StackMotion({ children }: PropsWithChildren) {
-  const root = useRef<View>(null);
+  const root = useRef<ViewInstance>(null);
   useEffect(() => {
     let stop: (() => void) | undefined;
     let frame = 0;

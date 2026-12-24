@@ -15,10 +15,11 @@ export const theme = {
     textTertiary: "#999CA1",
     textMuted: "#94979B",
     textInverse: "#0A0B0D",
-    accentAmber: "#A5F6CE",
-    accentAmberSoft: "rgba(165,246,206,0.16)",
-    accentSuccess: "#A5F6CE",
+    /** Where no board is meant. Everywhere else: useAccent(), the board's own colour. */
+    accent: "#F9F9F9",
     statusErrorMuted: "#FF9589",
+    /** Something waits for the person, and nothing is lost: a board that is offline. */
+    statusWarning: "#FF9F45",
     overlayScrim: "rgba(0,0,0,0.48)",
     overlayHighlight: "rgba(255,255,255,0.04)",
   },
@@ -74,8 +75,6 @@ export const theme = {
   shadows: {
     floating: "0px 18px 48px rgba(0, 0, 0, 0.32)",
     panel: "0px 5px 16px rgba(0, 0, 0, 0.14)",
-    accent: "0px 14px 34px rgba(165, 246, 206, 0.24)",
-    glow: "0px 0px 22px rgba(165, 246, 206, 0.22)",
   },
   motion: {
     press: { duration: 140 },

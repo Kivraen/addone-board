@@ -10,7 +10,7 @@ import WebSocket from "ws";
 
 import { config } from "./config.mjs";
 import { createGateway } from "./gateway.mjs";
-import { createHealthRequestHandler } from "./health.mjs";
+import { createHealthRequestHandler, shouldRestart, statusSince } from "./health.mjs";
 import { captureGatewayException, initSentry } from "./sentry.mjs";
 import { createGatewayAdminPort, createSupabaseAdmin } from "./supabase-admin.mjs";
 
@@ -85,8 +85,8 @@ function clearRealtimeResubTimer() {
 
 function setRealtimeStatus(status) {
   if (status === realtimeStatus) return;
+  realtimeStatusSince = statusSince({ at: Date.now(), from: realtimeStatus, since: realtimeStatusSince, to: status });
   realtimeStatus = status;
-  realtimeStatusSince = Date.now();
   log(`supabase realtime status: ${status}`);
 }
 
@@ -123,19 +123,16 @@ async function recreateRealtimeChannel() {
 }
 
 function startSupabaseSubscription() {
+  // Only what can be sent. Each command changes two or three more times (delivered,
+  // applied, tidied away), and those changes are not asked for.
+  const queued = { filter: "status=eq.queued", schema: "public", table: "device_commands" };
+  const onQueued = (payload) => {
+    void gateway.handleDeviceCommandChange(payload);
+  };
   return supabase
     .channel("addone-realtime-gateway")
-    .on(
-      "postgres_changes",
-      {
-        event: "*",
-        schema: "public",
-        table: "device_commands",
-      },
-      (payload) => {
-        void gateway.handleDeviceCommandChange(payload);
-      },
-    )
+    .on("postgres_changes", { ...queued, event: "INSERT" }, onQueued)
+    .on("postgres_changes", { ...queued, event: "UPDATE" }, onQueued)
     .subscribe((status) => {
       setRealtimeStatus(status);
       if (status === "SUBSCRIBED") {
@@ -157,16 +154,23 @@ function startSupabaseSubscription() {
     });
 }
 
+function connectionState() {
+  const mqttConnected = mqttClient.connected === true;
+  // mqtt.js can be down a moment before it says so with an event.
+  if (!mqttConnected && !mqttDisconnectedSince) mqttDisconnectedSince = Date.now();
+  return {
+    brokerLoginFilter: adminPort.brokerLoginFilterState(),
+    mqttConnected,
+    mqttDisconnectedSince,
+    realtimeStatus,
+    realtimeStatusSince,
+  };
+}
+
 const relayServer = http.createServer(
   createHealthRequestHandler({
     degradedAfterMs: config.health.degradedAfterMs,
-    getState: () => ({
-      brokerLoginFilter: adminPort.brokerLoginFilterState(),
-      mqttConnected: mqttClient.connected === true,
-      mqttDisconnectedSince,
-      realtimeStatus,
-      realtimeStatusSince,
-    }),
+    getState: connectionState,
     log,
   }),
 );
@@ -220,11 +224,20 @@ const queueReplayTimer = setInterval(() => {
   replayQueuedCommands("queueReplayTimer");
 }, config.queue.pollIntervalMs);
 
+// Reconnecting is tried all the time; a new process also clears what got stuck in this one.
+const restartTimer = setInterval(() => {
+  if (!shouldRestart(connectionState(), Date.now(), config.health.exitAfterMs)) return;
+  const { mqttConnected, realtimeStatus: status } = connectionState();
+  log(`ALERT: a connection is down for too long (mqtt ${mqttConnected}, realtime ${status}); starting again`);
+  process.exit(1);
+}, 15000);
+
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, async () => {
     log(`received ${signal}, shutting down`);
     try {
       clearInterval(queueReplayTimer);
+      clearInterval(restartTimer);
       clearRealtimeResubTimer();
       mqttClient.end(true);
       relayServer.close();

@@ -41,6 +41,15 @@ enum class QaLedPattern : uint8_t {
 
 class BoardRenderer {
 public:
+  struct Palette {
+    CRGB dayOn;
+    CRGB weekFail;
+    CRGB weekSuccess;
+  };
+
+  // The colors of this board.
+  static Palette colors(const DeviceSettingsState& settings);
+
   void begin();
   bool buildSnapshotFrame(const String& boardDaysJson,
                           uint8_t weeklyTarget,
@@ -76,23 +85,9 @@ public:
                           const uint8_t digits[PairingCore::kCodeDigits],
                           uint8_t brightness,
                           unsigned long nowMs);
-  void renderReward(const DeviceSettingsState& settings,
-                    RewardType rewardType,
-                    const tm* localNow,
-                    unsigned long elapsedMs,
-                    uint8_t brightness);
   void renderTimeErrorState(bool apRunning, bool wifiConnected, uint8_t brightness);
 
 private:
-  struct Palette {
-    CRGB dayOn;
-    CRGB rewardPrimary;
-    CRGB rewardSecondary;
-    CRGB weekFail;
-    CRGB weekSuccess;
-  };
-
-  static void applyCustomPalette_(Palette& palette, const DeviceSettingsState& settings);
   static void applyCustomPaletteJson_(Palette& palette, const String& paletteCustomJson);
   static void clearFrame_(BoardFrame& frame);
   static void paintLayout_(const uint8_t cells[BoardLayout::kRows][BoardLayout::kCols],
@@ -108,9 +103,7 @@ private:
   void drawWifiGlyph_(const CRGB& color);
   uint16_t logicalToIndex_(uint8_t row, uint8_t col) const;
   void clear_();
-  void renderClockReward_(const Palette& palette, const tm& localNow);
-  void renderPaintReward_(const Palette& palette, unsigned long elapsedMs);
   void setPixel_(uint8_t row, uint8_t col, const CRGB& color);
 
-  CRGB leds_[kTotalLeds]{};
+  CRGB leds_[kTotalLeds];  // black from the start: the one renderer is a global
 };

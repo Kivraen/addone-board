@@ -482,7 +482,7 @@ test("copy: no Try again where the answer stays the same; the waiting copy names
   assert.notEqual(failureMessage("session_expired", null, null).noRetry, true);
   const late = failureMessage("no_result", null, null);
   assert.match(late.body, /20 minutes/);
-  assert.match(m.copy.waitingLine({ event: "wifi_failed" }, "Home"), /every minute, for up to 15 minutes/);
+  assert.match(m.copy.waitingLine({ event: "wifi_failed" }, "Home"), /every minute\.$/);
 });
 
 // --- The firmware's final setup_provision wire behaviour ---------------------------------

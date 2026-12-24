@@ -1,7 +1,9 @@
 import { create } from "zustand";
 
+import { addLocalDays } from "@/lib/board-layout";
 import { demoAvatarUrl } from "@/lib/community/demo-avatars";
 import { createDemoCommunity, DemoCommunityState } from "@/lib/community/demo-community";
+import { demoSharedBoards } from "@/lib/community/demo-friends";
 
 /**
  * Demo-only switch for seeing every community state without a backend. On web
@@ -55,9 +57,26 @@ function initialState(simulation: CommunityDemoSimulation): DemoCommunityState {
       blocked: [],
     };
   }
+  const friends = demoSharedBoards();
   return {
     ...state,
-    people: state.people.map((person) => ({ ...person, avatarUrl: demoAvatarUrl(person.userId) })),
+    people: state.people.map((person) => ({
+      ...person,
+      avatarUrl: demoAvatarUrl(person.userId),
+      // A friend's page shows the board that stands under Following.
+      boards: person.boards.map((board) => {
+        const friend = friends.find((other) => other.boardId === board.boardId);
+        if (!friend) return board;
+        const { dayIndex, weekIndex } = friend.today;
+        return {
+          ...board,
+          days: friend.days,
+          todayRow: dayIndex,
+          currentWeekStart: addLocalDays(friend.logicalToday, -dayIndex),
+          lastActivityAt: friend.days[weekIndex][dayIndex] ? new Date().toISOString() : board.lastActivityAt,
+        };
+      }),
+    })),
   };
 }
 

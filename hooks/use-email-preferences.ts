@@ -21,6 +21,7 @@ export function useEmailPreferences() {
   });
 
   const saveMutation = useMutation({
+    networkMode: "always",
     mutationFn: (preferences: EmailPreferencesUpdate) =>
       saveEmailPreferences({
         preferences,

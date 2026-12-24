@@ -4,7 +4,9 @@ import { BootScreen } from "@/components/app/boot-screen";
 import { StackMotion } from "@/components/app/stack-motion";
 import { DeviceRouteProvider } from "@/components/devices/device-route-context";
 import { theme } from "@/constants/theme";
+import { AccentProvider } from "@/hooks/use-accent";
 import { useRouteDevice } from "@/hooks/use-route-device";
+import { boardAccent } from "@/lib/device-accent";
 
 export default function DeviceScopeLayout() {
   const { device, isLoading, notFound } = useRouteDevice();
@@ -19,19 +21,21 @@ export default function DeviceScopeLayout() {
 
   return (
     <DeviceRouteProvider device={device}>
-      <StackMotion>
-        <Stack
-          screenOptions={{
-            contentStyle: { backgroundColor: theme.colors.bgBase },
-            headerBackButtonDisplayMode: "minimal",
-            headerShadowVisible: false,
-            headerStyle: { backgroundColor: theme.colors.bgBase },
-            headerTintColor: theme.colors.textPrimary,
-          }}
-        >
-          <Stack.Screen name="settings" options={{ headerShown: false }} />
-        </Stack>
-      </StackMotion>
+      <AccentProvider color={boardAccent(device)}>
+        <StackMotion>
+          <Stack
+            screenOptions={{
+              contentStyle: { backgroundColor: theme.colors.bgBase },
+              headerBackButtonDisplayMode: "minimal",
+              headerShadowVisible: false,
+              headerStyle: { backgroundColor: theme.colors.bgBase },
+              headerTintColor: theme.colors.textPrimary,
+            }}
+          >
+            <Stack.Screen name="settings" options={{ headerShown: false }} />
+          </Stack>
+        </StackMotion>
+      </AccentProvider>
     </DeviceRouteProvider>
   );
 }

@@ -2,15 +2,17 @@
 // page, manifest and content security policy (web/app).
 
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { brotliDecompressSync } from "node:zlib";
 
 import ts from "typescript";
 
-import { appleAppSiteAssociation, finishIndexHtml, webManifest } from "../web/app/build.mjs";
+import { appleAppSiteAssociation, compressFiles, finishIndexHtml, webManifest } from "../web/app/build.mjs";
 import { validateBasePath, webAppCsp } from "../web/app/config.mjs";
 import { resolveFile } from "../web/app/serve.mjs";
 
@@ -45,6 +47,8 @@ test("the tab title names the deepest known screen", async () => {
   assert.equal(webTitle(["(app)", "community", "u", "[handle]"], "ava"), "@ava · AddOne");
   assert.equal(webTitle(["(app)", "profile", "edit"]), "Edit profile · AddOne");
   assert.equal(webTitle(["(app)", "(tabs)"]), "AddOne");
+  assert.equal(webTitle(["(app)", "devices", "[deviceId]", "restore"]), "Move a habit here · AddOne");
+  assert.equal(webTitle(["+not-found"]), "Page not found · AddOne");
 });
 
 test("USB setup is offered only where the browser has Web Serial", async () => {
@@ -146,4 +150,134 @@ test("a tap on a field keeps the keyboard open, and an iPhone does not zoom in o
   assert.match(signIn, /FormArea = process\.env\.EXPO_OS === "web" \? View : Pressable/);
   const html = finishIndexHtml('<head><meta name="viewport" content="x"></head>', { basePath: "", csp: "" });
   assert.match(html, /pointer:coarse\)\{input[^}]*font-size:16px!important/);
+});
+
+test("the build puts a compressed copy beside large files, and leaves pictures and firmware alone", async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "addone-web-br-"));
+  try {
+    const text = "export const day = 1;\n".repeat(200);
+    await mkdir(path.join(dir, "setup/firmware"), { recursive: true });
+    for (const name of ["app.js", "picture.png", "setup/firmware/latest.json"]) await writeFile(path.join(dir, name), text);
+    await writeFile(path.join(dir, "small.json"), "{}");
+    compressFiles(dir);
+    const files = (await readdir(dir, { recursive: true })).filter((name) => name.endsWith(".br"));
+    assert.deepEqual(files, ["app.js.br"]);
+    assert.equal(brotliDecompressSync(await readFile(path.join(dir, "app.js.br"))).toString(), text);
+  } finally {
+    await rm(dir, { force: true, recursive: true });
+  }
+});
+
+// The public copy has no deploy/ folder.
+const SERVER_FILES = existsSync(path.join(ROOT, "deploy/web-app/Caddyfile"));
+test("the server sends the compressed copies, and a changed Caddyfile starts a new container", { skip: !SERVER_FILES }, async () => {
+  const read = (name) => readFile(path.join(ROOT, "deploy/web-app", name), "utf8");
+  assert.equal((await read("Caddyfile")).match(/precompressed br/g).length, 3);
+  assert.match(await read("docker-compose.yml"), /CADDYFILE_SUM/);
+  // 2.10.2 answers those copies with 206 instead of 200. A fixed version, not whatever 2 means today.
+  const [, minor] = (await read("docker-compose.yml")).match(/image: caddy:2\.(\d+)\.\d+-alpine/);
+  assert.ok(Number(minor) >= 11);
+  // Once for a publish and once for a rollback.
+  assert.equal((await read("publish.sh")).match(/\$SETTINGS\b/g).length, 2);
+});
+
+test("arrow keys move through the days and a slider, and stop at the ends", async () => {
+  const { gridStep, sliderStep } = await load("lib/web-a11y.ts");
+  assert.deepEqual(gridStep("ArrowRight", 2, 3, 7, 21), { col: 4, row: 2 });
+  assert.deepEqual(gridStep("ArrowUp", 0, 3, 7, 21), { col: 3, row: 0 });
+  assert.deepEqual(gridStep("ArrowDown", 6, 20, 7, 21), { col: 20, row: 6 });
+  assert.deepEqual(gridStep("End", 2, 3, 7, 21), { col: 20, row: 2 });
+  assert.equal(gridStep("a", 2, 3, 7, 21), null);
+  assert.equal(sliderStep("ArrowUp", 100, 0, 100), 100);
+  assert.equal(sliderStep("ArrowLeft", 50, 0, 100), 49);
+  assert.equal(sliderStep("PageDown", 5, 0, 100), 0);
+  assert.equal(sliderStep("Home", 50, 1, 100), 1);
+  assert.equal(sliderStep("Tab", 50, 0, 100), null);
+});
+
+/** Just enough of a page for the two files below; the tests put back what was there. */
+async function withPage(run) {
+  class Element {
+    clicks = 0;
+    isConnected = true;
+    style = { outline: "" };
+    addEventListener() {}
+    removeEventListener() {}
+    shown = true;
+    constructor(tagName, role) {
+      Object.assign(this, { role, tagName });
+    }
+    checkVisibility() {
+      return this.shown;
+    }
+    click() {
+      this.clicks += 1;
+    }
+    closest() {
+      return null;
+    }
+    focus() {
+      page.activeElement = this;
+    }
+    matches(selector) {
+      return selector.includes(`[role=${this.role}]`) || selector.split(", ").includes(this.tagName.toLowerCase());
+    }
+  }
+  const page = { addEventListener: (type, listener) => ((page[type] = listener), (page.press = page.keydown)), removeEventListener: () => {}, body: new Element("BODY"), coarse: false };
+  page.activeElement = page.body;
+  const before = { HTMLElement: globalThis.HTMLElement, document: globalThis.document, window: globalThis.window };
+  Object.assign(globalThis, { HTMLElement: Element, document: page, window: { matchMedia: () => ({ matches: page.coarse }) } });
+  try {
+    await run(page, Element);
+  } finally {
+    Object.assign(globalThis, before);
+  }
+}
+
+test("the space bar presses a switch once, and leaves buttons and text to the browser", async () => {
+  await withPage(async (page, Element) => {
+    await load("lib/web-space-key.web.ts");
+    const press = (target, more = {}) => {
+      let stopped = false;
+      page.press({ key: " ", preventDefault: () => (stopped = true), target, ...more });
+      return stopped;
+    };
+    const toggle = new Element("DIV", "switch");
+    assert.equal(press(toggle), true, "or the page scrolls");
+    press(toggle, { repeat: true });
+    assert.equal(toggle.clicks, 1);
+    press(toggle, { key: "Enter" });
+    assert.equal(toggle.clicks, 1, "react-native-web handles Enter itself");
+    for (const other of [new Element("BUTTON", "switch"), new Element("INPUT"), new Element("DIV", "button")]) {
+      assert.equal(press(other), false);
+      assert.equal(other.clicks, 0);
+    }
+  });
+});
+
+test("the focus goes back only when it is lost, and never opens a phone's keyboard", async () => {
+  await withPage(async (page, Element) => {
+    const { returnFocus } = await load("lib/web-focus.web.ts");
+    const [opener, elsewhere, field] = [new Element("BUTTON"), new Element("BUTTON"), new Element("INPUT")];
+    page.keydown();
+    returnFocus(opener);
+    assert.equal(page.activeElement, opener);
+    assert.equal(opener.style.outline, "", "with keys the ring shows where one is");
+    page.activeElement = page.body;
+    page.pointerdown();
+    returnFocus(opener);
+    assert.equal(opener.style.outline, "none", "with a mouse it does not");
+    page.keydown();
+    assert.equal(opener.style.outline, "");
+    page.activeElement = elsewhere;
+    returnFocus(opener);
+    assert.equal(page.activeElement, elsewhere, "the person has moved on");
+    page.activeElement = page.body;
+    page.coarse = true;
+    returnFocus(field);
+    assert.equal(page.activeElement, page.body);
+    opener.isConnected = false;
+    returnFocus(opener);
+    assert.equal(page.activeElement, page.body);
+  });
 });

@@ -176,9 +176,15 @@ function quietConsole() {
 
 const SETTINGS = { flashFreq: "40m", flashMode: "dio", flashSize: "4MB" };
 
-// Image magic and a dio / 40m / 4MB header, as the release must carry.
+// Image magic and a dio / 40m / 4MB header, as the release must carry. The rest of the
+// header is fixed: with random bytes esptool-js warned about odd segments in 1 of 100 runs.
 function bootloaderImage(length) {
   const data = new Uint8Array(randomBytes(length));
+  data.fill(0, 0, 32);
+  data[1] = 1;
+  // One segment in RAM (0x3fff0030) that says it is longer than the file: not a valid image, so esptool leaves it alone.
+  new DataView(data.buffer).setUint32(24, 0x3fff0030, true);
+  new DataView(data.buffer).setUint32(28, 0x8000, true);
   data[0] = 0xe9;
   data[2] = 2;
   data[3] = 0x20;

@@ -4,8 +4,7 @@ import {
   NativeSyntheticEvent,
   ScrollView,
   View,
-  useWindowDimensions,
-} from "react-native";
+  useWindowDimensions, type ScrollViewInstance } from "react-native";
 
 import { homePageIndexAtOffset, homePageIndicatorValue, isHomePageAligned, type HomePage } from "@/lib/owned-boards";
 
@@ -55,7 +54,7 @@ export function HomeBoardPager({
   // Fabric re-applies contentOffset on every prop change, also mid-gesture, so the initial
   // offset is frozen here; later moves go through the guarded effect below.
   const initialOffsetRef = useRef({ x: index * pageWidth, y: 0 });
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   // iOS and Android honour the initial contentOffset; the web build starts at 0 and is moved.
   const offsetRef = useRef(process.env.EXPO_OS === "web" ? 0 : index * pageWidth);
   const draggingRef = useRef(false);
@@ -191,6 +190,8 @@ export function HomePagerDots({ pages, index, onGo }: { pages: HomePage[]; index
       accessible
       accessibilityRole="adjustable"
       accessibilityLabel="Boards"
+      // In a browser nothing can be adjusted here (the arrows and arrow keys do that), so it only says where you are.
+      {...(process.env.EXPO_OS === "web" ? { "aria-label": `Boards, ${homePageIndicatorValue(pages, index)}`, role: "img" as const } : null)}
       accessibilityValue={{ text: homePageIndicatorValue(pages, index) }}
       accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
       onAccessibilityAction={(event) => {

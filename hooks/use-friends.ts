@@ -4,7 +4,8 @@ import { useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo } from "react";
 
 import { useAuth } from "@/hooks/use-auth";
-import { communityKeys, useCommunityMe, useCommunityScope, useFollowingBoards } from "@/hooks/use-community";
+import { coalesce } from "@/lib/coalesce";
+import { communityKeys, useCommunityMe, useCommunityScope, useFollowingBoards, usePeopleGate } from "@/hooks/use-community";
 import { useDevices } from "@/hooks/use-devices";
 import { addOneQueryKeys } from "@/lib/addone-query-keys";
 import {
@@ -19,9 +20,11 @@ import {
   removeViewerFromOwnerSharing,
 } from "@/lib/friends-state";
 import { COMMUNITY_MEMBERSHIP_PREFIX, followingBoardEntity } from "@/lib/community/board-entity";
-import { demoAvatarUrl } from "@/lib/community/demo-avatars";
+import { demoSharedBoards } from "@/lib/community/demo-friends";
 import { COMMUNITY_BOARD_REMOVE_MESSAGE, flashPathFor, mergeFollowingBoards } from "@/lib/community/rules";
 import type { FollowingBoard } from "@/lib/community/types";
+import { PlainError, plainProblem } from "@/lib/device-command-messages";
+import { NoAnswerError, withReadLimit } from "@/lib/read-limit";
 import { getSupabaseClient } from "@/lib/supabase";
 import {
   approveDeviceViewRequest,
@@ -34,8 +37,14 @@ import {
 } from "@/lib/supabase/addone-repository";
 import { DeviceSharingState, SharedBoard } from "@/types/addone";
 
-// Realtime does the live part; this only catches what it dropped.
-const FRIENDS_SELF_HEAL_MS = 30_000;
+// Realtime does the live part, and coming back to the app or to People reads again: this only catches what it dropped.
+const FRIENDS_SELF_HEAL_MS = 5 * 60_000;
+const SAME_CHANGE_MS = 100;
+
+// More than one part of the app can listen, and a removed channel lingers under its name until
+// the server confirms. So every run opens channels under names of its own: the realtime library
+// hands back the open channel for a known name, and throws when a listener is added to it.
+let listenerRuns = 0;
 
 const EMPTY_OWNER_SHARING_STATE: DeviceSharingState = {
   code: null,
@@ -63,317 +72,17 @@ function assertRevokedMembership(result: { id?: string; status?: string | null }
   return result;
 }
 
-// Linear-congruential generator. Deterministic from a seed — stable
-// across app launches — but visually random. Used below to give each
-// demo friend a unique, natural-looking week pattern instead of the
-// repetitive Mon/Wed/Fri-first fill the earlier code produced.
-function seededRandom(seed: number) {
-  let state = seed >>> 0;
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0;
-    return state / 4294967296;
-  };
-}
-
-function weekFilledSequential(count: number): boolean[] {
-  // CURRENT-week fill: strictly sequential Mon → Sun so nothing lands
-  // past today.dayIndex. The stat strip counts Mon/Tue/Wed if today is
-  // Thursday — not Mon/Wed/Fri.
-  const days = Array<boolean>(7).fill(false);
-  const clamped = Math.max(0, Math.min(7, count));
-  for (let i = 0; i < clamped; i++) {
-    days[i] = true;
-  }
-  return days;
-}
-
-interface BoardDensityProfile {
-  seed: number;
-  weeklyTarget: number;
-  // How many weeks ago the habit started. Determines the board span:
-  // cols 1..habitStartedWeeksAgo carry past-week data; cols beyond are
-  // pre-habit and read as "untouched" (no fail indicator) because their
-  // dateGrid entries are < habitStartedOnLocal and buildBoardCells
-  // skips them.
-  habitStartedWeeksAgo: number;
-  // Probability (0..1) a given past week is a "miss" (below target).
-  missProbability: number;
-  // On hit weeks, how many days above target the fill can reach.
-  // 0 = exactly target, 1 = target or target+1, etc.
-  aboveTargetStretch: number;
-  currentWeekFilled: number;
-}
-
-function generateBoardDays(profile: BoardDensityProfile): boolean[][] {
-  // Board-rendering convention (lib/board.ts:67 buildBoardCells):
-  //   col === today.weekIndex  → current week, first (today.dayIndex+1)
-  //                               rows visible
-  //   col  >  today.weekIndex  → past week, full 7-row reveal
-  //   col  <  today.weekIndex  → future week, invisible
-  // With today.weekIndex = 0, days[0] = current week; days[1..N] = past
-  // weeks (most-recent first); days[N+1..20] stays empty.
-  const rng = seededRandom(profile.seed);
-  const rows: boolean[][] = [];
-  rows.push(weekFilledSequential(profile.currentWeekFilled));
-
-  for (let w = 0; w < profile.habitStartedWeeksAgo; w++) {
-    const isMiss = rng() < profile.missProbability;
-    let count: number;
-    if (isMiss) {
-      // 1..target-1 days. Leave at least one so the miss week reads as
-      // "had an off week" instead of "never even tried".
-      const span = Math.max(1, profile.weeklyTarget - 1);
-      count = 1 + Math.floor(rng() * span);
-    } else {
-      // target..target+stretch, capped at 7.
-      count = profile.weeklyTarget + Math.floor(rng() * (profile.aboveTargetStretch + 1));
-      count = Math.min(count, 7);
-    }
-
-    // Fisher-Yates shuffle day indices so WHICH days are filled varies
-    // per week (not always Mon first).
-    const order = [0, 1, 2, 3, 4, 5, 6];
-    for (let i = 6; i > 0; i--) {
-      const j = Math.floor(rng() * (i + 1));
-      [order[i], order[j]] = [order[j], order[i]];
-    }
-
-    const row = Array<boolean>(7).fill(false);
-    for (let k = 0; k < count; k++) {
-      row[order[k]] = true;
-    }
-    rows.push(row);
-  }
-
-  while (rows.length < 21) {
-    rows.push(Array<boolean>(7).fill(false));
-  }
-  return rows;
-}
-
-function countDaysFilled(rows: boolean[][]): number {
-  return rows.reduce((sum, row) => sum + row.filter(Boolean).length, 0);
-}
-
-function countSuccessfulWeeks(rows: boolean[][], weeklyTarget: number, startIndex: number, endIndex: number): number {
-  let count = 0;
-  for (let i = startIndex; i < endIndex && i < rows.length; i++) {
-    const hits = rows[i].filter(Boolean).length;
-    if (hits >= weeklyTarget) count += 1;
-  }
-  return count;
-}
-
-function isoDateAddDays(baseIso: string, offsetDays: number): string {
-  const base = new Date(`${baseIso}T00:00:00`);
-  base.setDate(base.getDate() + offsetDays);
-  return base.toISOString().slice(0, 10);
-}
-
-// Build the 21×7 grid of YYYY-MM-DD strings the shared-board rendering
-// uses for its "is this cell in the habit era?" skip check. Layout matches
-// buildBoardCells' convention: col 0 = current week, col N = N weeks ago.
-// Row 0 = Monday, row 6 = Sunday (day indices 0..6).
-function buildDateGrid(todayLocal: string, todayDayIndex: number): string[][] {
-  const grid: string[][] = [];
-  for (let col = 0; col < 21; col++) {
-    const colDates: string[] = [];
-    for (let row = 0; row < 7; row++) {
-      // Offset from today: current-week Monday is at (0, 0) meaning
-      // offset = -today.dayIndex. Move forward (row - today.dayIndex)
-      // within the week, back (col * 7) for earlier weeks.
-      const offset = row - todayDayIndex - col * 7;
-      colDates.push(isoDateAddDays(todayLocal, offset));
-    }
-    grid.push(colDates);
-  }
-  return grid;
-}
-
-function demoSharedBoards(): SharedBoard[] {
-  // Three seeded friends so the demo, App Review's reviewer preview included,
-  // renders a full Friends tab instead of a lonely single
-  // card. Each friend carries a different habit, palette, and a densely
-  // populated multi-week history (≈65–70% fill, mostly-successful
-  // weeks, one "off" week each) so screenshots look like real social
-  // data instead of a fresh board.
-  //
-  // The pictures are generated and part of the app (lib/community/demo-avatars.ts),
-  // so the sample data loads nothing from other hosts and shows no real people.
-  const today = new Date().toISOString().slice(0, 10);
-  const nowIso = new Date().toISOString();
-
-  // Three density profiles. Seeds are arbitrary stable integers so the
-  // same boards render every launch (important for reproducible
-  // screenshots + reviewer-preview). Densities deliberately DIFFER so
-  // the three cards read as distinct lives — one consistent, one
-  // moderate, one in ramp-up — rather than three identical boards with
-  // the name swapped.
-  const morganProfile: BoardDensityProfile = {
-    // Moderate consistency, mid-length history. Target 4, started 10
-    // weeks ago → cols 11..20 are pre-habit on her board (untouched).
-    seed: 0x4D4F5247, // "MORG"
-    weeklyTarget: 4,
-    habitStartedWeeksAgo: 10,
-    missProbability: 0.22,
-    aboveTargetStretch: 1,
-    currentWeekFilled: 3,
-  };
-  const jordanProfile: BoardDensityProfile = {
-    // The committed one, longest history. Target 5, started 14 weeks
-    // ago → cols 15..20 pre-habit. Rarely misses, often above target.
-    seed: 0x4A4F5244, // "JORD"
-    weeklyTarget: 5,
-    habitStartedWeeksAgo: 14,
-    missProbability: 0.08,
-    aboveTargetStretch: 1,
-    currentWeekFilled: 4,
-  };
-  const emilyProfile: BoardDensityProfile = {
-    // Newest to her habit, shortest history. Target 3, started 6 weeks
-    // ago → cols 7..20 pre-habit. Misses more often, rarely exceeds.
-    seed: 0x454D494C, // "EMIL"
-    weeklyTarget: 3,
-    habitStartedWeeksAgo: 6,
-    missProbability: 0.30,
-    aboveTargetStretch: 1,
-    currentWeekFilled: 2,
-  };
-
-  const morganDays = generateBoardDays(morganProfile);
-  const jordanDays = generateBoardDays(jordanProfile);
-  const emilyDays = generateBoardDays(emilyProfile);
-
-  // Today is Thursday (dayIndex 3) — chosen to match the currentWeekFilled
-  // values (3 days filled: Mon, Tue, Wed for Morgan and Emily; 4 days
-  // Mon–Thu for Jordan). The dateGrid encodes that anchor so buildBoardCells
-  // can resolve each cell to a real date and skip cells older than each
-  // friend's habit start. todayDayIndex is declared here for reuse across
-  // the dateGrid + each friend's habit-started calculation.
-  const todayDayIndex = 3;
-  const dateGrid = buildDateGrid(today, todayDayIndex);
-
-  // habitStartedOnLocal anchors the per-friend "era". buildBoardCells
-  // skips (row, col) cells whose dateGrid[col][row] is older than this,
-  // so pre-habit columns never render a weekFail indicator — they read
-  // as untouched background, which is exactly what the owner asked for.
-  const morganHabitStart = isoDateAddDays(today, -todayDayIndex - morganProfile.habitStartedWeeksAgo * 7);
-  const jordanHabitStart = isoDateAddDays(today, -todayDayIndex - jordanProfile.habitStartedWeeksAgo * 7);
-  const emilyHabitStart = isoDateAddDays(today, -todayDayIndex - emilyProfile.habitStartedWeeksAgo * 7);
-
-  const boards: SharedBoard[] = [
-    {
-      celebrationEnabled: true,
-      celebrationDwellSeconds: DEFAULT_CELEBRATION_DWELL_SECONDS,
-      celebrationTransition: DEFAULT_CELEBRATION_TRANSITION,
-      celebrationTransitionSpeed: DEFAULT_CELEBRATION_TRANSITION_SPEED,
-      customPalette: {},
-      id: "demo-shared-board-1",
-      viewerMembershipId: "demo-viewer-membership-1",
-      source: "legacy",
-      boardId: "board-morgan-1",
-      ownerUserId: "demo-morgan",
-      ownerName: "Morgan Lee",
-      ownerAvatarUrl: demoAvatarUrl("demo-morgan"),
-      habitName: "Morning Stretch",
-      habitStartedOnLocal: morganHabitStart,
-      syncState: "online",
-      lastSnapshotAt: nowIso,
-      recordedDaysTotal: countDaysFilled(morganDays),
-      successfulWeeksTotal: countSuccessfulWeeks(morganDays, morganProfile.weeklyTarget, 1, 1 + morganProfile.habitStartedWeeksAgo),
-      weeklyTarget: morganProfile.weeklyTarget,
-      weekTargets: null,
-      paletteId: "amber",
-      days: morganDays,
-      dateGrid: dateGrid,
-      logicalToday: today,
-      today: {
-        weekIndex: 0,
-        dayIndex: todayDayIndex,
-      },
-    },
-    {
-      celebrationEnabled: true,
-      celebrationDwellSeconds: DEFAULT_CELEBRATION_DWELL_SECONDS,
-      celebrationTransition: DEFAULT_CELEBRATION_TRANSITION,
-      celebrationTransitionSpeed: DEFAULT_CELEBRATION_TRANSITION_SPEED,
-      customPalette: {},
-      id: "demo-shared-board-2",
-      viewerMembershipId: "demo-viewer-membership-2",
-      source: "legacy",
-      boardId: "board-jordan-1",
-      ownerUserId: "demo-jordan",
-      ownerName: "Jordan Park",
-      ownerAvatarUrl: demoAvatarUrl("demo-jordan"),
-      habitName: "Evening Run",
-      habitStartedOnLocal: jordanHabitStart,
-      syncState: "online",
-      lastSnapshotAt: nowIso,
-      recordedDaysTotal: countDaysFilled(jordanDays),
-      successfulWeeksTotal: countSuccessfulWeeks(jordanDays, jordanProfile.weeklyTarget, 1, 1 + jordanProfile.habitStartedWeeksAgo),
-      weeklyTarget: jordanProfile.weeklyTarget,
-      weekTargets: null,
-      paletteId: "ice",
-      days: jordanDays,
-      dateGrid: dateGrid,
-      logicalToday: today,
-      today: {
-        weekIndex: 0,
-        dayIndex: todayDayIndex,
-      },
-    },
-    {
-      celebrationEnabled: true,
-      celebrationDwellSeconds: DEFAULT_CELEBRATION_DWELL_SECONDS,
-      celebrationTransition: DEFAULT_CELEBRATION_TRANSITION,
-      celebrationTransitionSpeed: DEFAULT_CELEBRATION_TRANSITION_SPEED,
-      customPalette: {},
-      id: "demo-shared-board-3",
-      viewerMembershipId: "demo-viewer-membership-3",
-      source: "legacy",
-      boardId: "board-emily-1",
-      ownerUserId: "demo-emily",
-      ownerName: "Emily Chen",
-      ownerAvatarUrl: demoAvatarUrl("demo-emily"),
-      habitName: "Read 10 pages",
-      habitStartedOnLocal: emilyHabitStart,
-      syncState: "online",
-      lastSnapshotAt: nowIso,
-      recordedDaysTotal: countDaysFilled(emilyDays),
-      successfulWeeksTotal: countSuccessfulWeeks(emilyDays, emilyProfile.weeklyTarget, 1, 1 + emilyProfile.habitStartedWeeksAgo),
-      weeklyTarget: emilyProfile.weeklyTarget,
-      weekTargets: null,
-      paletteId: "rose",
-      days: emilyDays,
-      dateGrid: dateGrid,
-      logicalToday: today,
-      today: {
-        weekIndex: 0,
-        dayIndex: todayDayIndex,
-      },
-    },
-  ];
-  // These are the demo's share-code friends (lib/community/demo-community.ts
-  // marks the same three follows "legacy", with these board ids, so a board
-  // never shows twice). Community follows come from the community list.
-  return boards;
-}
-
 export function formatFriendsError(error: unknown, fallback: string) {
-  if (!(error instanceof Error)) {
-    return fallback;
+  if (error instanceof Error && /authentication required/i.test(error.message)) {
+    return "Sign in again to see People.";
   }
 
-  if (/authentication required/i.test(error.message)) {
-    return "Sign in again to keep using Friends.";
-  }
-
-  return error.message || fallback;
+  return plainProblem(error, fallback);
 }
 
 /**
- * `live: false` for pages above People: that tab stays mounted and already listens for changes. The
- * channels are shared by name, so a second listener that closes would take the first one's away.
+ * `live: false` for People and the pages above it: the number on the tab bar (`usePeopleBadge`) is
+ * always there and already listens for changes, so they would only open the same channels a second time.
  */
 export function useFriends({ live = true }: { live?: boolean } = {}) {
   const { activeDeviceId, isLoading: isLoadingDevices } = useDevices();
@@ -401,7 +110,7 @@ export function useFriends({ live = true }: { live?: boolean } = {}) {
         return queryClient.getQueryData<SharedBoard[]>(viewerBoardsKey) ?? demoSharedBoards();
       }
 
-      const nextBoards = await fetchSharedBoards(user!.id);
+      const nextBoards = await withReadLimit(fetchSharedBoards(user!.id));
       const previousBoards = queryClient.getQueryData<SharedBoard[]>(viewerBoardsKey) ?? [];
       return reconcileViewerSharedBoards(previousBoards, nextBoards);
     },
@@ -410,6 +119,7 @@ export function useFriends({ live = true }: { live?: boolean } = {}) {
     refetchOnMount: "always",
     refetchOnReconnect: true,
     refetchOnWindowFocus: true,
+    retry: (failures, error) => failures < 3 && !(error instanceof NoAnswerError),
   });
 
   const ownerSharingQuery = useQuery({
@@ -438,7 +148,8 @@ export function useFriends({ live = true }: { live?: boolean } = {}) {
   const { me: communityMe } = useCommunityMe();
   const { backend: communityBackend, scope: communityScope } = useCommunityScope();
   const hasCommunity = communityMe?.available === true;
-  const followingBoards = useFollowingBoards({ enabled: hasCommunity });
+  const isPeopleOpen = usePeopleGate().state === "open";
+  const followingBoards = useFollowingBoards({ enabled: hasCommunity && isPeopleOpen });
   const communityBoards = useMemo(
     () => followingBoards.boards.flatMap((board) => followingBoardEntity(board) ?? []),
     [followingBoards.boards],
@@ -478,6 +189,11 @@ export function useFriends({ live = true }: { live?: boolean } = {}) {
     await queryClient.refetchQueries({ queryKey: ownerSharingKey, type: "active" });
   }, [activeDeviceId, ownerSharingKey, queryClient]);
 
+  // Opening People joins one channel for each board, and each asks for all of them.
+  const viewerBoardsChanged = useMemo(() => coalesce(() => {
+    queryClient.refetchQueries({ queryKey: viewerBoardsKey, type: "active" }).catch(() => undefined);
+  }, SAME_CHANGE_MS), [queryClient, viewerBoardsKey]);
+
   const refetchViewerBoards = useCallback(async () => {
     await queryClient.invalidateQueries({ queryKey: viewerBoardsKey, refetchType: "none" });
     await queryClient.refetchQueries({ queryKey: viewerBoardsKey, type: "active" });
@@ -494,8 +210,10 @@ export function useFriends({ live = true }: { live?: boolean } = {}) {
     }
 
     const channels: RealtimeChannel[] = [];
+    listenerRuns += 1;
+    const instanceId = listenerRuns;
 
-    const handleChannelStatus = (scope: string, refetch: () => Promise<void>) => {
+    const handleChannelStatus = (scope: string, refetch: () => unknown) => {
       return (status: REALTIME_SUBSCRIBE_STATES, error?: Error) => {
         friendsDebugLog(`realtime:${scope}`, {
           error: error?.message ?? null,
@@ -521,7 +239,7 @@ export function useFriends({ live = true }: { live?: boolean } = {}) {
       friendsDebugLog("invalidate:viewer-boards", {
         userId: user.id,
       });
-      void refetchViewerBoards();
+      viewerBoardsChanged();
     };
 
     const invalidateOwnerSharing = () => {
@@ -536,7 +254,7 @@ export function useFriends({ live = true }: { live?: boolean } = {}) {
     };
 
     const membershipChannel = supabase
-      .channel(`friends-memberships:${user.id}`)
+      .channel(`friends-memberships:${user.id}:${instanceId}`)
       .on(
         "postgres_changes",
         {
@@ -547,12 +265,12 @@ export function useFriends({ live = true }: { live?: boolean } = {}) {
         },
         invalidateViewerBoards,
       )
-      .subscribe(handleChannelStatus("memberships", refetchViewerBoards));
+      .subscribe(handleChannelStatus("memberships", () => viewerBoardsChanged()));
     channels.push(membershipChannel);
 
     if (activeDeviceId) {
       const ownerChannel = supabase
-        .channel(`friends-owner:${activeDeviceId}`)
+        .channel(`friends-owner:${activeDeviceId}:${instanceId}`)
         .on(
           "postgres_changes",
           {
@@ -589,7 +307,7 @@ export function useFriends({ live = true }: { live?: boolean } = {}) {
 
     for (const boardId of sharedBoardIds) {
       const boardChannel = supabase
-        .channel(`shared-board:${boardId}`)
+        .channel(`shared-board:${boardId}:${instanceId}`)
         .on(
           "postgres_changes",
           {
@@ -610,7 +328,7 @@ export function useFriends({ live = true }: { live?: boolean } = {}) {
           },
           invalidateViewerBoards,
         )
-        .subscribe(handleChannelStatus(`shared-board:${boardId}`, refetchViewerBoards));
+        .subscribe(handleChannelStatus(`shared-board:${boardId}`, () => viewerBoardsChanged()));
       channels.push(boardChannel);
     }
 
@@ -619,9 +337,10 @@ export function useFriends({ live = true }: { live?: boolean } = {}) {
         void supabase.removeChannel(channel);
       }
     };
-  }, [activeDeviceId, isCloudSignedIn, live, refetchOwnerSharing, refetchViewerBoards, sharedBoardIds, user?.id]);
+  }, [activeDeviceId, isCloudSignedIn, live, refetchOwnerSharing, sharedBoardIds, user?.id, viewerBoardsChanged]);
 
   const approveRequestMutation = useMutation({
+    networkMode: "always",
     mutationFn: async (requestId: string) => {
       if (sample) return;
       friendsDebugLog("mutation:approve-request:start", { activeDeviceId, requestId });
@@ -638,6 +357,7 @@ export function useFriends({ live = true }: { live?: boolean } = {}) {
   });
 
   const rejectRequestMutation = useMutation({
+    networkMode: "always",
     mutationFn: async (requestId: string) => {
       if (sample) return;
       friendsDebugLog("mutation:reject-request:start", { activeDeviceId, requestId });
@@ -654,6 +374,7 @@ export function useFriends({ live = true }: { live?: boolean } = {}) {
   });
 
   const revokeViewerMutation = useMutation({
+    networkMode: "always",
     mutationFn: async (membershipId: string) => {
       friendsDebugLog("mutation:revoke-viewer:start", {
         activeDeviceId,
@@ -697,12 +418,13 @@ export function useFriends({ live = true }: { live?: boolean } = {}) {
   });
 
   const leaveSharedBoardMutation = useMutation({
+    networkMode: "always",
     mutationFn: (params: { deviceId: string; membershipId: string }) => {
       friendsDebugLog("mutation:leave-shared-board:start", params);
       const target = sharedBoards.find((board) => board.viewerMembershipId === params.membershipId);
       if (target?.source === "community" || params.membershipId.startsWith(COMMUNITY_MEMBERSHIP_PREFIX)) {
         // No membership to leave: a community follow ends with unfollow_person, from the person's page.
-        return Promise.reject(new Error(COMMUNITY_BOARD_REMOVE_MESSAGE));
+        return Promise.reject(new PlainError(COMMUNITY_BOARD_REMOVE_MESSAGE));
       }
       if (mode === "demo") {
         return Promise.resolve({ id: params.membershipId });
@@ -754,7 +476,7 @@ export function useFriends({ live = true }: { live?: boolean } = {}) {
       const isCommunityId = params.membershipId.startsWith(COMMUNITY_MEMBERSHIP_PREFIX);
       if (isCommunityId && !(target && target.boardId)) {
         // Never send a synthetic id or a board id to the membership update.
-        throw new Error("This board is no longer in your Following list.");
+        throw new PlainError("This board is no longer in your Following list.");
       }
       if (target && flashPathFor(target) === "set_follow_flash" && target.boardId) {
         const enabled = await communityBackend.setFollowFlash({
