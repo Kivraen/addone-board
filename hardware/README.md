@@ -141,6 +141,8 @@ You need two settings. Put the black lead in the socket marked **COM** and the r
 - **On the LED panel:** on the back, each wire ends in a shiny dot of solder with a name printed beside it: **DIN**, **GND** or **5V**. Touch the dot, not the plastic around the wire. If glue covers it, scrape the glue off. For 5V and GND you can also use a dot with the same name elsewhere on the panel, because all 5V dots are joined, and all GND dots too. This does not work for DIN. **Never use the other end of the wire you are testing:** it always beeps, also when the wire is on the wrong dot.
 - **On the ESP32:** each pin comes through the board in a small ring of solder, with its name printed beside it. Hold the board with the metal box at the top and the USB socket at the bottom, facing you. On the 30-pin board in the list, **VIN** is then the last pin at the bottom **left**, and **3V3** the last one at the bottom **right**. The GND pins are one step above each of them. Read the printed name before you trust the place, because other boards differ.
 - **On the expansion board:** touch the metal pin itself. The tip must not touch two pins at once.
+- **On a lever connector:** a WAGO 221 has [two small test openings](https://www.wago.com/us/products/electrical-interconnect/discover-wire-and-splicing-connectors/221-series-levernuts) beside the WAGO name, one on each side. Push the tip in until it touches metal. If yours has none, take the wire out and touch its bare end, with the power off.
+- **On the clock:** touch the solder where the pin comes through the board, beside its printed name: **VCC**, **GND**, **SDA** or **SCL**.
 
 ### Buying outside the US
 
@@ -591,7 +593,7 @@ Your wires can have other colours, so go by the names and numbers. The button's 
 
 **Power goes through the panel.** Panels usually have a plug with DIN, 5V and GND at the input end, and a second pair of 5V and GND wires near the middle. The supply goes to the plug that also has DIN. The ESP32 gets its power from the second pair, called the middle pair here. On the cut panel, that pair is closer to the cut edge. Colours differ between panels, so go by the letters printed next to the solder points. On the original, GND is white at the DIN end and black in the middle pair.
 
-**Keep the plug on the panel's DIN end.** Use the plug with loose wires that came with the panel. If none came with it, or its wires are too thin, buy a matching 3-pin plug. Its DIN wire goes to GPIO 5, and its 5V and GND wires go to the supply. **The loose wires have no letters, so check them.** With nothing plugged into the wall or USB, wire 3 must beep with the panel's 5V and wire 4 with its GND. If they do not, the wires of your plug are in another order: find the right ones the same way. The wrong way round can burn the panel.
+**Keep the plug on the panel's DIN end.** Use the plug with loose wires that came with the panel. If none came with it, or its wires are too thin, buy a matching 3-pin plug. Its DIN wire goes to GPIO 5, and its 5V and GND wires go to the supply. **The loose wires have no letters, so check them.** Do it before they go into the lever connectors, with nothing plugged into the wall or USB. The bare end of wire 3 must beep with the panel's 5V and wire 4 with its GND. If they do not, the wires of your plug are in another order: find the right ones the same way. The wrong way round can burn the panel.
 
 The same connections as a schematic:
 
@@ -631,18 +633,18 @@ Do this with **USB and the supply unplugged**, and before you connect either of 
 
 [How to use a multimeter](#how-to-use-a-multimeter). "Beep" means a steady beep. A short one that stops at once does not count.
 
-- [ ] **Panel:** 5V and GND do **not** beep together. The cut edge is taped on both sides.
+- [ ] **Panel:** 5V and GND do **not** beep together. The cut edge got its tape on both sides before the tray went on.
 - [ ] **5V pin:** the pin you marked on the expansion board beeps with the ESP32's VIN, and **not** with 3V3.
 - [ ] **GND pin:** the pin beside it beeps with the ESP32's GND.
 - [ ] **Between those two pins:** no beep.
-- [ ] **Yellow jumper:** the V pin beside D21 beeps with 3V3, and **not** with VIN.
-- [ ] **Power wires:** wire 3 beeps with the panel's 5V, and wire 4 with its GND.
+- [ ] **Clock and yellow jumper:** the clock's VCC beeps with the ESP32's 3V3, and **not** with VIN or GND. The clock's GND beeps with the ESP32's GND.
+- [ ] **Power wires:** connector **A** beeps with the panel's 5V, and **B** with its GND. [Where the tip goes](#where-to-put-the-tips).
 - [ ] **Socket:** the wire you marked **+** is in connector A together with wire 3. The other one is in B with wire 4.
-- [ ] **Button:** wires 8 and 9 beep together only while you press.
+- [ ] **Button:** at the ESP32, D33 and GND beep together only while you press. 3V3 and GND **never** beep together, pressed or not.
 - [ ] **Covers:** the other three pins of the power block's inner row and every unused wire of the panel are covered, each on its own. No bare copper shows at a connector.
 - [ ] **Wires 5, 6 and 7** are off the expansion board, and their plugs touch nothing.
 
-The plug of wire 6 gets its own check later, in [First power-on](#first-power-on), when you connect it.
+The plugs of wires 6 and 7 get their own check later, in [First power-on](#first-power-on), when you connect them.
 
 ### Plug in USB
 
@@ -703,17 +705,24 @@ The board also works alone, with no account and no server of ours. You then get 
 USB is out. The case is still open, with the front half beside it.
 
 1. Check that every unused wire of the panel is covered. With nothing plugged in, use the multimeter to check that 5V and GND are **not** connected to each other.
-2. Take the socket's wires out of the lever connectors and hold them apart. Plug in the supply and check that you read 4.75 to 5.25 V, with + on the wire you marked, which goes into connector **A**. Unplug.
-3. Put the socket's wires back, so the supply feeds the panel. The panel's middle pair (wires 6 and 7) is still off the expansion board. Hold its ends apart. Plug in, and unplug at once if anything gets hot or smells. Measure at the middle pair: again 4.75 to 5.25 V. **Mark which wire is +.** Colours differ between panels, and the wrong way round destroys the ESP32. Unplug.
+2. Take the socket's wires out of the lever connectors and hold them apart. Turn the dial to **DC volts**. Plug in the supply and check that you read 4.75 to 5.25 V, with + on the wire you marked, which goes into connector **A**. Unplug.
+3. Let the supply feed the panel:
+   1. Put the socket's wires back and pull them gently. **Check them again:** the one marked **+** is in **A** with wire 3, the other one is in **B** with wire 4. Then turn the dial to the sound symbol: **A** must beep with the panel's 5V dot, and **B** with its GND dot. The wrong way round can burn the panel.
+   2. The plugs of wires 5, 6 and 7 are still off the expansion board. Tape each one to the table on its own, a hand's width apart, so they cannot touch each other or anything made of metal.
+   3. Turn the dial to **DC volts**. Plug in, and unplug at once if anything gets hot or smells. Measure on the back of the panel, where the middle pair is soldered on: red tip on the **5V** dot, black tip on the **GND** dot. No tip may touch two dots. It must read 4.75 to 5.25 V, without a minus. Unplug.
 4. Connect the last three wires, still unplugged:
-   1. Plug the middle pair's + (wire 6) onto the 5V pin you marked, and its − (wire 7) onto the GND pin beside it.
-   2. **Check the red plug before you turn the power on.** With nothing powered, touch one probe to the 5V solder point of the panel and the other to the ESP32's legs. It must beep with **VIN** and stay silent with **3V3**. If not, the plug is on the wrong pin.
+   1. Plug the middle pair's 5V (wire 6) onto the 5V pin you marked, and its GND (wire 7) onto the GND pin beside it.
+   2. **Check both plugs before you turn the power on.** Colours differ between panels, and the wrong way round destroys the ESP32. The supply is out of the wall, and the dial is back on the sound symbol:
+      - The panel's 5V dot beeps with the ESP32's **VIN**, and stays silent with **3V3** and **GND**.
+      - The panel's GND dot beeps with the ESP32's **GND**.
+
+      If not, a plug is on the wrong pin, or wires 6 and 7 are swapped. Find out which before you go on.
    3. Plug wire 5 onto **D5**, row **S**.
 5. Check that the battery is in the clock, and plug the supply in. The lights may stay dark, because you have no days yet.
 6. **An orange exclamation mark?** Setup has already set the clock, so it should not show. If it does, check that it stands upright, with a small amber sign to its right. If it is upside down, broken up, or the sign is on the left, unplug and check the panel's direction and wires. If it looks right, unplug and check the clock's wires and battery. Then plug in again. If it stays, [set the clock](#change-the-habit-or-set-the-clock), or check the Wi-Fi if the board is in an account.
 7. Press the button once. Today's light should turn on. In Goal mode it is in the **left column**, in the row of the weekday, with Monday at the top. Anywhere else, unplug and check the panel's direction.
 8. Unplug, wait a minute and plug in again. The light should still be there, with no exclamation mark. If the mark is back, check the clock's battery and wires. Then **press the button once more**, so the light goes out. Your test press would count as a real day.
-9. Stay with it for an hour. Check the supply, the lever connectors and the panel's wires after ten minutes and again after an hour, best with a thermometer. They should stay under 50 °C. Over 60 °C, or if you smell anything, unplug it and find out why. If only the panel's wires at the DIN end get too warm, swap the two pairs: the supply to the middle pair, and the ESP32 to the pair at the DIN end. Then start again at step 2, because + and − must be measured again.
+9. Stay with it for an hour. Check the supply, the lever connectors and the panel's wires after ten minutes and again after an hour, best with a thermometer. They should stay under 50 °C. Over 60 °C, or if you smell anything, unplug it and look for the loose or hot connection. Do not use the board until you have found and fixed it.
 
    This is only a first check, because a new board lights just a few squares.
 
@@ -773,7 +782,7 @@ Open [the iPhone app](https://apps.apple.com/us/app/addone-habit-board/id6762540
 
 - **New router or Wi-Fi password:** the sure way is [USB](#if-you-ever-need-usb-again), which means opening the case. The iPhone app may save you that: open the board's settings, choose **Wi‑Fi and recovery** and follow the steps. You hold the button for 5 seconds on the way. Until then the board keeps counting.
 - **No internet, or our server is gone:** the days are on the board, so the button and the lights keep working. Only the app cannot reach it.
-- **Updates:** a board in an account can get our updates over the internet. None is planned right now. Firmware you changed yourself goes on over [USB](#if-you-ever-need-usb-again). Put `-mine` in its version, such as `2.0.1-mine.1`, and the board refuses our updates.
+- **Updates:** a board in an account can get our updates over the internet. Firmware you changed yourself goes on over [USB](#if-you-ever-need-usb-again). Put `-mine` in its version, such as `2.2.2-mine.1`, and the board refuses our updates.
 - **Leave the account:** choose **Reset and remove this board** in the board's settings while the board is online. **This clears your days on the board.** The board then opens its own Wi-Fi, and you can [save a habit there](#change-the-habit-or-set-the-clock) without an account.
 
 > **⚠ Not tested yet.** These points are read from the software. Nobody has tried them with a board they built. [What was tried](../firmware/TESTED.md).
@@ -1003,7 +1012,7 @@ The model is parametric: change one number, and the parts that depend on it foll
 - **[Change the model](CHANGE-THE-MODEL.md)** explains the common changes, what depends on what, and what to measure afterwards. It also has tips for working with Claude, Codex or another AI tool.
 - [PARAMETERS.md](PARAMETERS.md) lists all 124 parameters.
 - [cad/addone.step](cad/addone.step) is the safe choice for now. It opens in Fusion, FreeCAD, Onshape and others, but has no parameters.
-- [cad/addone-fusion.f3d](cad/addone-fusion.f3d) is the Fusion design with the parameters. We removed a private folder name from it, and **nobody has opened the edited file yet**.
+- [cad/addone-fusion.f3d](cad/addone-fusion.f3d) is the Fusion design with the parameters. We edited the file before publishing, and **nobody has opened it since**.
 - [source/build_print_files.py](source/build_print_files.py) turns a changed STEP file back into print files. The Bambu Studio project does not change with it. Replace the parts there by hand.
 - **The wire clips to print are newer than the model.** The Fusion and STEP files still have the first clip, with a slimmer foot that sits looser. [CHANGE-THE-MODEL.md](CHANGE-THE-MODEL.md#the-wire-clips-are-newer-than-the-model) has the numbers.
 
