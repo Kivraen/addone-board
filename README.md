@@ -66,7 +66,7 @@ Kivraen
 
 You need a 3D printer with a 256 mm bed (for the acrylic front it must also change filament by itself, because the light grid has two colours), a multimeter, a USB cable, and a computer with Chrome or Edge. No soldering with the parts we list.
 
-1. **Order the parts.** The [build guide](hardware/README.md) has the list. Check the parts when they arrive: you cannot return the LED panel after you cut it. The same steps with pictures and short clips are on [the website](https://justadd.one/).
+1. **Order the parts.** The [build guide](hardware/README.md) has the list. Check the parts when they arrive: you cannot return the LED panel after you cut it. The same steps with pictures and short clips are on [the website](https://justadd.one/build/).
 2. **Print the case.** The print files are in [`hardware/`](hardware/README.md#2-print-the-case), also as a Bambu Studio project. Try your parts in the small test pieces first.
 3. **Assemble it.** Cut the LED panel to 21 columns before anything is connected, then put the parts together and connect the wires. The case stays open, with the front half beside it, and the three wires from the panel to the ESP32 stay off until setup is done.
 4. **Connect it to a computer.** Take the 5 V supply out of the wall first, then plug a USB cable into the ESP32. The guide shows [which line to choose](hardware/README.md#choose-your-board-in-the-small-window) when the browser asks for your board.
