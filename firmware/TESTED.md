@@ -101,7 +101,7 @@ Same code as the release, with throwaway signature keys and the simulator's serv
 ## 2.2.1 on real boards (2026-12-24)
 
 - The small file (signed, SHA-256 `af82b054...`) over the internet to a self-built board in an account: confirmed, and ten minutes later still on 2.2.1 with the same days and settings.
-- The full file for USB (built by GitHub, not signed, SHA-256 `ddbeaa08...`). The file under Releases is built again from the same code, so its checksum differs. Over USB on the same board without erasing, together with the large slot layout: it started as 2.2.1 and connected, and after about six minutes and one restart all 169 days, the settings, the account and the chosen art were the same.
+- The full file for USB (built by GitHub, not signed, SHA-256 `ddbeaa08...`). It is the file under Releases. Over USB on the same board without erasing, together with the large slot layout: it started as 2.2.1 and connected, and after about six minutes and one restart all 169 days, the settings, the account and the chosen art were the same.
 - The signed full file (SHA-256 `bd722230...`), which boards get over the internet, is the same source with a slightly older Arduino core. It ran on the simulated board only.
 - Not tried on a real board: a button press, a setup from empty and longer running with the full file, an update with the signed full file, and cancelling a Wi-Fi reset with a press.
 
