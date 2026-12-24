@@ -300,6 +300,10 @@ Check these before you print or cut anything, while you can still send parts bac
 
 ## 2. Print the case
 
+> **⚠ Don't print the light grid yet (24 December 2026).** In our files a thin wall closes the 34 small channels along the two long edges of the light grid. They were open in the original design. This is about plates 5 and 6 of the Bambu Studio project, every `light-grid` file, and the grid in the STEP and Fusion files. Corrected files are coming, and this note goes away with them. You can print all the other parts now.
+>
+> **Printed it already?** You can probably save it. On the back, where the LED panel goes, each channel ends 0.5 mm before the edge. Before the panel goes in, cut that thin wall away at all 34 places with flush cutters or a sharp knife, 1.6 mm wide and 1.5 mm deep. Eight more channels end at a screw post. Leave those as they are: they were closed in the original design too. Cut away from your hand. This is read from the model, nobody has tried it.
+
 ### Try the fit first
 
 The case takes almost five hours, so first check that the button and socket you bought fit. [These five small STL files](print/fit-test) are pieces cut out of the real parts. Print the ones you need with [these settings](#settings).
