@@ -93,6 +93,7 @@ Same code as the release, with throwaway signature keys and the simulator's serv
 - Power cut before the board had confirmed: it went back to 1.0.0 with its days. The server had already said "succeeded".
 - A file without a signature, with one byte changed, or signed with another key: refused (`signature_invalid`) and its start wiped. The board stayed on 2.2.1 with its days. A file signed with the spare key was accepted.
 - A readable Wi-Fi password sent over the board's hotspot: refused, and pairing was still offered.
+- Setup from empty with the full build and the setup page's own messages over USB, once with a password and once on a network without one: the board joined the Wi-Fi and the account, took the habit, sent a press to the server, and after a power cut it was back with the same owner and days. The simulator has no real radio: the search for networks and the joining itself were not tested.
 - An open copy of the saved network: not joined, the board stayed offline and counted presses. When the protected network came back, it reconnected and the days arrived.
 - A signed version that crashes at the start: it started, crashed, and the board went back to 2.2.1 by itself with its days. The simulator hung at the restart into it, so its boot record was set back to "new" and the board started cold.
 - While restarting into an update, the simulator sometimes crashed in its own network task or in the light driver, which it replaces only in part (1.0.0 and 2.2.1). Both are repaired in `test/sim`. Not seen on a real board.
