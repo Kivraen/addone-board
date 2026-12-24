@@ -51,6 +51,10 @@ PARTS = {
     "front-acrylic": (("front-acrylic", "acrylic lens"), (237.0, 3.0, 91.0)),
     "wire-clip": (("wire-clip", "slide clip"), (6.6, 37.3, 10.9)),  # six the same; one is enough
 }
+# The clip to print is newer than the one in the model: its foot is a little wider.
+# It takes the place of the model's clip as long as that one has this volume (mm3).
+FIRM_CLIP = Path(__file__).resolve().parent / "wire-clip-firm-fit.stl"
+MODEL_CLIP = 1018.6
 SIZE_LIMIT = 15.0  # how far a part without a name may be from its original size
 
 # Module plate: size, the tray posts it screws to, and the centre and width of
@@ -267,6 +271,13 @@ def lay(shape, turn):
     return shape.translate(cq.Vector(-(b.xmin + b.xmax) / 2, -(b.ymin + b.ymax) / 2, -b.zmin))
 
 
+def volume(shape):
+    """The exact volume. The quick one (shape.Volume()) is 3% off for the wire clip."""
+    exact = GProp_GProps()
+    BRepGProp.VolumeProperties_s(shape.wrapped, exact, 1e-4)
+    return exact.Mass()
+
+
 def mesh(shape, name):
     points, faces = shape.tessellate(0.02, 0.15)
     m = trimesh.Trimesh([p.toTuple() for p in points], faces)
@@ -275,10 +286,8 @@ def mesh(shape, name):
     m.remove_unreferenced_vertices()
     if not m.is_watertight or m.volume <= 0:
         sys.exit(f"{name}: the mesh is not closed")
-    # The quick volume (shape.Volume()) is 3% off for the wire clip.
-    exact = GProp_GProps()
-    BRepGProp.VolumeProperties_s(shape.wrapped, exact, 1e-4)
-    if abs(m.volume - exact.Mass()) > 0.005 * exact.Mass():
+    exact = volume(shape)
+    if abs(m.volume - exact) > 0.005 * exact:
         sys.exit(f"{name}: mesh volume does not match the model")
     return m
 
@@ -389,13 +398,19 @@ def main():
     jobs += [
         (PRINT / "light-grid", lay(parts["light-grid"], "front")),
         (PRINT / "electronics-tray", lay(parts["electronics-tray"], "front")),
-        (PRINT / "wire-clip", lay(parts["wire-clip"], "side")),
         (PRINT / "module-plate", module_plate()),
         (FRONT / "front-printed-one-colour", skin.fuse(body).clean()),
         (FRONT / "front-test-strip", front_test_strip()),
     ]
     jobs += [(PRINT / "fit-test" / name, shape) for name, shape in fit_test(parts).items()]
     (PRINT / "fit-test").mkdir(exist_ok=True)
+    if abs(volume(parts["wire-clip"]) - MODEL_CLIP) > 0.5:
+        jobs.append((PRINT / "wire-clip", lay(parts["wire-clip"], "side")))
+    else:
+        clip = trimesh.load(FIRM_CLIP)
+        clip.export(PRINT / "wire-clip.stl")
+        write_3mf(PRINT / "wire-clip.3mf", [("wire-clip", clip)])
+        print("wire-clip: the clip in the model is unchanged, so this is the firm-fit clip")
     for path, shape in jobs:
         m = mesh(shape, path.name)
         m.export(path.with_suffix(".stl"))

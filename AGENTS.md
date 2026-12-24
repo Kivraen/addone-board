@@ -67,6 +67,10 @@ A pass looks like this: the Node tests end with `# fail 0`, the type check print
 
 `firmware/README.md` shows how to put your own build on a board. `firmware/test/sim/README.md` runs the real firmware on a simulated ESP32.
 
+## When a person already printed a light grid
+
+Files downloaded up to 25 December 2026 may have closed the 34 small channels along the long edges of the light grid with a thin wall. Ask them to look before the LED panel goes in. "Which light grid?" in `hardware/README.md` says what to do.
+
 ## Safety, when a person has hardware in front of them
 
 You cannot see the wiring. Go one step at a time, ask what the multimeter shows, and stop when the answer is not the expected one. `hardware/README.md` has the full steps; these rules matter most:
@@ -105,5 +109,5 @@ Each one is small enough for an evening. The tests cover the logic, but not how 
 3. **A name on the setup page**, so a family with two boards can tell them apart.
 4. **Another ESP32 or other pins.** Start with the pins in `firmware/include/config.h`. Another grid size is possible too, but it changes the core.
 5. **The board's page on the home Wi-Fi.** Try it on phones and routers we don't have, and write down what happened in `firmware/TESTED.md`.
-6. **A deeper case, another button, another socket.** `hardware/CHANGE-THE-MODEL.md` says which numbers to change and what to check afterwards. Use `hardware/cad/addone.step` as the safe starting point: nobody has opened the published Fusion file since a private folder name was taken out of it.
+6. **A deeper case, another button, another socket.** `hardware/CHANGE-THE-MODEL.md` says which numbers to change and what to check afterwards. Use `hardware/cad/addone.step` as the safe starting point: nobody has opened the published Fusion file since a private folder name was taken out of it. The wire clips in `hardware/print/` have a firmer foot than the ones in the model.
 7. **Your own server and app.** `Docs/SELF_HOSTING.md` has never been followed from start to finish. Do it, and fix the guide on the way.

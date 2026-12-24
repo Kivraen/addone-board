@@ -15,6 +15,17 @@ The AddOne model is parametric: you change a number, and the parts that depend o
 
 > **⚠ Not tested yet.** We removed a private folder name from the Fusion file before publishing, and nobody has opened the edited file in Fusion since. **If it does not open, use [cad/addone.step](cad/addone.step).** It has the same parts, but without the parameters.
 
+### The wire clips are newer than the model
+
+The clips in [print/wire-clip.stl](print/wire-clip.stl) and on plate 4 have a firmer foot than the clip in the Fusion and STEP files. Only the foot differs.
+
+| | In the model | In the print files |
+|---|---|---|
+| Foot, widest | 6.56 mm | 6.87 mm |
+| Neck, 3 mm above the bottom of the foot | 4.26 mm | 4.48 mm at the entry, then 4.88 mm |
+
+The slot in the tray is 4.66 mm wide at the neck, so the printed clip is about 0.1 mm too wide on each side, on purpose. As long as the clip in your model is unchanged, the script writes the firm clip, from `source/wire-clip-firm-fit.stl`. If you change the clip in the model, the script writes yours instead.
+
 All sizes are in millimetres. Only the standard size, 21 x 8 lights, has print files, and [nobody has printed this version yet](README.md#what-nobody-has-tested-yet).
 
 ## Change a number in Fusion
@@ -34,7 +45,7 @@ The model has seven groups: 01 Enclosure, 02 Display, 03 Carrier and clips, 04 C
 | A smaller button | **Nothing.** [Drill case B to its size](#another-button) | Nothing | `button-drill` |
 | A larger button | `SwitchBarrel`, or `ButtonPocketDia` and `ButtonSkin` | Case only | `button-hole` or `button-drill` |
 | Another power socket | `PortDia`, `PortRecessDia`, `PortRecessDepth` | Case only | `power-hole` |
-| Looser or tighter clips | `ClipFit` | Clips only | One clip and `clip-slot-and-post` |
+| Looser or tighter clips | `ClipFit` | Clips only. [The printed clip is newer than the model](#the-wire-clips-are-newer-than-the-model) | One clip and `clip-slot-and-post` |
 | Other nuts | `NutFlats`, `NutHeight` | Light grid, and the pause in the slicer | `nut-slot` |
 | Another ESP32 or clock board | **Nothing, if it fits the [module plate](#another-esp32-or-clock-board).** Otherwise the post sizes | The wiring, and the tray if you move posts | The module plate, or the tray, one hour |
 | Other rubber feet | `FootSize`, `FootThickness` | Case only | Nothing small. Measure your feet |

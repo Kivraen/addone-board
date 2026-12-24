@@ -21,7 +21,7 @@ The parts, from front to back:
 | | |
 |---|---|
 | Finished size | 249 x 103 x 63 mm |
-| Printer needed | A bed of 256 x 256 mm or larger. For the acrylic front, it must also **change filament by itself**, such as a Bambu Lab printer with an AMS, because the light grid is printed in two colours. The [printed front](#printed) works without that |
+| Printer needed | A bed of 256 x 256 mm or larger. For the acrylic front, it must also **change filament by itself**, such as a Bambu Lab printer with an AMS, because the light grid is printed in two colours. The [printed front](#printed) works without that. **Your printer is smaller, such as an A1 mini?** Ask a friend, a makerspace or a print service before you buy the parts |
 | Filament | About 350 g of PETG, or 400 g with a printed front. [PLA also works](#petg-or-pla) |
 | Print time | About 12 hours on a Bambu Lab P1S |
 | Skills | Stripping and joining small wires, using a multimeter. [No soldering](#joining-the-wires) with the parts listed here |
@@ -123,20 +123,42 @@ Tax and shipping are extra. A printed front needs only filament. Many packs hold
 | Filament | 350 g | PETG: black for most parts, and a little white or translucent for the squares in the light grid | Bambu PETG [HF black](https://www.bestbuy.com/product/bambu-lab-1-75mm-petg-hf-filament-black/CZTZV9ZS24) and [Translucent clear](https://www.bestbuy.com/product/bambu-lab-1-75mm-petg-translucent-filament-clear/CZTZV9ZPZH), $18.99 each |
 | Polyimide (Kapton) tape | | Thin, heat-proof tape that does not conduct electricity. It covers the cut edge of the panel, so 5V and GND cannot touch | [1/2 in roll](https://www.amazon.com/dp/B0049KTIAU) |
 | Stick-on rubber feet | 4 | 12.7 mm (1/2 in) square or smaller, about 3 mm thick | [AUSTOR assortment](https://www.amazon.com/dp/B07CNQC695), $7.99. Check the height |
-| Lever connectors | 5 | WAGO 221 or the same type, 2-way (221-412), for 24 to 12 AWG. They join two wires without tools. Spare ones cover unused wire ends | [Pack of 10](https://www.homedepot.com/p/WAGO-221-Series-Lever-Nuts-2-Conductor-Wire-Splicing-Connector-24-12-AWG-10-Piece-221-412K007-000/334552890), $7.47 |
+| Lever connectors | 5, plus spares | WAGO 221 or the same type, 2-way (221-412), for 24 to 12 AWG. They join two wires without tools. **Buy more than five:** all five are in use, and each unused power wire of the panel needs [its own cover](#prepare-the-wires) | [Pack of 10](https://www.homedepot.com/p/WAGO-221-Series-Lever-Nuts-2-Conductor-Wire-Splicing-Connector-24-12-AWG-10-Piece-221-412K007-000/334552890), $7.47 |
 | Plug wires, 22 AWG | 3 | **22 AWG**, with a single female 2.54 mm push-on plug on one end or both, 30 cm or longer. They take 5V, GND and the data from the panel to the expansion board | [22 AWG with plugs](https://www.amazon.com/dp/B0CCV1LF31). Choose 1P and 30 cm or longer |
 | Signal wires | 6 | Female plug on both ends, 2.54 mm single plugs, 30 cm long. Four for the clock, two for the button | [ELEGOO set](https://www.amazon.com/dp/B01EV70C78), $6.98. Check the length |
 
 **Tools:** multimeter, wire stripper for 28 to 22 AWG, a 2.5 mm hex key for the M3 screws, a small screwdriver for the M2 screws (a small Torx for the ones in the list) and one for the screws on the button, scissors, and pliers or spanners for the nuts. For case B also a [drill](https://www.homedepot.com/p/BLACK-DECKER-20V-MAX-Lithium-Ion-Cordless-3-8-in-Drill-Driver-with-Battery-1-5Ah-and-Charger-LDX120C/203124591) and a [step drill up to 32 mm](https://www.amazon.com/dp/B0D69RW66Y), $32.95. A step drill is a cone-shaped bit that makes one hole wider step by step. Any drill that its shank fits will do.
 
-<details><summary><b>How to use a multimeter</b></summary>
+### How to use a multimeter
 
 You need two settings. Put the black lead in the socket marked **COM** and the red lead in the one marked **V** or **VΩ**. Never use the socket marked **A** here.
 
-- **Beep test: are two points connected?** Do this only with **no power** on the board. Turn the dial to the sound symbol. Touch the two tips together, and it beeps. Now touch the two points. A steady beep means they are connected.
+- **Beep test: are two points connected?** Do this only with **no power** on the board. Turn the dial to the sound symbol. Touch the two tips together, and it beeps. Now touch the two points. A steady beep means they are connected. It does not matter which tip goes where.
 - **Voltage: how many volts, and which wire is +?** Turn the dial to **DC volts**, a V with a straight line. If it has numbers, choose 20. Hold the red tip on one wire and the black tip on the other, and do not let the tips touch each other. The supply should read about 5. **A minus in front of the number** means that the red tip is on the − wire.
 
-</details>
+#### Where to put the tips
+
+- **On the LED panel:** on the back, each wire ends in a shiny dot of solder with a name printed beside it: **DIN**, **GND** or **5V**. Touch the dot, not the plastic around the wire. If glue covers it, scrape the glue off. For 5V and GND you can also use a dot with the same name elsewhere on the panel, because all 5V dots are joined, and all GND dots too. This does not work for DIN. **Never use the other end of the wire you are testing:** it always beeps, also when the wire is on the wrong dot.
+- **On the ESP32:** each pin comes through the board in a small ring of solder, with its name printed beside it. Hold the board with the metal box at the top and the USB socket at the bottom, facing you. On the 30-pin board in the list, **VIN** is then the last pin at the bottom **left**, and **3V3** the last one at the bottom **right**. The GND pins are one step above each of them. Read the printed name before you trust the place, because other boards differ.
+- **On the expansion board:** touch the metal pin itself. The tip must not touch two pins at once.
+
+### Buying outside the US
+
+The shop links are mostly American. Any part that matches the "must have" column works, so look for the same words and compare every size. For the supply, there are [links for other countries](#the-power-supply).
+
+| Part | Words to search for | Take care |
+|---|---|---|
+| LED panel | WS2812B matrix 8x32 flexible, 5 V | 320 x 80 mm, 10 mm between lights |
+| ESP32 with expansion board | ESP32 DevKit V1 30 pin, with HW-777 or "30 pin expansion board" | Look-alikes for 38 pins do not fit |
+| Clock | DS3231 AT24C32 module, blue | It has a holder for a CR2032. [Its screw holes must fit the tray](#put-the-parts-together), or use the module plate |
+| Button | 22 mm momentary push button, screw terminals | The thread must suit [your case](#the-button) |
+| Power socket | DC socket 5.5 x 2.1 mm, panel mount, 12 mm, with wires | 3 A or more. Not 5.5 x 2.5 mm |
+| Lever connectors | WAGO 221-412 | A hardware store usually has them |
+| Plug wires | Dupont wires female, 22 AWG | 22 AWG is about 0.33 mm². 0.34 or 0.5 mm² is right, 0.14 or 0.25 mm² is too thin |
+| Acrylic front | cast acrylic, transparent gray, 3 mm, laser cut | Send [the DXF](front/front-acrylic.dxf) |
+| Glue | neutral-cure silicone, clear | Not acetic: that kind smells of vinegar |
+
+We have not ordered from shops outside the US.
 
 ### Joining the wires
 
@@ -300,10 +322,6 @@ Check these before you print or cut anything, while you can still send parts bac
 
 ## 2. Print the case
 
-> **⚠ Don't print the light grid yet (24 December 2026).** In our files a thin wall closes the 34 small channels along the two long edges of the light grid. They were open in the original design. This is about plates 5 and 6 of the Bambu Studio project, every `light-grid` file, and the grid in the STEP and Fusion files. Corrected files are coming, and this note goes away with them. You can print all the other parts now.
->
-> **Printed it already?** You can probably save it. On the back, where the LED panel goes, each channel ends 0.5 mm before the edge. Before the panel goes in, cut that thin wall away at all 34 places with flush cutters or a sharp knife, 1.6 mm wide and 1.5 mm deep. Eight more channels end at a screw post. Leave those as they are: they were closed in the original design too. Cut away from your hand. This is read from the model, nobody has tried it.
-
 ### Try the fit first
 
 The case takes almost five hours, so first check that the button and socket you bought fit. [These five small STL files](print/fit-test) are pieces cut out of the real parts. Print the ones you need with [these settings](#settings).
@@ -333,7 +351,7 @@ Open [addone-bambu-studio.3mf](print/addone-bambu-studio.3mf) **as a project**, 
 
 So for this guide, print plates **1, 3, 4 and 5**.
 
-1. **Start with plates 4 and 3**, because they are small. Slide the clips into the empty tray to see if they fit.
+1. **Start with plates 4 and 3**, because they are small. Take the supports and the brim off one clip, then slide it into the empty tray, narrow end of its foot first, and press at the foot. It should be a firm fit. Stop if the plastic turns white or the slot spreads.
 2. [Choose the case](#the-button) that suits your button, and [try the button and socket](#try-the-fit-first) before you print it.
 3. For plate 5, filament 1 is dark and filament 2 is translucent. The printer changes filament by itself, so you need an AMS. **Have the four M3 nuts ready before you start**, because they go in [during this print](#the-nuts-go-in-during-the-print).
 4. Take off the supports: in the case's button opening or pocket, in the step around the power hole, in the four feet squares, and under each clip. Do not press on the thin skin over the pocket of case B.
@@ -341,7 +359,7 @@ So for this guide, print plates **1, 3, 4 and 5**.
 
 ![Supports in green and brim in orange](images/support-preview.png)
 
-The case is 249 mm long. Keep it in the middle of the plate and leave its brim off. For another Bambu Lab printer, choose it at the top left and check that the pause is still there. The A1 mini is too small.
+The case is 249 mm long. Keep it in the middle of the plate and leave its brim off. For another Bambu Lab printer, choose it at the top left and check that the pause is still there. The A1 mini is too small: ask a friend, a makerspace or a print service.
 
 #### The nuts go in during the print
 
@@ -389,6 +407,8 @@ Print one of each, and six wire clips. Every file already lies the right way dow
 
 - **For an acrylic front, print the two-colour grid.** It is plate 5 of the project. In the separate file, use black for `grid` and translucent or white filament for `white-squares`. The squares are only 0.4 mm thick, and share their layers with the grid, so you need a printer that changes filament by itself. Both filaments must be the same type: two PETG or two PLA. PETG and PLA do not stick to each other.
 - **For the printed front, print the grid without squares.** That front has its own thin face over each light.
+
+**Look at the back of the grid.** Along each long edge, 17 small channels must be open to the outside, 34 in all. Eight more end at the tabs that go into the case. They are closed on purpose, so leave those. Each is 1.6 mm wide and 1.5 mm deep. You can see them in [this picture](images/nut-pause.png). **Files downloaded up to 25 December 2026 may have a thin wall across each of them.** If you printed one of those, cut the 34 walls away before the panel goes in, or print the grid again. Lay the grid flat on a table. Flush cutters are safer than a knife. With a knife, cut away from your hand. Nobody has tried the cutting yet.
 
 ### Settings
 
@@ -473,7 +493,7 @@ The numbers are the ones in [the wiring table](#connect-the-wires).
 3. **Learn the lever connectors.** Strip 11 mm of the wire. Lift the lever, push the wire all the way in, and close the lever. Put one wire in each opening, and pull it gently to check. **The panel plug's 5V and GND wires must be 22 AWG or thicker**, because they carry the power for the whole board. The size is often printed on the wire or named in the listing. If they are thinner, or you cannot find out, get a plug with 22 AWG wires.
 4. **Add the plugs to the panel's wires.** Join a plug wire to each of these: the middle pair's 5V in connector **C** (wire 6), the middle pair's GND in **D** (wire 7), and the DIN wire in **E** (wire 5). **C and D belong on the pair in the middle of the panel, not on the plug at the DIN end.** Go by the letters printed on the panel.
 5. **Make the wires long enough.** You must be able to lay the open grid beside the case later, so plan 30 cm for the button and for the power socket. The socket's wires have bare ends for connectors A and B. If they are too short, add a piece of 22 AWG wire with a spare lever connector, after they are through the hole and the nut.
-6. **Cover the panel's unused wires.** The DOUT plug is gone with the piece you cut off, but some panels have more pairs of 5V and GND. All are joined inside the panel, so **unused pairs are live when the board is on**. Put every unused 5V, GND and DOUT end **alone** in a spare lever connector.
+6. **Cover the panel's unused wires.** The DOUT plug is gone with the piece you cut off, but some panels have more pairs of 5V and GND. All are joined inside the panel, so **unused pairs are live when the board is on**. Put every unused 5V, GND and DOUT end **alone** in a spare lever connector. None left? Cut the bare metal off and cover the end with heat-shrink or several layers of electrical tape, each wire on its own.
 7. **Connect the button.** With the multimeter, find the two contacts that beep **only while you press**. They are often marked C and NO. Leave any others empty. Strip 15 mm of each button wire, twist it, fold it double, and clamp it under the screw of one contact. No loose strand may touch the other screw. Pull gently.
 8. **Find + and − on the socket.** Hold the bare ends of its two wires apart. Plug the supply into the loose socket, with nothing else connected. Measure which wire is +. It must read 4.75 to 5.25 V. Unplug, and mark +. Do not trust the colours. If your socket has tabs instead of wires, measure the tabs, unplug, and only then solder: red to +, black to −. Cover each tab with heat-shrink, also a third one that stays empty.
 9. **Label three plugs** from the panel: **5V** (wire 6), **GND** (wire 7) and **GPIO 5** (wire 5). On this first build they stay off until the software is installed and you have measured the power. On a finished board they stay on, [also with USB](#if-you-ever-need-usb-again).
@@ -579,7 +599,7 @@ The same connections as a schematic:
 
 **Now connect the clock (wires 10 to 13), the button (8 and 9) and the power (1 to 4), in this order. Leave wires 5, 6 and 7 off**, with their plugs apart and touching nothing. They wait for the [first power-on](#first-power-on), after you have measured the power. **The supply stays out of the wall too.**
 
-Check + and − twice. Leave enough wire to lay the front half beside the case. Put loose wires in the clips. **Do not close the case yet**, because it has no opening for USB.
+Leave enough wire to lay the front half beside the case. Put loose wires in the clips. **Do not close the case yet**, because it has no opening for USB.
 
 ### Without an expansion board
 
@@ -604,6 +624,27 @@ The clock's VCC goes straight to the ESP32's 3V3 pin. The panel's middle pair go
 > **📐 Worked out in the 3D model.** With boards of these sizes there is over 12 mm free behind the pins.
 
 ## 4. Connect it to a computer
+
+### Check everything before the first power
+
+Do this with **USB and the supply unplugged**, and before you connect either of them. You have done most of it on the way. This is the whole list in one place. If one line is not right, stop there and find out why.
+
+[How to use a multimeter](#how-to-use-a-multimeter). "Beep" means a steady beep. A short one that stops at once does not count.
+
+- [ ] **Panel:** 5V and GND do **not** beep together. The cut edge is taped on both sides.
+- [ ] **5V pin:** the pin you marked on the expansion board beeps with the ESP32's VIN, and **not** with 3V3.
+- [ ] **GND pin:** the pin beside it beeps with the ESP32's GND.
+- [ ] **Between those two pins:** no beep.
+- [ ] **Yellow jumper:** the V pin beside D21 beeps with 3V3, and **not** with VIN.
+- [ ] **Power wires:** wire 3 beeps with the panel's 5V, and wire 4 with its GND.
+- [ ] **Socket:** the wire you marked **+** is in connector A together with wire 3. The other one is in B with wire 4.
+- [ ] **Button:** wires 8 and 9 beep together only while you press.
+- [ ] **Covers:** the other three pins of the power block's inner row and every unused wire of the panel are covered, each on its own. No bare copper shows at a connector.
+- [ ] **Wires 5, 6 and 7** are off the expansion board, and their plugs touch nothing.
+
+The plug of wire 6 gets its own check later, in [First power-on](#first-power-on), when you connect it.
+
+### Plug in USB
 
 The case is open, and the front half lies beside it.
 
@@ -662,7 +703,7 @@ The board also works alone, with no account and no server of ours. You then get 
 USB is out. The case is still open, with the front half beside it.
 
 1. Check that every unused wire of the panel is covered. With nothing plugged in, use the multimeter to check that 5V and GND are **not** connected to each other.
-2. Take the socket's wires out of the lever connectors and hold them apart. Plug in the supply and check that you read 4.75 to 5.25 V, with + on the red wire. Unplug.
+2. Take the socket's wires out of the lever connectors and hold them apart. Plug in the supply and check that you read 4.75 to 5.25 V, with + on the wire you marked, which goes into connector **A**. Unplug.
 3. Put the socket's wires back, so the supply feeds the panel. The panel's middle pair (wires 6 and 7) is still off the expansion board. Hold its ends apart. Plug in, and unplug at once if anything gets hot or smells. Measure at the middle pair: again 4.75 to 5.25 V. **Mark which wire is +.** Colours differ between panels, and the wrong way round destroys the ESP32. Unplug.
 4. Connect the last three wires, still unplugged:
    1. Plug the middle pair's + (wire 6) onto the 5V pin you marked, and its − (wire 7) onto the GND pin beside it.
@@ -912,8 +953,9 @@ You choose one of two ways to show your days, in the setup page, the app or the 
 - The button has a hole through a 10.4 mm wall (case A) or a closed wall to drill (case B). Before, it was a pocket.
 - The window for the light sensor is closed.
 - The screw posts are rounder, and longer on the light grid.
-- The wire clips are new.
+- The wire clips are new. Their foot was made a little wider on 24 December 2026, so they hold tighter in the tray.
 - Two shallow recesses on the outside, at the back and on one side, are filled.
+- The 34 channels along the long edges of the light grid are open, as in the earlier version. They were closed by mistake in our files up to 25 December 2026.
 
 The outside size, the front opening, the 168 light squares, the four case screws and the tabs that hold the tray are the same. We compared two versions of the model, and do not know which version each board in the photos was printed from.
 
@@ -963,6 +1005,7 @@ The model is parametric: change one number, and the parts that depend on it foll
 - [cad/addone.step](cad/addone.step) is the safe choice for now. It opens in Fusion, FreeCAD, Onshape and others, but has no parameters.
 - [cad/addone-fusion.f3d](cad/addone-fusion.f3d) is the Fusion design with the parameters. We removed a private folder name from it, and **nobody has opened the edited file yet**.
 - [source/build_print_files.py](source/build_print_files.py) turns a changed STEP file back into print files. The Bambu Studio project does not change with it. Replace the parts there by hand.
+- **The wire clips to print are newer than the model.** The Fusion and STEP files still have the first clip, with a slimmer foot that sits looser. [CHANGE-THE-MODEL.md](CHANGE-THE-MODEL.md#the-wire-clips-are-newer-than-the-model) has the numbers.
 
 If you improve something or find a mistake here, please tell us in [Discussions](../../../discussions).
 
