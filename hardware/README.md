@@ -127,7 +127,7 @@ Tax and shipping are extra. A printed front needs only filament. Many packs hold
 | Plug wires, 22 AWG | 3 | **22 AWG**, with a single female 2.54 mm push-on plug on one end or both, 30 cm or longer. They take 5V, GND and the data from the panel to the expansion board | [22 AWG with plugs](https://www.amazon.com/dp/B0CCV1LF31). Choose 1P and 30 cm or longer |
 | Signal wires | 6 | Female plug on both ends, 2.54 mm single plugs, 30 cm long. Four for the clock, two for the button | [ELEGOO set](https://www.amazon.com/dp/B01EV70C78), $6.98. Check the length |
 
-**Tools:** multimeter, wire stripper for 28 to 22 AWG, a 2.5 mm hex key for the M3 screws, a small screwdriver for the M2 screws (a small Torx for the ones in the list) and one for the screws on the button, scissors, and pliers or spanners for the nuts. For case B also a [drill](https://www.homedepot.com/p/BLACK-DECKER-20V-MAX-Lithium-Ion-Cordless-3-8-in-Drill-Driver-with-Battery-1-5Ah-and-Charger-LDX120C/203124591) and a [step drill up to 32 mm](https://www.amazon.com/dp/B0D69RW66Y), $32.95. A step drill is a cone-shaped bit that makes one hole wider step by step. Any drill that its shank fits will do.
+**Tools:** multimeter, wire stripper for 28 to 22 AWG, a 2.5 mm hex key for the M3 screws, a small screwdriver or hex key that fits your M2 screws (a small Torx for the ones in the list), a small screwdriver for the screws on the button, scissors, and pliers or spanners for the nuts. Also painter's tape and a marker, to mark the panel's cut and the button hole, and a small hook or pick, to clean out print supports. For case B also a [drill](https://www.homedepot.com/p/BLACK-DECKER-20V-MAX-Lithium-Ion-Cordless-3-8-in-Drill-Driver-with-Battery-1-5Ah-and-Charger-LDX120C/203124591) and a [step drill up to 32 mm](https://www.amazon.com/dp/B0D69RW66Y), $32.95. A step drill is a cone-shaped bit that makes one hole wider step by step. Any drill that its shank fits will do.
 
 ### How to use a multimeter
 
@@ -179,7 +179,11 @@ The currents are worked out, not measured. **We recommend the lever connectors f
 **Other ways that work:**
 
 - **Crimp your own plugs.** You put a push-on plug straight onto the panel's wires 5, 6 and 7, so C, D and E are not needed. It takes a crimper for small "Dupont" plugs, such as [this Preciva kit](https://www.amazon.com/dp/B0F485CN38), $33.99, for 28 to 16 AWG. A normal crimper for car or house wiring does not fit these plugs. Try a few on spare wire first, because a bad crimp looks fine and comes loose later.
-- **Solder**, with heat-shrink over each joint. It is as good as the lever connectors if you have done it before.
+- **Heat-shrink crimp connectors.** They can take the place of C, D and E. Keep lever connectors for A and B: you measure there, and crimped joints would tie the front half to the case for good. You need a crimper made for them, because the small one for Dupont plugs does not fit, and a heat gun. **The size must fit both wires:** red is usually for [22 to 18 AWG](https://www.lawsonproducts.com/products/butt-connector-22-to-18-awg-red-92822), so it fits 22 AWG wire. Blue is for [thicker wire, 16 to 14 AWG](https://www.lawsonproducts.com/products/butt-connector-16-to-14-awg-blue-1145786), and a thin wire can slip out of it.
+  - **They do not open again**, so check which wire is which before you crimp.
+  - Pull each joint before you shrink it: no wire may move.
+  - Keep the hot air away from the panel, the printed parts and the clock's battery.
+- **Solder**, with heat-shrink over each joint. It is as good as the lever connectors if you have done it before. Leave A and B in lever connectors at least until the [first power-on](#first-power-on) has passed, because you open them and measure there.
 
 **You do need to solder** if your panel comes without wires, if your button or socket has bare tabs, or if a wire is thinner than 24 AWG, which is too thin for the lever connectors. Then add rosin-core solder and heat-shrink to your list.
 
@@ -241,7 +245,7 @@ There are two cases. They differ only at the button. **Buy the button first, and
 
 - **22 mm button with a nut:** a nut that is narrower than 25 mm goes into the pocket and holds the thin part. A wider nut rests on the full 10.4 mm wall, so the thread must be long enough for that, as in case A.
 - **24 mm snap-in button:** one for panels of 2.4 mm, such as the [Sanwa OBSF-24](https://paradisearcadeshop.com/collections/joystick-ball-tops-bat-tops/products/sanwa-obsf-24-snap-in-button-black), $2.60, made for panels of 2 to 4 mm. It has no nut. **📐 Worked out in the 3D model.** We have not tried its clips in the 25 mm pocket.
-- **Drill it while the case is empty:** a small pilot hole at the dent, from outside. Then widen it with a step drill to the size of your button, slowly, so the plastic does not melt or crack. The hole must stay smaller than the button's rim. Stop often and try the button. Brush out all the plastic.
+- **Drill it while the case is empty:** a small pilot hole at the dent, from outside. Painter's tape over the spot protects the surface, and you can draw the hole on it with a marker. Then widen it with a step drill to the size of your button, slowly, so the plastic does not melt or crack. The hole must stay smaller than the button's rim. Stop often and try the button. Brush out all the plastic.
 
 **Case A.** The hole is 22.4 mm wide and the wall is 10.4 mm thick:
 
@@ -356,7 +360,7 @@ So for this guide, print plates **1, 3, 4 and 5**.
 1. **Start with plates 4 and 3**, because they are small. Take the supports and the brim off one clip, then slide it into the empty tray, narrow end of its foot first, and press at the foot. It should be a firm fit. Stop if the plastic turns white or the slot spreads.
 2. [Choose the case](#the-button) that suits your button, and [try the button and socket](#try-the-fit-first) before you print it.
 3. For plate 5, filament 1 is dark and filament 2 is translucent. The printer changes filament by itself, so you need an AMS. **Have the four M3 nuts ready before you start**, because they go in [during this print](#the-nuts-go-in-during-the-print).
-4. Take off the supports: in the case's button opening or pocket, in the step around the power hole, in the four feet squares, and under each clip. Do not press on the thin skin over the pocket of case B.
+4. Take off the supports: in the case's button opening or pocket, in the step around the power hole, in the four feet squares, and under each clip. A small hook or pick gets out what your fingers cannot reach. Do not press on the thin skin over the pocket of case B.
 5. Trim the brim around each clip's foot, so it slides into the tray.
 
 ![Supports in green and brim in orange](images/support-preview.png)
@@ -463,7 +467,7 @@ It shows case A, with the button hole open. It puts the clips in after the tray,
 ![Cut after column 21, counting from the DIN end](images/panel-cut.png)
 
 1. Look at the arrows once more. With the lights facing you and the DIN end on the left, the first light must be at the **top left**.
-2. Count 21 columns **from the DIN end** and mark a straight line halfway between columns 21 and 22. It is 210 mm from the DIN end.
+2. Count 21 columns **from the DIN end** and mark a straight line halfway between columns 21 and 22. It is 210 mm from the DIN end. A strip of painter's tape along the line gives you a straight edge, and a marker shows up well on it. Peel it off after the cut.
 3. Check both sides along the line. If a part or a soldered wire sits on it, stop.
 4. Cut along the line with sharp scissors. **Keep the end with DIN.** You do not need the other piece.
 
@@ -512,7 +516,7 @@ A loose or thin power wire can get hot. Please do all of these:
 - **Use a 5 V 3 A supply**, or a bigger one with a [3 A fuse](#the-power-supply).
 - **Keep the clock on 3V3.** 5 V can damage the ESP32.
 - **Leave no loose wire ends.** Cover every unused 5V, GND or other wire end on its own.
-- **Join power wires only in lever connectors or with solder** covered by heat-shrink. Do not twist and tape. No bare copper may show outside a lever connector.
+- **Join power wires only in lever connectors, or with solder** covered by heat-shrink. For wires 6 and 7, [crimp connectors of the right size](#joining-the-wires) work too. Do not twist and tape. No bare copper may show outside a joint.
 - **If you change the firmware, do not raise `kLedCurrentLimitMa`.** It limits the current for the lights, and the socket and wires here are not made for more.
 - **Use only AddOne firmware with this supply.** It keeps the lights dim enough to need about 1.5 A at most (worked out, not measured). With another program they could ask for about 10 A. That overloads the wires and the supply.
 - **Never run the clock on 5V.** Many blue "ZS-042" boards then try to charge the battery, which is dangerous with a normal CR2032. On 3.3 V there is little or no charging. To be sure, remove the small resistor marked **201** from the clock board. [Read about the problem](https://forum.arduino.cc/t/ds3231-cr2032-vs-lir2032-warning-is-your-module-killing-the-battery/557346).
@@ -740,6 +744,11 @@ Do this only when everything works.
    ![The front half goes into the case](images/step-4-insert.jpg)
 
 3. **Screws.** Put the four M3 x 50 screws in from the back and tighten them a little at a time. Stop when they are snug.
+
+   **Take your time here.** In the build we filmed, these four took about nine minutes. Each screw crosses 40 mm of open space before it meets its hole, and the hole is as narrow as the screw. This should help. **📐 Worked out in the 3D model:**
+   - Lay the case on its face, so the screws hang straight down. Put something soft and flat, about 5 mm thick, under the grid. Otherwise the front half sinks toward the table, and the screws do not reach the nuts.
+   - Start all four before you tighten one. Turn gently and feel for the hole.
+   - It turns stiffly in the plastic just before the nut. If it stops hard or goes in crooked, take it out and start again.
 
    ![Four screws go in from the back](images/step-5-screws.jpg)
 

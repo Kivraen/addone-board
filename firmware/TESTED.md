@@ -98,12 +98,13 @@ Same code as the release, with throwaway signature keys and the simulator's serv
 - A signed version that crashes at the start: it started, crashed, and the board went back to 2.2.1 by itself with its days. The simulator hung at the restart into it, so its boot record was set back to "new" and the board started cold.
 - While restarting into an update, the simulator sometimes crashed in its own network task or in the light driver, which it replaces only in part (1.0.0 and 2.2.1). Both are repaired in `test/sim`. Not seen on a real board.
 
-## 2.2.1 on real boards (2026-12-24)
+## 2.2.1 on real boards (since 2026-12-24)
 
 - The small file (signed, SHA-256 `af82b054...`) over the internet to a self-built board in an account: confirmed, and ten minutes later still on 2.2.1 with the same days and settings.
 - The full file for USB (built by GitHub, not signed, SHA-256 `ddbeaa08...`). It is the file under Releases. Over USB on the same board without erasing, together with the large slot layout: it started as 2.2.1 and connected, and after about six minutes and one restart all 169 days, the settings, the account and the chosen art were the same.
 - The signed full file (SHA-256 `bd722230...`), which boards get over the internet, is the same source with a slightly older Arduino core. It ran on the simulated board only.
-- Not tried on a real board: a button press, a setup from empty and longer running with the full file, an update with the signed full file, and cancelling a Wi-Fi reset with a press.
+- A setup from empty (large slots): the board joined its account and sent its first reports. Nobody noted what the lights showed.
+- Not tried on a real board: a button press and longer running with the full file, an update with the signed full file, and cancelling a Wi-Fi reset with a press.
 
 ## 2.1.3 on a real board (2026-12-23)
 
@@ -168,10 +169,11 @@ A self-built board in an account, on USB, with the small file and the old slot l
 - A change made in the app while the board is off: it was not seen arriving on a real board, because the next change replaced it after 14 seconds.
 - With 2.2.0: a new day while the art is on.
 - The Wi-Fi rule of 2.2.1 with a real radio: a network saved with a password is not joined when it is open. The simulator only copies the rule. To try: a second access point with the same name and no password; a board saved with a password for an open network (it should stay off that network and say so in the USB log).
-- The signature check of 2.2.1 on updates from the server (see the simulated boards above).
+- The signature check of 2.2.1 refusing a file from the server (see the simulated boards above).
 
 ## Known limits
 
+- After a network fault a board can take hours to come back online by itself. Unplug it for a moment and plug it in again. The days are on the board and stay. Read in the code of 2.2.1, not seen on a board.
 - Up to 2.2.0, Wi-Fi setup opened with a 5-second hold stays open on a board in an account, also after unplugging (five blue dots). To close it, go through "Wi-Fi and recovery" in the app with the same Wi-Fi. From 2.2.1, one press closes it.
 - From 2.2.1, WEP routers don't work, and a board saved with a password for a network that has none goes offline after the update. Way out: hold the button 5 seconds and enter the Wi-Fi again without a password.
 - After a firmware file is uploaded, holding the button does not cancel it. Without a press the board drops it after 3 minutes.
