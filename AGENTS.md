@@ -84,9 +84,10 @@ You cannot see the wiring. Go one step at a time, ask what the multimeter shows,
 - **5 V on a 3.3V pin destroys the ESP32.** Both sit in the same row on the expansion board. Check with the power off that the pin beeps with VIN and not with 3V3.
 - **Joints A and B, on the supply's side, stay in lever connectors**: people measure there before the first power. Crimp connectors are only for C, D and E, in the size of the wire (red is usually for 22 to 18 AWG, blue is for thicker wire). They do not open again, so check which wire is which first, and pull each joint: no wire may move.
 - **The clock runs on 3V3**, never 5V: many clock boards would charge a battery that must not be charged.
+- **The dark front is glued to the light grid, not to the case**, and only after everything works. Up to 26 December 2026 the guide said the case. Such a board opens only after that glue is cut, so ask where the glue is before you tell someone to take the four back screws out.
 - **A 5 V supply of 3 A**, or a bigger one with a 3 A fuse. 9 V and 12 V supplies can have the same plug.
 - **Do not raise the power limit or the brightness** in `firmware/include/config.h` without working out the supply, the wires and the heat again. All lights at full power need about 10 A.
-- Nobody has measured the heat of a full board in a closed case. Keep the guide's warning about not leaving it alone.
+- Nobody has measured the heat of a full board in a closed case. Keep the guide's warning about not leaving it alone. It holds until the board has been full once, after about 21 weeks, and has stayed cool.
 
 ## Sending a change back
 

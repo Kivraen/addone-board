@@ -160,7 +160,7 @@ A self-built board in an account, on USB, with the small file and the old slot l
 
 - The self-help of 2.2.0 above: a new version going back because the server refuses it, the restart of a stuck board, and the one restart in the night. The list to try: Part E of `tools/bench-setup/CHECKLIST.md`.
 - A board in an account, started over with the 12-second hold and then used without the account; adding it from a second account, which should be refused; and the full erase by button, which should give a new ID.
-- Power going away for more than a few seconds, and in the middle of an update. How long the clock chip keeps the time depends on its battery.
+- Power going away for more than a few minutes, and in the middle of an update. How long the clock chip keeps the time depends on its battery.
 - Running for days or weeks. The final version ran only for a short test.
 - A board built from the build guide, start to finish. A board without the light sensor.
 - Edge, Firefox and Android phones.

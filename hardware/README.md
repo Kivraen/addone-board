@@ -68,7 +68,7 @@ One flat piece of dark, see-through acrylic. You see the lights through it, and 
 
 **How to order it**
 
-1. Find a shop that laser cuts acrylic: a local plastics or sign shop, a makerspace, or an online service. [SendCutSend](https://sendcutsend.com/materials/acrylic) takes a DXF file and has gray acrylic in 3 mm. [Acme Plastics](https://acmeplastics.com/gray-cut-to-size-acrylic-sheet-cast) cuts transparent gray sheets to size, but its order form starts at 1/2 in (12.7 mm) corners, so ask for 10 mm. We have not ordered from either.
+1. Find a shop that laser cuts acrylic: a local plastics or sign shop, a makerspace, or an online service. [SendCutSend](https://sendcutsend.com/materials/acrylic) takes a DXF file and has gray acrylic in 3 mm. It ships only to the US and Canada. [Acme Plastics](https://acmeplastics.com/gray-cut-to-size-acrylic-sheet-cast) cuts transparent gray sheets to size, but its order form starts at 1/2 in (12.7 mm) corners, so ask for 10 mm. We have not ordered from either.
 2. Send the DXF. Its unit is the millimetre, so check that their page shows 237 x 91 mm, and not inches.
 3. Ask for **transparent** gray, not opaque. Shades differ, and only Plasticast 834 is known to look right. For another one, ask for a sample first and hold it over a lit LED.
 4. Leave the protective film on until you assemble the board.
@@ -111,21 +111,21 @@ Tax and shipping are extra. A printed front needs only filament. Many packs hold
 |---|---|---|---|
 | LED panel | 1 | WS2812B, 5 V, 8 rows, 10 mm between lights, thin and flexible, 320 x 80 mm. You cut it to 21 columns [before you wire it](#cut-the-panel-first). It needs wires already attached at the DIN end, and a second pair for 5V and GND near the middle. **A plug with loose wires usually comes with it. Keep it**, and check that its 5V and GND wires are 22 AWG or thicker, because all the power goes through them | [BTF-Lighting 8x32](https://www.amazon.com/dp/B088BTXHRG), $17.99. [Two](https://www.amazon.com/dp/B09XWR1Y5K) cost $29.99 |
 | ESP32 with expansion board | 1 set | **ESP32:** 30-pin "DevKit V1" type, classic ESP32 (WROOM-32), 4 MB flash, USB, pins already fitted. **Not** S2, S3, C3 or C6. **Expansion board:** for a 30-pin ESP32, marked **HW-777**, with a separate block of 5V, 3.3V and GND pins. [Compare it with the photo](#the-esp32-and-its-expansion-board) first | **Original:** [AITRIP set](https://www.amazon.com/dp/B0B82BBKCY), $8 each, sold as two sets for $15.99 |
-| Clock | 1 | DS3231 module that runs on 3.3 V, plus its coin battery | **Original:** [blue DS3231 boards](https://www.amazon.com/dp/B09SHRWHQ3), five for $17.99. [CR2032 batteries](https://www.amazon.com/dp/B08ML4X69J), 20 for $8.99 |
-| Button | 1 | Goes back up when you let go (momentary), closes a contact while pressed. **Choose it together with the case.** [See below](#the-button) | **Original:** [Gebildet 22 mm, black, without light](https://www.amazon.com/dp/B0CBRF6H8N), two for $9.99 |
+| Clock | 1 | DS3231 module that runs on 3.3 V, plus its coin battery, a **CR2032**. A CR2025 is thinner and makes bad contact | **Original:** [blue DS3231 boards](https://www.amazon.com/dp/B09SHRWHQ3), five for $17.99. [CR2032 batteries](https://www.amazon.com/dp/B08ML4X69J), 20 for $8.99 |
+| Button | 1 | Goes back up when you let go (momentary). One that locks does not work. Closes a contact while pressed. **Choose it together with the case.** [See below](#the-button) | **Original:** [Gebildet 22 mm, black, without light](https://www.amazon.com/dp/B0CBRF6H8N), two for $9.99 |
 | Power socket | 1 | Round DC socket 5.5 x 2.1 mm for a 12 mm hole, with a nut, rated for 3 A or more. [See below](#the-power-socket) | **Original:** [JAMHER with wires, 5 A](https://www.amazon.com/dp/B0G324BGLL), eight for $9.99 |
-| Power supply | 1 | 5 V DC, 3 A, safety certified, with a 5.5 x 2.1 mm plug that fits the socket. [See below](#the-power-supply) | US: [Mean Well GST18U05-P1J](https://trcelectronics.com/products/mean-well-gst18u05-p1j), $18.07, UL listed. [Other countries](#the-power-supply) |
+| Power supply | 1 | 5 V DC, 3 A, safety certified, with a 5.5 x 2.1 mm plug that fits the socket, **not 5.5 x 2.5 mm**. [See below](#the-power-supply) | US: [Mean Well GST18U05-P1J](https://trcelectronics.com/products/mean-well-gst18u05-p1j), $18.07, UL listed. [Other countries](#the-power-supply) |
 | M3 x 50 mm screws | 4 | Socket head, head no wider than 5.5 mm | [50 screws and nuts](https://www.amazon.com/dp/B0FS1Q2JQZ), $6.99 |
 | M3 nuts | 4 | Standard hex, 5.5 mm across, 2.4 mm thick | In the pack above |
 | M2 screws for plastic | 7 | 6 mm long, self-tapping. 8 mm fits too. Four for the expansion board, three for the clock | [25 screws](https://www.zoro.com/zoro-select-screw-thd-roll-m2x091x6mm-l-pk25-1pu81/i/G1205994/), $9.39, for a small Torx screwdriver |
 | Acrylic front | 1 | [Cut to order](#acrylic-like-the-original), or [print one](#printed) | See [the front](#choose-a-front) |
 | Glue | 1 small tube | Clear **neutral-cure** silicone. For the front and the lever connectors. No super glue: it can leave a white haze on acrylic | [ASI 388, 2.8 oz](https://www.amazon.com/dp/B0063U2RT8) |
 | Filament | 350 g | PETG: black for most parts, and a little white or translucent for the squares in the light grid | Bambu PETG [HF black](https://www.bestbuy.com/product/bambu-lab-1-75mm-petg-hf-filament-black/CZTZV9ZS24) and [Translucent clear](https://www.bestbuy.com/product/bambu-lab-1-75mm-petg-translucent-filament-clear/CZTZV9ZPZH), $18.99 each |
-| Polyimide (Kapton) tape | | Thin, heat-proof tape that does not conduct electricity. It covers the cut edge of the panel, so 5V and GND cannot touch | [1/2 in roll](https://www.amazon.com/dp/B0049KTIAU) |
+| Polyimide (Kapton) tape | | Thin, heat-proof tape that does not conduct electricity. Never metal tape, such as aluminium. It covers the cut edge of the panel, so 5V and GND cannot touch | [1/2 in roll](https://www.amazon.com/dp/B0049KTIAU) |
 | Stick-on rubber feet | 4 | 12.7 mm (1/2 in) square or smaller, about 3 mm thick | [AUSTOR assortment](https://www.amazon.com/dp/B07CNQC695), $7.99. Check the height |
 | Lever connectors | 5, plus spares | WAGO 221 or the same type, 2-way (221-412), for 24 to 12 AWG. They join two wires without tools. **Buy more than five:** all five are in use, and each unused power wire of the panel needs [its own cover](#prepare-the-wires) | [Pack of 10](https://www.homedepot.com/p/WAGO-221-Series-Lever-Nuts-2-Conductor-Wire-Splicing-Connector-24-12-AWG-10-Piece-221-412K007-000/334552890), $7.47 |
 | Plug wires, 22 AWG | 3 | **22 AWG**, with a single female 2.54 mm push-on plug on one end or both, 30 cm or longer. They take 5V, GND and the data from the panel to the expansion board | [22 AWG with plugs](https://www.amazon.com/dp/B0CCV1LF31). Choose 1P and 30 cm or longer |
-| Signal wires | 6 | Female plug on both ends, 2.54 mm single plugs, 30 cm long. Four for the clock, two for the button | [ELEGOO set](https://www.amazon.com/dp/B01EV70C78), $6.98. Check the length |
+| Signal wires | 6 | Female plug on both ends, 2.54 mm single plugs, four for the clock, 20 cm or longer, and two for the button, 30 cm or longer | [ELEGOO set](https://www.amazon.com/dp/B01EV70C78), $6.98. Its maker says about 20 cm, so that is right for the clock but too short for the button. For the button, use two more of the 22 AWG wires above |
 
 **Tools:** multimeter, wire stripper for 28 to 22 AWG, a 2.5 mm hex key for the M3 screws, a small screwdriver or hex key that fits your M2 screws (a small Torx for the ones in the list), a small screwdriver for the screws on the button, scissors, and pliers or spanners for the nuts. Also painter's tape and a marker, to mark the panel's cut and the button hole, and a small hook or pick, to clean out print supports. For case B also a [drill](https://www.homedepot.com/p/BLACK-DECKER-20V-MAX-Lithium-Ion-Cordless-3-8-in-Drill-Driver-with-Battery-1-5Ah-and-Charger-LDX120C/203124591) and a [step drill up to 32 mm](https://www.amazon.com/dp/B0D69RW66Y), $32.95. A step drill is a cone-shaped bit that makes one hole wider step by step. Any drill that its shank fits will do.
 
@@ -159,6 +159,12 @@ The shop links are mostly American. Any part that matches the "must have" column
 | Plug wires | Dupont wires female, 22 AWG | 22 AWG is about 0.33 mm². 0.34 or 0.5 mm² is right, 0.14 or 0.25 mm² is too thin |
 | Acrylic front | cast acrylic, transparent gray, 3 mm, laser cut | Send [the DXF](front/front-acrylic.dxf) |
 | Glue | neutral-cure silicone, clear | Not acetic: that kind smells of vinegar |
+| M3 screws and nuts | M3 x 50 socket head (DIN 912 or ISO 4762), M3 hex nuts (DIN 934) | Head no wider than 5.5 mm. Nut 5.5 mm across, 2.4 mm thick |
+| M2 screws | self-tapping screws for plastic, M2 x 6 | With a coarse, pointed thread, not a machine thread. 8 mm long fits too |
+| Signal wires | Dupont wires female to female, 2.54 mm | 30 cm for the button. 20 cm is enough for the clock |
+| Tape | polyimide or Kapton tape, about 12 mm wide | Must not conduct electricity |
+| Feet | stick-on rubber feet | 12.7 mm or smaller, about 3 mm thick |
+| Filament | PETG black, and PETG translucent or white, 1.75 mm | Both of the same type |
 
 We have not ordered from shops outside the US.
 
@@ -211,7 +217,7 @@ The currents are worked out, not measured. **We recommend the lever connectors f
 - **M3 screws and nuts:** pull the light grid and everything on it into the case, from the back.
 - **M2 screws:** hold the expansion board and the clock on the tray.
 - **Printed wire clips:** keep wires away from the lights and out of the gap when you close the case.
-- **Glue:** a few small dots hold the front in its frame and the lever connectors in place.
+- **Glue:** a few small dots hold the front on the light grid and the lever connectors in place.
 - **Rubber feet:** stop the board sliding when you press the button.
 - **Acrylic front:** dark, so you see only the lights that are on.
 
@@ -425,13 +431,13 @@ The Bambu Studio project has these filled in:
 - **Layers:** 0.2 mm for the case, 0.16 mm for the tray and clips. The light grid has a first layer of 0.2 mm and then 0.1 mm.
 - **Strength:** 3 walls, 5 top and 3 bottom layers, 15% infill. 0.4 mm nozzle.
 - **Supports:** normal, snug style. Only the case and the clips need them.
-- **Nuts in the light grid:** in another slicer, add a pause after the 7.5 mm layer, before the 7.6 mm one, and [put the nuts in there](#the-nuts-go-in-during-the-print).
+- **Nuts in the light grid:** only the Bambu Studio project has the pause. The separate files have none, also when you open them in Bambu Studio. Add a pause after the 7.5 mm layer, before the 7.6 mm one, and [put the nuts in there](#the-nuts-go-in-during-the-print).
 
 These settings are a starting point. All six plates slice without errors, and one board has been printed from this project.
 
 ### PETG or PLA?
 
-**We recommend PETG**, because the LEDs make some heat inside a closed case and PETG stays firm at a higher temperature. The original boards did not get noticeably hot, so PLA can work too. PLA starts to soften at about 50 to 60 °C. Keep either one out of a hot car and away from heaters.
+**We recommend PETG**, because the LEDs make some heat inside a closed case and PETG stays firm at a higher temperature. The original boards did not get noticeably hot, so PLA can work too. PLA starts to soften at about 50 to 60 °C. Keep either one out of a hot car, off a sunny window sill and away from heaters.
 
 The project is set up for PLA. To print it in PETG, in Bambu Studio:
 
@@ -495,9 +501,9 @@ The numbers are the ones in [the wiring table](#connect-the-wires).
    **Check the yellow jumper the same way.** The power pin (**V**) beside D21 must beep with the ESP32's **3V3** leg and must **not** beep with **VIN**. The clock gets its power there, and 5 V can damage it and the ESP32.
 
    **The same row of pins also has 3.3V.** 5 V on a 3.3V pin destroys the ESP32. The yellow jumper does not protect you: it only sets the power pins (V) beside the signal pins.
-2. **Cut the plug wires.** Take the three 22 AWG wires and cut the plug off one end, if they have two. Do the same with two signal wires for the button. Each now has a plug on one end and a bare end.
+2. **Cut the plug wires.** Take the three 22 AWG wires and cut the plug off one end, if they have two. Do the same with two wires for the button, about 30 cm long: signal wires, or two more of the 22 AWG ones. Each now has a plug on one end and a bare end.
 3. **Learn the lever connectors.** Strip 11 mm of the wire. Lift the lever, push the wire all the way in, and close the lever. Put one wire in each opening, and pull it gently to check. **The panel plug's 5V and GND wires must be 22 AWG or thicker**, because they carry the power for the whole board. The size is often printed on the wire or named in the listing. If they are thinner, or you cannot find out, get a plug with 22 AWG wires.
-4. **Add the plugs to the panel's wires.** Join a plug wire to each of these: the middle pair's 5V in connector **C** (wire 6), the middle pair's GND in **D** (wire 7), and the DIN wire in **E** (wire 5). **C and D belong on the pair in the middle of the panel, not on the plug at the DIN end.** Go by the letters printed on the panel.
+4. **Add the plugs to the panel's wires.** Join a plug wire to each of these: the middle pair's 5V in connector **C** (wire 6), the middle pair's GND in **D** (wire 7), and the DIN wire in **E** (wire 5). The loose wires of the panel's plug often have no letters. Plug them into the panel, with nothing powered: the DIN wire is the one that beeps with the DIN dot on the back of the panel. **C and D belong on the pair in the middle of the panel, not on the plug at the DIN end.** Go by the letters printed on the panel, not by the colours.
 5. **Make the wires long enough.** You must be able to lay the open grid beside the case later, so plan 30 cm for the button and for the power socket. The socket's wires have bare ends for connectors A and B. If they are too short, add a piece of 22 AWG wire with a spare lever connector, after they are through the hole and the nut.
 6. **Cover the panel's unused wires.** The DOUT plug is gone with the piece you cut off, but some panels have more pairs of 5V and GND. All are joined inside the panel, so **unused pairs are live when the board is on**. Put every unused 5V, GND and DOUT end **alone** in a spare lever connector. None left? Cut the bare metal off and cover the end with heat-shrink or several layers of electrical tape, each wire on its own.
 7. **Connect the button.** With the multimeter, find the two contacts that beep **only while you press**. They are often marked C and NO. Leave any others empty. Strip 15 mm of each button wire, twist it, fold it double, and clamp it under the screw of one contact. No loose strand may touch the other screw. Pull gently.
@@ -730,7 +736,7 @@ USB is out. The case is still open, with the front half beside it.
 
    This is only a first check, because a new board lights just a few squares.
 
-   > **⚠ Not tested yet: a full board in a closed case.** Nobody has measured how warm this version gets with every light on and the case closed. **For the first weeks, use it only while someone is at home and awake, on a hard surface, away from curtains, paper and bedding.** Unplug it when you go to sleep or leave. Feel the case, the socket and the supply after one hour, and again each time many more lights are on. If any of them is too hot to keep your hand on, or smells, unplug it and do not use it again until you have found out why.
+   > **⚠ Not tested yet: a full board in a closed case.** Nobody has measured the heat in a closed case yet, and a board gets warmer with every light. **Until yours has been full once, after about 21 weeks, and has stayed cool, use it only while someone is at home and awake, on a hard surface, away from curtains, paper and bedding.** Unplug it at night and when you leave. Feel the case, the socket and the supply after one hour, and again each time many more lights are on. If any of them is too hot to keep your hand on, or smells, unplug it and do not use it again until you have found out why.
 
 When all of this works, unplug and [close it](#close-it).
 
@@ -753,18 +759,20 @@ Do this only when everything works.
    ![Four screws go in from the back](images/step-5-screws.jpg)
 
 4. **Front.** Glue it last, once everything works. First set it in the frame without glue, to check that it fits.
-    - **Acrylic:** peel the film off both sides first.
+    - **Acrylic:** peel the film off both sides first, also off the back. After gluing you cannot reach it.
     - **Printed:** the smooth, closed side faces you, and the open squares face the lights. It needs the [grid without squares](#which-light-grid) behind it. It is as thick as the acrylic and goes in the same way.
 
     ![The dark front goes in last](images/step-7-front.jpg)
 
-    Lay the board on its back. Put six dots of clear neutral-cure silicone, about 2 mm wide, on the ledge around the opening: two at the left, two at the right, one at the top and one at the bottom. The ledge is about 3.5 mm wide. **Keep the glue on the ledge, away from the lights**, because you would see it through the acrylic. Lower the front in, press lightly and leave it lying for a day.
+    **Glue it to the light grid, not to the case.** Then the front and the grid stay one piece, and the four screws are all that holds the board shut. The front is wider than the grid, so with glue on the case the board does not open until you cut that glue.
 
-    To take the front off later, cut the dots with a thin blade. Do not use super glue, which can leave a white haze on acrylic. On another front or filament, try a dot on a spare piece first.
+    Lay the board on its back. At the left and the right end, the grid has a dark strip about 13 mm wide without lights. Put three dots of clear neutral-cure silicone, about 2 mm wide, along the middle of each strip. **Keep them at least 4 mm away from the gap around the grid and from the lights.** Lower the front in, press lightly and leave it lying for a day.
 
-    ![Side view of the front edge](images/front-section.png)
+    Do not use super glue, which can leave a white haze on acrylic. On another front or filament, try a dot on a spare piece first.
 
-    > **📐 Worked out in the 3D model.** The model has no clips or screws for the front. The original fronts were glued in. Which glue was used is not recorded, so the silicone is our choice: makers of sealants [advise neutral silicone for acrylic](https://www.denbraven.com/documents/170/TB122013-021_PMMA__PC_GB.pdf).
+    ![Side view of the front at the left or right end: the glue goes between the front and the light grid, not on the case](images/front-section.png)
+
+    > **📐 Worked out in the 3D model.** The model has no clips or screws for the front. In the build we filmed, plastic glue went on the same two strips of the grid. Silicone is our choice, because it can be cut later: makers of sealants [advise neutral silicone for acrylic](https://www.denbraven.com/documents/170/TB122013-021_PMMA__PC_GB.pdf).
 
 5. **Feet.** Stick the rubber feet into the four shallow squares underneath.
 
@@ -794,7 +802,7 @@ Open [the iPhone app](https://apps.apple.com/us/app/addone-habit-board/id6762540
 - **Updates:** a board in an account can get our updates over the internet. Firmware you changed yourself goes on over [USB](#if-you-ever-need-usb-again). Put `-mine` in its version, such as `2.2.2-mine.1`, and the board refuses our updates.
 - **Leave the account:** choose **Reset and remove this board** in the board's settings while the board is online. **This clears your days on the board.** The board then opens its own Wi-Fi, and you can [save a habit there](#change-the-habit-or-set-the-clock) without an account.
 
-> **⚠ Not tested yet.** These points are read from the software. Nobody has tried them with a board they built. [What was tried](../firmware/TESTED.md).
+> **⚠ Not tested yet.** Most of these points are read from the software. Some were tried on original boards. [What was tried](../firmware/TESTED.md).
 
 ### Without an account: two ways
 
@@ -824,7 +832,7 @@ You can do all of this from a phone or computer, with the case closed.
 
 ### Change the habit or set the clock
 
-1. Hold the button for 5 seconds, until there is one blue light.
+1. Hold the button for 5 seconds, until a blue light shows in the middle. Turquoise lights in the four corners are normal too.
 2. Join the open Wi-Fi whose name starts with `AddOne-`. If your phone says there is no internet, stay connected.
 3. The board's page should open by itself. If it does not, open `http://192.168.4.1` in the browser.
 4. Change the habit, the goal or the time a new day starts. Change nothing if you only want to set the clock and time zone, which come from your phone.
@@ -889,6 +897,11 @@ Only do this if the steps above do not work, or if a board in an account needs a
 
 1. Unplug the main supply from the wall. **Never connect USB to the ESP32 while it is plugged in.**
 2. Take out the four screws at the back and lift the front half out. Mind the wires to the button and the power socket.
+
+   - **Is the front glued to the light grid?** Both come out together. The front sits a little deeper than the case, so there is no edge to hold. A suction cup on the front should help. Pull slowly.
+   - **Is it glued to the case?** This guide said so until 26 December 2026. Cut the dots around the edge with a thin blade first, cutting away from your hand, and take the front off.
+
+   > **⚠ Not tested yet.** We have not tried to open a board after its front was glued on.
 3. **Leave all plugs on the expansion board.** The original boards are connected this way too.
 4. Plug the USB cable into the ESP32. Open [the setup page](https://app.justadd.one/setup/) in Chrome or Edge, [choose your board](#choose-your-board-in-the-small-window) and follow the page. Do not choose to erase the board if you want to keep your days.
 5. Unplug USB first. Check that no plug came loose, [close the board](#close-it), and then plug in the 5 V supply.
@@ -952,7 +965,7 @@ You choose one of two ways to show your days, in the setup page, the app or the 
 | Does it send my days anywhere? | **In an account, yes:** to our server, so the app can show them. Your first board is shown to everyone who is signed in to AddOne, once it has its first lit day. The setup says so and asks for your name. Leave the name empty, and the board stays hidden ([privacy policy](https://justadd.one/privacy)). **Without an account, no.** With home Wi-Fi it then asks public time servers for the time, and nothing else. Without Wi-Fi it never goes online. |
 | I go to bed after midnight? | Set **A new day starts at** to a later time, such as 03:00. A press at 1:00 then still counts for the evening before. |
 | I hold the button while plugging in? | Don't: it can [clear all your days](#do-not-hold-the-button-while-you-plug-it-in). |
-| The power goes out? | Your days stay. The clock should keep running on its battery, so the board knows the date when the power is back. A real board came back with the right time after about ten seconds without power. **Longer has not been tried.** If the orange mark shows, it goes away by itself on home Wi-Fi. Without Wi-Fi, [set the clock](#change-the-habit-or-set-the-clock). |
+| The power goes out? | Your days stay. The clock should keep running on its battery, so the board knows the date when the power is back. A real board came back with the right time after about ten seconds without power, and another came back after more than a minute. **We have no test of hours or days without power.** If the orange mark shows, it goes away by itself on home Wi-Fi. Without Wi-Fi, [set the clock](#change-the-habit-or-set-the-clock). |
 | The orange mark shows and the button does nothing? | The board does not know the date. [Set the clock](#change-the-habit-or-set-the-clock). Your days are still there. |
 | The clock loses its time, for example because its battery is empty? | If it is 4 or more days behind the last day the board knows, the board shows the orange mark and ignores the button. Change the battery if needed, then [set the clock](#change-the-habit-or-set-the-clock). Your days stay. |
 | I want to start over? | In the app, choose **Start new habit**. Without an account, [clear the board](#start-over-with-a-new-habit). |
@@ -985,7 +998,7 @@ You choose one of two ways to show your days, in the setup page, the app or the 
 
 The outside size, the front opening, the 168 light squares, the four case screws and the tabs that hold the tray are the same. We compared two versions of the model, and do not know which version each board in the photos was printed from.
 
-This list is about the parts and the build. The software has [its own list](../firmware/TESTED.md). It ran on one original board.
+This list is about the parts and the build. The software has [its own list](../firmware/TESTED.md). It ran on several original boards.
 
 **Checked on a computer**
 
@@ -1015,7 +1028,7 @@ This list is about the parts and the build. The software has [its own list](../f
 - Changing the Wi-Fi or leaving an account with a board someone built. The iPhone app added one original board that was erased and set up as new, not one built from this guide.
 - Building a board from this guide, from start to end. That includes the lever connectors, the button's wires under its screws, the power socket and the steps for cutting the panel.
 - Printing in PETG with these files.
-- Holding the front with silicone.
+- Holding the front with silicone, and opening a board glued that way.
 - A light sensor in the board.
 - Changing a past day on the board's page, on a real board.
 - The snap-in button in case B, the other buttons, the clock from the two-pack and the power supplies in the list.
