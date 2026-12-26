@@ -26,7 +26,7 @@ The clips in [print/wire-clip.stl](print/wire-clip.stl) and on plate 4 have a fi
 
 The slot in the tray is 4.66 mm wide at the neck, so the printed clip is about 0.1 mm too wide on each side, on purpose. As long as the clip in your model is unchanged, the script writes the firm clip, from `source/wire-clip-firm-fit.stl`. If you change the clip in the model, the script writes yours instead.
 
-All sizes are in millimetres. Only the standard size, 21 x 8 lights, has print files, and [nobody has printed this version yet](README.md#what-nobody-has-tested-yet).
+All sizes are in millimetres. Only the standard size, 21 x 8 lights, has print files, and [one board has been printed from this project](README.md#what-nobody-has-tested-yet), probably before the last corrections.
 
 ## Change a number in Fusion
 

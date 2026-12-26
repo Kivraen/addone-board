@@ -2,11 +2,11 @@
 
 AddOne is a light-up board that tracks one habit. Press the button when you have done it today and a light turns on. This folder has everything you need to print, buy, wire and assemble one.
 
-**This is an experiment and a personal project.** You build and use it at your own risk, so please check everything yourself. It is shared as it is, without any warranty, and made with a lot of help from AI, so expect some mistakes. Change whatever you like, and have fun with it.
+**This is an experiment and a personal project.** You build and use it at your own risk, so please check everything yourself. It is shared as it is, without any warranty, and made with a lot of help from AI, so expect some mistakes. This is one example, not the easiest, cheapest or best way to build it. It needs no soldering, for people who don't have the tools. Use the parts and methods you like, change anything, and have fun with it.
 
 **Be most careful with the power wiring.** A mistake there can overheat or start a fire. If you are not sure about a step, ask someone who knows electronics. Keep the coin battery and small parts away from children.
 
-The boards in the photos are real and look the same from the outside. Since then the model got small changes, mostly inside. **Nobody has printed these exact files yet** ([the full list](#what-nobody-has-tested-yet)), so [try your parts in the small pieces first](#try-the-fit-first). Three marks show how sure each step is:
+The boards in the photos are real and look the same from the outside. Since then the model got small changes, mostly inside. **One board has been printed from this project, in December 2026, and it works.** The light grid and the wire clips were corrected on 24 December, probably after that print, and some parts are still untested ([the full list](#what-nobody-has-tested-yet)). So [try your parts in the small pieces first](#try-the-fit-first). Three marks show how sure each step is:
 
 - **📷 Seen on an original board.** Photos of a working board show it.
 - **📐 Worked out in the 3D model.** The sizes fit on screen. Nobody has checked it on a real board yet.
@@ -117,7 +117,7 @@ Tax and shipping are extra. A printed front needs only filament. Many packs hold
 | Power supply | 1 | 5 V DC, 3 A, safety certified, with a 5.5 x 2.1 mm plug that fits the socket. [See below](#the-power-supply) | US: [Mean Well GST18U05-P1J](https://trcelectronics.com/products/mean-well-gst18u05-p1j), $18.07, UL listed. [Other countries](#the-power-supply) |
 | M3 x 50 mm screws | 4 | Socket head, head no wider than 5.5 mm | [50 screws and nuts](https://www.amazon.com/dp/B0FS1Q2JQZ), $6.99 |
 | M3 nuts | 4 | Standard hex, 5.5 mm across, 2.4 mm thick | In the pack above |
-| M2 screws for plastic | 7 | 8 mm long, self-tapping. Four for the expansion board, three for the clock | [25 screws](https://www.zoro.com/zoro-select-thread-cutting-screw-m2-x-8-mm-trivalent-clear-chromate-zinc-steel-pan-head-torx-drive-25-pk-1pu85/i/G2876745), $9.39, for a small Torx screwdriver |
+| M2 screws for plastic | 7 | 6 mm long, self-tapping. 8 mm fits too. Four for the expansion board, three for the clock | [25 screws](https://www.zoro.com/zoro-select-screw-thd-roll-m2x091x6mm-l-pk25-1pu81/i/G1205994/), $9.39, for a small Torx screwdriver |
 | Acrylic front | 1 | [Cut to order](#acrylic-like-the-original), or [print one](#printed) | See [the front](#choose-a-front) |
 | Glue | 1 small tube | Clear **neutral-cure** silicone. For the front and the lever connectors. No super glue: it can leave a white haze on acrylic | [ASI 388, 2.8 oz](https://www.amazon.com/dp/B0063U2RT8) |
 | Filament | 350 g | PETG: black for most parts, and a little white or translucent for the squares in the light grid | Bambu PETG [HF black](https://www.bestbuy.com/product/bambu-lab-1-75mm-petg-hf-filament-black/CZTZV9ZS24) and [Translucent clear](https://www.bestbuy.com/product/bambu-lab-1-75mm-petg-translucent-filament-clear/CZTZV9ZPZH), $18.99 each |
@@ -237,7 +237,7 @@ There are two cases. They differ only at the button. **Buy the button first, and
 | Button | 22 mm with a nut, or 24 mm snap-in | 22 mm with a nut and a long thread |
 | You drill | One hole, the size of your button | Nothing |
 
-**The original button** is the 22 mm Gebildet one in the [parts list](#the-parts-list), the black version without a light. Its rim is 25 mm wide. The seller says it is for panels up to 8 mm, and the full wall here is 10.4 mm. **⚠ Not tested yet in this version of the case**, so check that its nut gets a good grip.
+**The original button** is the 22 mm Gebildet one in the [parts list](#the-parts-list), the black version without a light. Its rim is 25 mm wide. The seller says it is for panels up to 8 mm, and the full wall here is 10.4 mm. A 22 mm button works in the printed board, in case B with a drilled hole. **⚠ Not tested yet: how well this one's nut grips**, in both cases, so check that.
 
 **Case B.** The top is closed, with a small dent in the middle of the button's place. Behind it is a round pocket, 25 mm wide, and the plastic there is 2.4 mm thick:
 
@@ -427,7 +427,7 @@ The Bambu Studio project has these filled in:
 - **Supports:** normal, snug style. Only the case and the clips need them.
 - **Nuts in the light grid:** in another slicer, add a pause after the 7.5 mm layer, before the 7.6 mm one, and [put the nuts in there](#the-nuts-go-in-during-the-print).
 
-These settings are a starting point. All six plates slice without errors, but this version has not been printed yet.
+These settings are a starting point. All six plates slice without errors, and one board has been printed from this project.
 
 ### PETG or PLA?
 
@@ -964,7 +964,15 @@ You choose one of two ways to show your days, in the setup page, the app or the 
 
 ## What nobody has tested yet
 
-**Nobody has printed or built these exact files yet.** You may well be the first. Expect to file, drill or reprint something.
+**One board has been printed from the Bambu Studio project and built, in December 2026. It works.** Nobody has built one with this guide from start to finish. Expect to file, drill or reprint something.
+
+**What that board shows, and what it does not**
+
+- It used the case to drill (plate 1), the tray (plate 3), the clips (plate 4) and the light grid with a sensor window (plate 6), without a sensor. The front was acrylic.
+- The button, the socket, the panel, the two circuit boards and the acrylic front went in, and one press lights one square.
+- **The four back screws were hard to get in.** [Tips for them](#close-it).
+- Its grid looks like the one from before the correction of 24 December 2026, with the 34 channels closed. So we do not know of a print of the corrected grid or of the wider clips.
+- Its wires were joined with crimp connectors, and nothing was measured with a multimeter. **Please don't copy that: follow the wiring steps and measure.** Nobody measured how warm it gets.
 
 **What changed in the model since an earlier version**
 
@@ -986,10 +994,11 @@ This list is about the parts and the build. The software has [its own list](../f
 - The signal pins in this guide are the ones in the software.
 - The path of the power is the one in the original boards.
 
-**Not printed**
+**Not printed, as far as we know**
 
-- Any part of this version, and so every fit: button, socket, nuts, clips, tabs, acrylic.
-- The wire clips that print standing up. They may crack where the arm starts.
+- The light grid without a sensor window (plate 5), and the corrected channels.
+- Case A, with the open button hole (plate 2).
+- The wire clips with the wider foot. Clips that print standing up may crack where the arm starts.
 - The printed front and its test strip.
 - The module plate.
 
@@ -1007,7 +1016,7 @@ This list is about the parts and the build. The software has [its own list](../f
 - Building a board from this guide, from start to end. That includes the lever connectors, the button's wires under its screws, the power socket and the steps for cutting the panel.
 - Printing in PETG with these files.
 - Holding the front with silicone.
-- The version with a light sensor.
+- A light sensor in the board.
 - Changing a past day on the board's page, on a real board.
 - The snap-in button in case B, the other buttons, the clock from the two-pack and the power supplies in the list.
 - Any size other than 21 x 8.

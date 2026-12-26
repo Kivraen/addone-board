@@ -27,13 +27,18 @@ AddOne is a habit tracker you build yourself. It sits on a shelf or a desk with 
 
 **It works with the AddOne app.** Your board joins your account by itself during setup. Then you see it and change it from [the iPhone app](https://apps.apple.com/us/app/addone-habit-board/id6762540115) or from [the same app in a browser](https://app.justadd.one), on Android and on a computer too. You can follow the boards of friends, or of anyone else who shows theirs. It is all free.
 
+<p align="center">
+  <a href="https://apps.apple.com/us/app/addone-habit-board/id6762540115"><img src="assets/readme/app-store.svg" alt="Download on the App Store" height="52"></a><br><br>
+  <a href="https://app.justadd.one">Open it in a browser</a>
+</p>
+
 **And it is yours, completely.** The habit and the days live on the board itself. If you don't want an account, skip it. If our server is gone one day, your board keeps counting.
 
 > **It's a personal project, and I'm sharing it as it is.** Some parts are well tested, others aren't, and there will be mistakes. You work with electricity, heat and sharp tools, and nobody has certified this design as safe. Check every step yourself, and if you're not sure about one, ask somebody who knows electronics.
 >
 > **You build and use it at your own risk.** There is no warranty, and as far as the law allows, I'm not responsible if something doesn't work, breaks or hurts someone.
 >
-> Change whatever you want. Write your own firmware, redraw the case, or turn it into something new. [What works and what doesn't](#what-works-and-what-doesnt) goes through it part by part.
+> This is one example, not the easiest, cheapest or best way to build it. It needs no soldering, for people who don't have the tools. Use the parts and methods you like, and change whatever you want. Write your own firmware, redraw the case, or turn it into something new. [What works and what doesn't](#what-works-and-what-doesnt) goes through it part by part.
 
 ## It helped me and a few friends. I hope it helps you too.
 
@@ -97,7 +102,7 @@ Built one, or stuck halfway? Post it in [Discussions](../../discussions). Differ
 | **Setting it up in the browser** | Worked on a real board, in Chrome on a Mac. Other browsers and computers are not tried |
 | **Without an account: the board's own Wi-Fi** | Changing settings and installing an update worked on a real board. Read [what protects it](SECURITY.md#the-boards-own-wi-fi) |
 | **Unplugging it** | A real board came back with its habit and the right time after about ten seconds without power. Longer is not tried |
-| **The 3D model, print files and wiring** | Checked on a computer. The wiring follows the boards I built. Nobody has printed or built this exact version yet: the guide lists [what nobody has tested](hardware/README.md#what-nobody-has-tested-yet), so print the small test pieces first |
+| **The 3D model, print files and wiring** | Checked on a computer. The wiring follows the boards I built. One board has been printed from this project, and it works. The light grid and the wire clips were corrected on 24 December 2026, probably after that print. Nobody has built one with the guide from start to finish. It lists [what nobody has tested](hardware/README.md#what-nobody-has-tested-yet), so print the small test pieces first |
 | **Without an account: the board's page on your home Wi-Fi** | Worked on a real board, from a phone and a laptop, in one home and for a short time. Read [what protects it](SECURITY.md#on-your-home-wi-fi) |
 | **Joining an account, and the app** | Worked on a real board on 23 December 2026. It joined an account from the setup page by itself. A press on the button showed in the app, and a change in the app reached the board, each within about a second. That was one board, on one evening |
 | **Updates over the internet** | One of the first boards went from version 1.0.0 to 2.0.0 this way and kept its habit, settings and days. It got a smaller build, made for those boards. Another one went from 2.1.3 to 2.2.0 and then to 2.2.1, and kept its days each time. The full build, the one you install here, went onto one board this way too, as version 2.2.0. In 2.0.0 an update can get stuck: tap Install once, unplug the board and plug it in again. Nobody has pulled the plug on a real board during an update |
@@ -180,7 +185,8 @@ One person made this, in their free time, and is not working on it every day any
 ## Licence
 
 - **Code:** [MIT](LICENSE), which is open source.
-- **3D model, print files, photos and build guide** (everything in `hardware/`, and the pictures in `assets/readme/`): [CC BY-NC-SA 4.0](hardware/LICENSE). Free for personal use: print it, change it, and build boards for yourself and your friends. Credit "AddOne by Kivraen" with a link to https://github.com/Kivraen/addone-board, and share your changed version under the same licence. **Please do not sell** boards, kits, prints or files made from it. Want to do something commercial? Ask first in [Discussions](../../discussions).
+- **3D model, print files, photos and build guide** (everything in `hardware/`, and the pictures in `assets/readme/`, except Apple's App Store badge): [CC BY-NC-SA 4.0](hardware/LICENSE). Free for personal use: print it, change it, and build boards for yourself and your friends. Credit "AddOne by Kivraen" with a link to https://github.com/Kivraen/addone-board, and share your changed version under the same licence. **Please do not sell** boards, kits, prints or files made from it. Want to do something commercial? Ask first in [Discussions](../../discussions).
 - Third-party code keeps its own licence. For example, `web/setup/vendor/esptool-js/` is Apache-2.0 and the Rubik font in `assets/fonts/` is under the SIL Open Font License. The firmware file contains the Arduino core for ESP32 (LGPL-2.1), parts of ESP-IDF (Apache-2.0), and ArduinoJson, FastLED, PubSubClient, RTClib and Adafruit BusIO (MIT). `firmware/platformio.ini` names the exact versions.
+- Apple, the Apple logo and iPhone are trademarks of Apple Inc. App Store is a service mark of Apple Inc. The badge in `assets/readme/app-store.svg` belongs to Apple and is not covered by the licences above.
 
 Found a security problem? Please read [SECURITY.md](SECURITY.md) first.

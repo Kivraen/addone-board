@@ -41,7 +41,7 @@ Ask the person what they want to do, and whether they have a board in front of t
 
 ## The core: keep it if the board should work with the app
 
-People may change anything here. One small part is different: the 8 x 21 grid, what counts as on and off, and the code that exchanges messages with the app and server. A board that keeps this part as it is works with the app and with friends, and can follow later updates of it.
+People may change anything here. The build in the guide is one example, not the easiest, cheapest or best way, and other parts and methods are fine. Check the power wiring again when they differ. One small part is different: the 8 x 21 grid, what counts as on and off, and the code that exchanges messages with the app and server. A board that keeps this part as it is works with the app and with friends, and can follow later updates of it.
 
 `Docs/CORE.md` lists the files and the rules. Run `node tools/firmware-core/check.mjs` when you are done with a firmware change: it names every core file, function or value that changed. Before you edit one of them:
 
