@@ -124,8 +124,8 @@ Tax and shipping are extra. A printed front needs only filament. Many packs hold
 | Polyimide (Kapton) tape | | Thin, heat-proof tape that does not conduct electricity. Never metal tape, such as aluminium. It covers the cut edge of the panel, so 5V and GND cannot touch | [1/2 in roll](https://www.amazon.com/dp/B0049KTIAU) |
 | Stick-on rubber feet | 4 | 12.7 mm (1/2 in) square or smaller, about 3 mm thick | [AUSTOR assortment](https://www.amazon.com/dp/B07CNQC695), $7.99. Check the height |
 | Lever connectors | 5, plus spares | WAGO 221 or the same type, 2-way (221-412), for 24 to 12 AWG. They join two wires without tools. **Buy more than five:** all five are in use, and each unused power wire of the panel needs [its own cover](#prepare-the-wires) | [Pack of 10](https://www.homedepot.com/p/WAGO-221-Series-Lever-Nuts-2-Conductor-Wire-Splicing-Connector-24-12-AWG-10-Piece-221-412K007-000/334552890), $7.47 |
-| Plug wires, 22 AWG | 3 | **22 AWG**, with a single female 2.54 mm push-on plug on one end or both, 30 cm or longer. They take 5V, GND and the data from the panel to the expansion board | [22 AWG with plugs](https://www.amazon.com/dp/B0CCV1LF31). Choose 1P and 30 cm or longer |
-| Signal wires | 6 | Female plug on both ends, 2.54 mm single plugs, four for the clock, 20 cm or longer, and two for the button, 30 cm or longer | [ELEGOO set](https://www.amazon.com/dp/B01EV70C78), $6.98. Its maker says about 20 cm, so that is right for the clock but too short for the button. For the button, use two more of the 22 AWG wires above |
+| Plug wires, 22 AWG | 5 | **22 AWG**, with a single female 2.54 mm push-on plug on one end or both, 30 cm or longer. Three take 5V, GND and the data from the panel to the expansion board. Two go to the button | [22 AWG with plugs](https://www.amazon.com/dp/B0CCV1LF31). Choose 1P and 30 cm or longer |
+| Signal wires | 4 | Female plug on both ends, 2.54 mm single plugs, about 20 cm long. They go to the clock. For the button they are too short | [ELEGOO set](https://www.amazon.com/dp/B01EV70C78), $6.98 |
 
 **Tools:** multimeter, wire stripper for 28 to 22 AWG, a 2.5 mm hex key for the M3 screws, a small screwdriver or hex key that fits your M2 screws (a small Torx for the ones in the list), a small screwdriver for the screws on the button, scissors, and pliers or spanners for the nuts. Also painter's tape and a marker, to mark the panel's cut and the button hole, and a small hook or pick, to clean out print supports. For case B also a [drill](https://www.homedepot.com/p/BLACK-DECKER-20V-MAX-Lithium-Ion-Cordless-3-8-in-Drill-Driver-with-Battery-1-5Ah-and-Charger-LDX120C/203124591) and a [step drill up to 32 mm](https://www.amazon.com/dp/B0D69RW66Y), $32.95. A step drill is a cone-shaped bit that makes one hole wider step by step. Any drill that its shank fits will do.
 
@@ -161,7 +161,7 @@ The shop links are mostly American. Any part that matches the "must have" column
 | Glue | neutral-cure silicone, clear | Not acetic: that kind smells of vinegar |
 | M3 screws and nuts | M3 x 50 socket head (DIN 912 or ISO 4762), M3 hex nuts (DIN 934) | Head no wider than 5.5 mm. Nut 5.5 mm across, 2.4 mm thick |
 | M2 screws | self-tapping screws for plastic, M2 x 6 | With a coarse, pointed thread, not a machine thread. 8 mm long fits too |
-| Signal wires | Dupont wires female to female, 2.54 mm | 30 cm for the button. 20 cm is enough for the clock |
+| Signal wires | Dupont wires female to female, 2.54 mm | About 20 cm, for the clock |
 | Tape | polyimide or Kapton tape, about 12 mm wide | Must not conduct electricity |
 | Feet | stick-on rubber feet | 12.7 mm or smaller, about 3 mm thick |
 | Filament | PETG black, and PETG translucent or white, 1.75 mm | Both of the same type |
@@ -209,7 +209,7 @@ The currents are worked out, not measured. **We recommend the lever connectors f
 - **Power socket:** the supply plugs in here, at the back. You can unplug the board, and a pull on the cable does not reach the wires.
 - **Fuse, only with a supply above 3 A:** cuts the power if a wire makes a short circuit, before the wire gets hot.
 - **Lever connectors:** join the panel's wires to the socket and to the plug wires. They open again when you need to take the board apart.
-- **Plug wires and signal wires:** the 22 AWG ones go from the panel to the expansion board, the thin ones to the button and the clock. They end in plugs, so you push them onto the pins.
+- **Plug wires and signal wires:** the 22 AWG ones go from the panel and the button to the expansion board, the thin ones to the clock. They end in plugs, so you push them onto the pins.
 - **Polyimide tape:** covers bare metal, so 5V and GND cannot touch.
 
 **What holds it together**
@@ -501,7 +501,7 @@ The numbers are the ones in [the wiring table](#connect-the-wires).
    **Check the yellow jumper the same way.** The power pin (**V**) beside D21 must beep with the ESP32's **3V3** leg and must **not** beep with **VIN**. The clock gets its power there, and 5 V can damage it and the ESP32.
 
    **The same row of pins also has 3.3V.** 5 V on a 3.3V pin destroys the ESP32. The yellow jumper does not protect you: it only sets the power pins (V) beside the signal pins.
-2. **Cut the plug wires.** Take the three 22 AWG wires and cut the plug off one end, if they have two. Do the same with two wires for the button, about 30 cm long: signal wires, or two more of the 22 AWG ones. Each now has a plug on one end and a bare end.
+2. **Cut the plug wires.** Take the five 22 AWG wires, three for the panel and two for the button, and cut the plug off one end, if they have two. Each now has a plug on one end and a bare end.
 3. **Learn the lever connectors.** Strip 11 mm of the wire. Lift the lever, push the wire all the way in, and close the lever. Put one wire in each opening, and pull it gently to check. **The panel plug's 5V and GND wires must be 22 AWG or thicker**, because they carry the power for the whole board. The size is often printed on the wire or named in the listing. If they are thinner, or you cannot find out, get a plug with 22 AWG wires.
 4. **Add the plugs to the panel's wires.** Join a plug wire to each of these: the middle pair's 5V in connector **C** (wire 6), the middle pair's GND in **D** (wire 7), and the DIN wire in **E** (wire 5). The loose wires of the panel's plug often have no letters. Plug them into the panel, with nothing powered: the DIN wire is the one that beeps with the DIN dot on the back of the panel. **C and D belong on the pair in the middle of the panel, not on the plug at the DIN end.** Go by the letters printed on the panel, not by the colours.
 5. **Make the wires long enough.** You must be able to lay the open grid beside the case later, so plan 30 cm for the button and for the power socket. The socket's wires have bare ends for connectors A and B. If they are too short, add a piece of 22 AWG wire with a spare lever connector, after they are through the hole and the nut.
@@ -908,7 +908,7 @@ Only do this if the steps above do not work, or if a board in an account needs a
 
 The lights now get their power over USB. That is fine for setup and updates. **Don't run a finished board from a computer's USB port at full brightness.** The lights could then need about 0.9 A (calculated, not measured), more than many USB ports promise.
 
-**If the board keeps restarting, or the computer warns about USB power:** unplug USB, and take the panel's **5V** and **GPIO 5** plugs off. Do not let them touch anything. When you are done, unplug USB, put both back on the same pins and repeat the [check of the red plug](#first-power-on) from step 4.
+**If the board keeps restarting, or the computer warns about USB power:** unplug USB, and take the panel's three plugs (**5V**, **GND** and **GPIO 5**) off. Do not let them touch anything. When you are done, unplug USB, put all three back on the same pins and repeat the [check of the 5V and GND plugs](#first-power-on) in step 4.
 
 ## If something is wrong
 
