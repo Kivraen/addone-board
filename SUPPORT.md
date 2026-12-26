@@ -14,7 +14,7 @@ AddOne is a personal project that is shared as it is. One person made it, looks 
 
 Try these first, because they are faster:
 
-- [If something is wrong](hardware/README.md#if-something-is-wrong), in the build guide.
+- [Fix your board](hardware/FIX.md): pick what you see, and find the likely cause, a safe check and the fix. It is easier to read on [the website](https://justadd.one/fix/).
 - [What was tested, and what was not](firmware/TESTED.md). Perhaps nobody has done what you are doing yet.
 - Claude, Codex or a similar tool, opened in a copy of this repository. [AGENTS.md](AGENTS.md) tells it how everything works. It cannot see your wiring, so use a multimeter.
 

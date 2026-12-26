@@ -25,6 +25,8 @@ Ask the person what they want to do, and whether they have a board in front of t
 | Make a first small change | see the steps | `CONTRIBUTING.md`, "Your first change" |
 | Know if it is safe, or what a board sends | nothing, check it for them | `SECURITY.md`, "What a board sends, and where" |
 | Build a board | nothing, guide them | `hardware/README.md` |
+| Fix a board that doesn't work | nothing, guide them | `hardware/FIX.md`: by what the person sees, each cause with a safe check and how we know it |
+| Correct or add a cause in that list | `hardware/help/faults.mjs`, then `node hardware/help/write.mjs` | the comment at the top of the file |
 | Change the lights, button or counting | `firmware/` | `firmware/DEVELOPING.md` |
 | Use another ESP32, panel or pins | `firmware/include/config.h`, then `hardware/` | `firmware/DEVELOPING.md`, `hardware/CHANGE-THE-MODEL.md` |
 | Change the case | `hardware/cad/`, `hardware/print/` | `hardware/CHANGE-THE-MODEL.md` |

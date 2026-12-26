@@ -912,25 +912,30 @@ The lights now get their power over USB. That is fine for setup and updates. **D
 
 ## If something is wrong
 
-| What you see | Try this |
-|---|---|
-| Nothing lights up | Check for 5 V at the panel. Check that data goes to DIN, not DOUT. |
-| Orange exclamation mark | The board does not know the time, or its clock is 4 or more days behind your newest day. In an account it goes away once the board is online. Without one, it changes nothing until you save on its page: [set the clock](#change-the-habit-or-set-the-clock). If it comes back after a power cut, check the clock's battery and its SDA and SCL wires. |
-| Button does nothing and the mark is showing | Set the clock first. The button only counts days once the time is known. |
-| Lights flicker or show wrong colours | Check that the panel and ESP32 share GND. Keep the data wire short. If it continues, [see below](#if-the-lights-flicker). |
-| Pattern is mirrored or upside down | The first light is not at the top left. See [step 2 of the assembly](#put-the-parts-together). |
-| Some columns stay dark after cutting | The data stops at the first damaged light. Check the last lit light and the one after it. |
-| Button does nothing | It must join GPIO 33 to GND when pressed. |
-| The board's page does not open | Open `http://192.168.4.1` in the browser yourself. If that fails too, check that the phone is still on the `AddOne-` Wi-Fi, because phones often leave a Wi-Fi without internet. Turn off mobile data and any VPN. Type the whole address with `http://`, not `https://`. If the Wi-Fi is gone, hold the button for 5 seconds again. |
-| My home Wi-Fi is not in the list | The board sees only 2.4 GHz networks. Turn 2.4 GHz on in your router, or use the board without Wi-Fi. |
-| The board does not join my Wi-Fi | Check the password, and [try again](#add-or-change-the-home-wi-fi). |
-| The board's page at home does not open | Check that your phone is on the same Wi-Fi, not on a guest network. Turn off mobile data and any VPN, and type `http://` in front of the address. Then use [the address with numbers](#at-home-on-the-boards-page). After a new router or password, [change the Wi-Fi](#add-or-change-the-home-wi-fi). |
-| The page at home asks for the code again | Press **Show the code** and type the new one. |
-| A press puts the code away and no light turns on | That is how it works. Press again to mark the day. |
-| No code shows after several wrong ones | The page says how long to wait. If it says there were too many tries, hold the button for 5 seconds, then hold it again to go back, and try again. |
-| The board does not show up in the app | Use the same email as on the setup page. Check that the Wi-Fi has internet. |
-| Wrong date or time | In an account the board sets its clock over the internet, so check the Wi-Fi. Without one, [set the clock](#change-the-habit-or-set-the-clock). |
-| Screws spin and never tighten | A nut is missing or not fully in its slot. [Slide it in from the side](#the-nuts-go-in-during-the-print). |
+<!-- help: written by hardware/help/write.mjs -->
+
+**Hot, a smell or smoke? Stop here first.** Take the supply out of the wall, or USB out of the computer. Pull at that end, and don't touch the hot part. **If something burns, get away from it and call the fire service.** Don't plug it in again to see if it is still there. Then go to [Something is hot, smells, smokes or whistles](FIX.md#something-is-hot-smells-smokes-or-whistles).
+
+**Start with this ten-second test.** **This is for a board that has been through [First power-on](#first-power-on).** If you haven't done the checks there, do them first. Unplug the board, wait a few seconds and plug it in again, **with your hands off the button**. Watch the middle of the lights. Every start shows four lights for about a second, one after the other:
+
+<img src="images/lights/start.svg" width="466" alt="Four lights in the middle, like a small tick: pink, mint, lime and, higher up on the right, orange">
+
+- **They look like this:** the supply, the ESP32, its software, the data wire and the direction of the panel are all fine. If it is dark afterwards, the board only has nothing to show yet.
+- **Nothing lights up:** go to [The lights stay dark](FIX.md#the-lights-stay-dark).
+- **Your days show, but some or all of the four are missing:** go to [Some lights stay dark](FIX.md#some-lights-stay-dark).
+- **They are in another place, order or colour:** go to [The picture is upside down, mirrored or scattered](FIX.md#the-picture-is-upside-down-mirrored-or-scattered) or [The colours or the brightness are wrong](FIX.md#the-colours-or-the-brightness-are-wrong).
+- **They come back again and again:** go to [The board keeps restarting](FIX.md#the-board-keeps-restarting).
+- **A blue or red tick comes first:** unplug now, and go to [A blue or red tick, or a red frame](FIX.md#a-blue-or-red-tick-or-a-red-frame).
+
+**What do you see?** Each one leads to its likely causes, a safe check and the fix, in [FIX.md](FIX.md). The same is on [the website](https://justadd.one/fix/), which is easier on a phone.
+
+- **The lights:** [The lights stay dark](FIX.md#the-lights-stay-dark) · [The picture is upside down, mirrored or scattered](FIX.md#the-picture-is-upside-down-mirrored-or-scattered) · [The colours or the brightness are wrong](FIX.md#the-colours-or-the-brightness-are-wrong) · [Some lights stay dark](FIX.md#some-lights-stay-dark) · [The lights flicker](FIX.md#the-lights-flicker) · [The board keeps restarting](FIX.md#the-board-keeps-restarting) · [An orange exclamation mark](FIX.md#an-orange-exclamation-mark) · [Numbers, or blue, green or red lights in the middle](FIX.md#numbers-or-blue-green-or-red-lights-in-the-middle)
+- **The button:** [The button does nothing](FIX.md#the-button-does-nothing) · [Pressing the button restarts the board](FIX.md#pressing-the-button-restarts-the-board) · [A blue or red tick, or a red frame](FIX.md#a-blue-or-red-tick-or-a-red-frame)
+- **The computer and the setup page:** [The computer doesn't find the board](FIX.md#the-computer-doesnt-find-the-board) · [The setup page stops with a message](FIX.md#the-setup-page-stops-with-a-message)
+- **Wi-Fi, the app and the board's page:** [The board can't get on my Wi-Fi, or I have a new router](FIX.md#the-board-cant-get-on-my-wi-fi-or-i-have-a-new-router) · [The board isn't in the app, or it says Offline](FIX.md#the-board-isnt-in-the-app-or-it-says-offline) · [The board's own page doesn't open](FIX.md#the-boards-own-page-doesnt-open) · [My days are gone](FIX.md#my-days-are-gone) · [An update doesn't stay on the board](FIX.md#an-update-doesnt-stay-on-the-board) · [The wrong day or time](FIX.md#the-wrong-day-or-time)
+- **While you build:** [A check with the multimeter is wrong](FIX.md#a-check-with-the-multimeter-is-wrong) · [The parts don't fit together, or come apart](FIX.md#the-parts-dont-fit-together-or-come-apart) · [Something is hot, smells, smokes or whistles](FIX.md#something-is-hot-smells-smokes-or-whistles)
+
+<!-- /help -->
 
 ### If the lights flicker
 
