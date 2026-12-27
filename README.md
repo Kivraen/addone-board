@@ -18,6 +18,11 @@
 
 AddOne is a habit tracker you build yourself. It sits on a shelf or a desk with a grid of 8 by 21 lights and one big button. Do your habit, press the button, and today's light comes on. Five months of days stay in view, so you see how it is going every time you walk past.
 
+<p align="center">
+  <a href="https://youtu.be/kxAKPPrTUHc"><img src="assets/readme/build-video.jpg" alt="Watch the build video on YouTube. Picture made with AI: two hands hold a black AddOne board with rows of white and green lights" width="720"></a><br>
+  <sub><b>Watch one being built</b>, almost 10 minutes. The build is real; this picture, the first 30 seconds and the voice are made with AI.<br>The video leaves out the measuring, and you must do it: <a href="hardware/README.md#check-everything-before-the-first-power">check everything before the first power</a>. Where the two differ, follow the <a href="hardware/README.md">build guide</a>.</sub>
+</p>
+
 | You want to | Start here |
 | --- | --- |
 | **Look before you build** | [Try the setup with a pretend board](https://kivraen.github.io/addone-board/try/), in your browser. Nothing to buy, no account |

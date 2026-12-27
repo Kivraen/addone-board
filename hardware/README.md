@@ -45,7 +45,7 @@ Extra, for when you need it:
 - [What nobody has tested yet](#what-nobody-has-tested-yet)
 - [Change the design](#change-the-design)
 
-**See it first:** [the assembly in 72 seconds](https://kivraen.github.io/addone-board/addone-assembly.mp4), with every wire. It is an animation of the 3D model.
+**See it first:** [the whole build on video](https://youtu.be/kxAKPPrTUHc), about 10 minutes, from cutting the panel to the first press. Or [the assembly in 72 seconds](https://kivraen.github.io/addone-board/addone-assembly.mp4), an animation of the 3D model with every wire.
 
 ## 1. Order the parts
 
@@ -458,13 +458,15 @@ Cut the panel first, then prepare the wires, put the parts together and connect 
 
 "Front", "left" and "right" always mean as you face the finished board.
 
-[Watch the whole assembly](https://kivraen.github.io/addone-board/addone-assembly.mp4), 72 seconds. Every wire in it goes to the pin in the [wiring table](#connect-the-wires). It is an animation, so it leaves some things out:
+**[Watch a real build](https://youtu.be/kxAKPPrTUHc)**, about 10 minutes. It shows how one board was built. The first 30 seconds and the voice are made with AI; the build itself is filmed. Where it differs, follow this guide: use lever connectors and not its blue crimp connectors, 6 mm tray screws, and clear silicone for the front. **It does not show the multimeter checks. Do them all, as written here, before the power goes on.**
+
+**[Watch the animation](https://kivraen.github.io/addone-board/addone-assembly.mp4)**, 72 seconds. Every wire in it goes to the pin in the [wiring table](#connect-the-wires). It is an animation, so it leaves some things out:
 
 - the four nuts, which go in [while the light grid prints](#the-nuts-go-in-during-the-print)
 - setting the software up and testing, before you close the case
 - the plug at the panel's DIN end, the covers on unused pins and wires, the glue and the rubber feet
 
-It shows case A, with the button hole open. It puts the clips in after the tray, which also works. When the film and the text differ, follow the text. The pictures with a caption at the bottom are from an earlier film.
+It shows case A, with the button hole open. It puts the clips in after the tray, which also works. When the animation and the text differ, follow the text. The pictures with a caption at the bottom are from an earlier film.
 
 ### Cut the panel first
 
@@ -982,7 +984,7 @@ You choose one of two ways to show your days, in the setup page, the app or the 
 
 ## What nobody has tested yet
 
-**One board has been printed from the Bambu Studio project and built, in December 2026. It works.** Nobody has built one with this guide from start to finish. Expect to file, drill or reprint something.
+**One board has been printed from the Bambu Studio project and built, in December 2026. It works.** [The video](https://youtu.be/kxAKPPrTUHc) shows the build. Nobody has built one with this guide from start to finish. Expect to file, drill or reprint something.
 
 **What that board shows, and what it does not**
 
