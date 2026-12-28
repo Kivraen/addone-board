@@ -7,6 +7,11 @@
 using DayLog::kNoDate;
 
 namespace {
+constexpr const char* kNotStored = "The board could not store the change.";
+// A failed write is tried again after 2, 4, 8 ... seconds, at last about once
+// an hour: often enough for a short fault, too seldom to wear the flash out.
+constexpr uint8_t kMaxRetryShift = 12;
+
 // HabitStore's keys on Preferences (older firmware's types: u8, u32, blob).
 class PreferencesKv : public HabitKv {
 public:
@@ -124,7 +129,9 @@ bool HabitTracker::prepare_(const tm& nowDate) {
   const int32_t now = dayNumber(nowDate);
   const ClockJumpGuard::Step step = clockGuard_.observe(core_, now, millis());
   const bool changed = core_.checkWeekBoundary(now);
-  if (changed || step == ClockJumpGuard::Step::Confirmed || step == ClockJumpGuard::Step::Corrected) {
+  const bool storeAgain =
+      failedWrites_ != 0 && !clockGuard_.pending() && millis() - failedWriteAtMs_ >= (1000UL << failedWrites_);
+  if (changed || storeAgain || step == ClockJumpGuard::Step::Confirmed || step == ClockJumpGuard::Step::Corrected) {
     persist_();
     return true;
   }
@@ -159,25 +166,17 @@ bool HabitTracker::applyBoardRecipe(const String& recipeJson,
   }
 
   // Stored first: the board never runs a recipe it could not save.
-  if (clockGuard_.pending()) {
-    core_ = next;
-    runtimeRevision_++;
-    clockGuard_.carryRecipe(recipeJson.c_str(), recipeJson.length(), anchor, target, effective);
-  } else {
-    Preferences prefs;
-    bool committed = false;
-    if (prefs.begin(kNamespace, false)) {
-      PreferencesKv kv(prefs);
-      committed = HabitStore::commit(kv, core_, runtimeRevision_, next, true);
-      prefs.end();
-    }
-    if (!committed) {
-      failureReason = "Failed to persist the board recipe.";
-      return false;
-    }
-  }
+  const bool fallback = recipeFallback_;
   recipeFallback_ = false;
-  recipeDirty_ = clockGuard_.pending();
+  recipeDirty_ = true;
+  if (!commit_(next, runtimeRevision_ + 1)) {
+    recipeFallback_ = fallback;
+    failureReason = kNotStored;
+    return false;
+  }
+  if (clockGuard_.pending()) {
+    clockGuard_.carryRecipe(recipeJson.c_str(), recipeJson.length(), anchor, target, effective);
+  }
   return true;
 }
 
@@ -204,14 +203,15 @@ bool HabitTracker::applyCloudState(const String& localDate,
     return false;
   }
 
+  HabitCore next = core_;
   bool changed = false;
-  if (!core_.setDay(day, isDone, dayNumber(nowDate), changed)) {
+  if (!next.setDay(day, isDone, dayNumber(nowDate), changed)) {
     failureReason = "Failed to apply cloud day state.";
     return false;
   }
 
-  if (changed && !bumpRuntimeRevision()) {
-    failureReason = "Failed to persist runtime revision.";
+  if (changed && !commit_(next, runtimeRevision_ + 1)) {
+    failureReason = kNotStored;
     return false;
   }
 
@@ -278,9 +278,8 @@ bool HabitTracker::applyHistoryDraft(const HistoryDraftUpdate* updates,
     return true;
   }
 
-  core_ = next;
-  if (!bumpRuntimeRevision()) {
-    failureReason = "Failed to persist runtime revision.";
+  if (!commit_(next, runtimeRevision_ + 1)) {
+    failureReason = kNotStored;
     return false;
   }
 
@@ -299,8 +298,9 @@ bool HabitTracker::applyWeeklyTargetChange(uint8_t minimum,
     return false;
   }
 
-  core_.applyWeeklyTarget(minimum, effective, dayNumber(nowDate));
-  return persist_();
+  HabitCore next = core_;
+  next.applyWeeklyTarget(minimum, effective, dayNumber(nowDate));
+  return commit_(next, runtimeRevision_);
 }
 
 String HabitTracker::buildDayLogJson() const {
@@ -320,17 +320,12 @@ String HabitTracker::buildDayLogJson() const {
   return json;
 }
 
-bool HabitTracker::bumpRuntimeRevision() {
-  runtimeRevision_++;
-  return persist_();
-}
-
-bool HabitTracker::bumpRevisionForSettings() {
+void HabitTracker::bumpRevisionForSettings() {
   if (settingsOnlyTo_ != runtimeRevision_) {
     settingsOnlyFrom_ = runtimeRevision_;
   }
-  settingsOnlyTo_ = runtimeRevision_ + 1;
-  return bumpRuntimeRevision();
+  settingsOnlyTo_ = ++runtimeRevision_;
+  persist_();
 }
 
 bool HabitTracker::checkWeekBoundary(const tm& nowDate) {
@@ -362,7 +357,8 @@ bool HabitTracker::queueLocalToggleToday(const tm& nowDate, bool& outIsDone) {
   }
 
   runtimeRevision_++;
-  return persist_();
+  persist_();
+  return true;
 }
 
 bool HabitTracker::resetHistory(const tm& nowDate, uint8_t minimum, uint32_t expectedRevision, String& failureReason) {
@@ -373,9 +369,13 @@ bool HabitTracker::resetHistory(const tm& nowDate, uint8_t minimum, uint32_t exp
     return false;
   }
 
-  core_.resetHistory(dayNumber(nowDate), minimum);
-  runtimeRevision_ = expectedRevision + 1;
-  return persist_();
+  HabitCore next = core_;
+  next.resetHistory(dayNumber(nowDate), minimum);
+  if (!commit_(next, expectedRevision + 1)) {
+    failureReason = kNotStored;
+    return false;
+  }
+  return true;
 }
 
 bool HabitTracker::restoreFromSnapshot(const String& boardDaysJson,
@@ -429,9 +429,13 @@ bool HabitTracker::restoreFromSnapshot(const String& boardDaysJson,
     eraStart = kNoDate;
   }
 
-  core_.restore(days, hasTargets ? targets : nullptr, eraStart, sourceWeekStart, minimum, dayLog);
-  runtimeRevision_ = nextRevision;
-  return persist_();
+  HabitCore next = core_;
+  next.restore(days, hasTargets ? targets : nullptr, eraStart, sourceWeekStart, minimum, dayLog);
+  if (!commit_(next, nextRevision)) {
+    failureReason = kNotStored;
+    return false;
+  }
+  return true;
 }
 
 bool HabitTracker::setMinimum(uint8_t minimum) {
@@ -471,21 +475,30 @@ void HabitTracker::load_() {
   }
 }
 
-bool HabitTracker::persistCore_(const HabitCore& core) {
+bool HabitTracker::commit_(const HabitCore& next, uint32_t revision) {
   if (clockGuard_.pending()) {
     // Running on an unconfirmed clock jump: keep the stored state as it is.
+    core_ = next;
+    runtimeRevision_ = revision;
     return true;
   }
   Preferences prefs;
-  if (!prefs.begin(kNamespace, false)) {
-    return false;
+  bool stored = false;
+  if (prefs.begin(kNamespace, false)) {
+    PreferencesKv kv(prefs);
+    stored = HabitStore::commit(kv, core_, runtimeRevision_, next, revision, recipeDirty_ && !recipeFallback_,
+                                recipeFallback_);
+    prefs.end();
   }
-  PreferencesKv kv(prefs);
-  const bool writeRecipe = recipeDirty_ && !recipeFallback_;
-  const bool ok = HabitStore::persist(kv, core, runtimeRevision_, writeRecipe);
-  prefs.end();
-  if (ok && writeRecipe) {
-    recipeDirty_ = false;
+  if (stored) {
+    recipeDirty_ = recipeDirty_ && recipeFallback_;
+    failedWrites_ = 0;
+  } else {
+    Serial.println("Storing the days failed; trying again soon.");
+    failedWriteAtMs_ = millis();
+    if (failedWrites_ < kMaxRetryShift) {
+      failedWrites_++;
+    }
   }
-  return ok;
+  return stored;
 }

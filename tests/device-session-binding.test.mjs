@@ -341,7 +341,6 @@ test("describeSessionRefusal keeps the server text and adds a plain title", () =
       "owned_by_other_account",
       "Board belongs to another account",
     ],
-    ["This account has added the maximum number of new boards for now.", "account_registration_limit", "Board limit reached"],
     ["Too many new boards are being added right now. Try again tomorrow.", "registration_limit", "Too many new boards"],
     ["New boards cannot be added right now.", "registration_closed", "New boards are paused"],
     ["This board needs current firmware. Wipe it to start fresh.", "firmware_required", "Firmware update needed"],
@@ -350,6 +349,14 @@ test("describeSessionRefusal keeps the server text and adds a plain title", () =
   for (const [text, kind, title] of cases) {
     assert.deepEqual(binding.describeSessionRefusal(text), { kind, message: text, title }, text);
   }
+});
+
+test("a full account is told what to do, whichever limit it met", () => {
+  const refusal = binding.describeSessionRefusal("This account has added the maximum number of new boards for now.");
+  assert.equal(refusal.kind, "account_registration_limit");
+  assert.equal(refusal.title, "Board limit reached");
+  assert.match(refusal.message, /5 boards/);
+  assert.match(refusal.message, /Remove a board/);
 });
 
 test("describeSessionRefusal leaves other session errors to the existing copy", () => {

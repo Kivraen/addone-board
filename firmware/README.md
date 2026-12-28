@@ -36,7 +36,7 @@ python -m esptool --chip esp32 --port <your port> write-flash 0 backup.bin
 
 Then put your build on:
 
-1. Give it a higher version number that carries `-mine`, such as `2.2.2-mine.1` (`ADDONE_FIRMWARE_VERSION` in `platformio.ini`, under `addone-esp32dev-public`). Then our updates over the internet never replace it. The setup page can still offer a newer AddOne version over USB: don't install it there if you want to keep yours.
+1. Give it a higher version number that carries `-mine`, such as `2.2.3-mine.1` (`ADDONE_FIRMWARE_VERSION` in `platformio.ini`, under `addone-esp32dev-public`). Then our updates over the internet never replace it. The setup page can still offer a newer AddOne version over USB: don't install it there if you want to keep yours.
 2. Take the 5 V supply out of the wall first, then plug the board in and run this from the top of the repository:
 
    ```sh
@@ -76,9 +76,9 @@ This makes a single file that installs your build in Chrome or Edge, for people 
 node tools/firmware-release/make-web-release.mjs \
   --build-dir firmware/.pio/build/addone-esp32dev-public \
   --boot-app0 ~/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin \
-  --version 2.2.2-mine.1 --out web-release/2.2.2-mine.1
+  --version 2.2.3-mine.1 --out web-release/2.2.3-mine.1
 node tools/firmware-release/make-offline-setup.mjs \
-  --firmware-dir web-release --version 2.2.2-mine.1 --out my-build
+  --firmware-dir web-release --version 2.2.3-mine.1 --out my-build
 ```
 
 Then open `my-build/addone-setup.html`.
@@ -92,4 +92,4 @@ Then open `my-build/addone-setup.html`.
 - [What the product does](../Docs/AddOne_V1_Canonical_Spec.md)
 - [Setup over USB and the board's own Wi-Fi](../Docs/AddOne_Device_AP_Provisioning_Contract.md)
 - [Board and server](../Docs/AddOne_Device_Cloud_Contract.md)
-- [Updates that cannot brick a board](OTA_SAFETY_CONTRACT.md)
+- [How an update is kept safe](OTA_SAFETY_CONTRACT.md)

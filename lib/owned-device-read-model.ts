@@ -17,7 +17,7 @@
 //                          only if the cloud still calls it live
 //   5. last ready state    a recovering board keeps the board content it last showed while ready
 //   6. active board        the selected id, else the first listed board. Boards are listed in
-//                          home-page order (lib/owned-boards.ts: claim date, oldest first)
+//                          home-page order (lib/owned-boards.ts: the person's own order, then claim date)
 //
 //   Board level - displayOwnedDevice
 //   7. pending mirror      what the app asked the board to become, until a snapshot matches;
@@ -54,10 +54,14 @@ export type ConnectivityIssueMark = {
 export type OwnedDeviceOverlays = {
   /** The selected board: the demo store's id in demo mode, the UI store's id in cloud mode. */
   activeDeviceId: string | null;
+  /** The order the person gave their boards (lib/owned-boards.ts, boardOrderKey). */
+  boardOrder?: readonly string[];
   connectivityIssueByDevice: Record<string, ConnectivityIssueMark | undefined>;
   hiddenRemovingDeviceIds: Record<string, true | undefined>;
   /** Each board as it was last listed while active and ready (see `nextLastReadyByDevice`). */
   lastReadyByDevice: Record<string, AddOneDevice | undefined>;
+  /** The setup page is open. Only then is a board listed whose setup isn't finished. */
+  isSetupOpen: boolean;
   onboardingDeviceId: string | null;
   onboardingSessionId: string | null;
   pendingMirrorByDevice: Record<string, PendingDeviceMirrorState | undefined>;
@@ -92,6 +96,8 @@ export type OwnedDeviceReadModel = {
   stale: {
     conflictRecoveryMarks: string[];
     connectivityIssues: string[];
+    /** Boards that were being removed and have joined the account again. */
+    hiddenRemovals: string[];
     pendingMirrors: string[];
     todayToggleSessions: string[];
   };
@@ -124,7 +130,7 @@ function applyConflictRecovery(device: AddOneDevice, markedRevision: number | un
 }
 
 function applyConnectivityIssue(device: AddOneDevice, issue: ConnectivityIssueMark | undefined, now: number): AddOneDevice {
-  if (!issue || !isReadyAndActive(device) || connectivityTimestampsChanged(device, issue)) {
+  if (!issue || device.inApp || !isReadyAndActive(device) || connectivityTimestampsChanged(device, issue)) {
     return device;
   }
 
@@ -151,10 +157,10 @@ export function resolveOwnedDeviceReadModel(input: OwnedDeviceReadModelInput): O
     ? fetched.filter(
         (device) =>
           (!device.pendingOnboardingFinalization ||
-            (overlays.onboardingSessionId !== null && overlays.onboardingDeviceId === device.id)) &&
+            (overlays.isSetupOpen && overlays.onboardingSessionId !== null && overlays.onboardingDeviceId === device.id)) &&
           !overlays.hiddenRemovingDeviceIds[device.id],
       )
-    : fetched);
+    : fetched, overlays.boardOrder);
 
   // 3, 4: sync and recovery state.
   const withConnectionState = listed.map((device) =>
@@ -186,11 +192,20 @@ export function resolveOwnedDeviceReadModel(input: OwnedDeviceReadModelInput): O
   const stale: OwnedDeviceReadModel["stale"] = {
     conflictRecoveryMarks: [],
     connectivityIssues: [],
+    hiddenRemovals: [],
     pendingMirrors: [],
     todayToggleSessions: [],
   };
 
   if (isCloud && loaded) {
+    // Only a board that joined again waits for its setup to be finished.
+    stale.hiddenRemovals = fetched
+      .filter(
+        (device) =>
+          overlays.hiddenRemovingDeviceIds[device.id] && device.pendingOnboardingFinalization && device.accountRemovalState === "active",
+      )
+      .map((device) => device.id);
+
     for (const [deviceId, markedRevision] of Object.entries(overlays.recoveryNeededRevisionByDevice)) {
       const device = listed.find((candidate) => candidate.id === deviceId);
       if (!device || !isReadyAndActive(device) || device.runtimeRevision !== markedRevision) {
@@ -241,19 +256,14 @@ export function resolveOwnedDeviceReadModel(input: OwnedDeviceReadModelInput): O
   }
 
   let activeDeviceIdCorrection: OwnedDeviceReadModel["activeDeviceIdCorrection"] = null;
-  if (isCloud && loaded) {
-    if (devices.length === 0) {
-      if (overlays.activeDeviceId !== null) {
-        activeDeviceIdCorrection = { deviceId: null };
-      }
-    } else if (
-      !overlays.activeDeviceId ||
-      (!devices.some((device) => device.id === overlays.activeDeviceId) &&
-        // A board being set up is selected before the list has fetched it (it may be the
-        // account's second board). Keep that selection; the active board falls back for display.
-        !(overlays.onboardingSessionId !== null && overlays.onboardingDeviceId === overlays.activeDeviceId))
-    ) {
-      activeDeviceIdCorrection = { deviceId: devices[0].id };
+  // A board being set up is selected before it is listed. Keep that selection; the active board
+  // falls back for display.
+  const isSetupSelected =
+    overlays.activeDeviceId !== null && overlays.onboardingSessionId !== null && overlays.onboardingDeviceId === overlays.activeDeviceId;
+  if (isCloud && loaded && !isSetupSelected && !devices.some((device) => device.id === overlays.activeDeviceId)) {
+    const deviceId = devices[0]?.id ?? null;
+    if (deviceId !== overlays.activeDeviceId) {
+      activeDeviceIdCorrection = { deviceId };
     }
   }
 

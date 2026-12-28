@@ -5,13 +5,16 @@ import { useRouter, type Href } from "expo-router";
 import { memo, useMemo } from "react";
 import { ActivityIndicator, Pressable, View } from "react-native";
 
+import { CheerButton } from "@/components/cheers/cheer-button";
 import { reportByMail } from "@/components/app/report-user-overflow";
 import { Icon } from "@/components/ui/icon";
 import { theme } from "@/constants/theme";
+import { useCheers } from "@/hooks/use-cheers";
 import { buildBoardCells, getMergedPalette } from "@/lib/board";
 import { boardStatsForMode } from "@/lib/board-stats";
 import { personRoute } from "@/lib/community/links";
 import { openReportFor } from "@/lib/community/report-target";
+import { hasCheered } from "@/lib/cheers";
 import { checkedInToday } from "@/lib/community/today";
 import { showMenu } from "@/lib/dialog";
 import { triggerNavigationHaptic } from "@/lib/haptics";
@@ -65,7 +68,6 @@ function useFollowedMenu({ board, canFollow, personHandle }: FollowedBoardProps)
       { label: "Share as a picture", onPress: picture.share },
       ...(canFollow && ownerUserId ? [{ label: "Unfollow", onPress: () => void follow.toggle() }] : []),
       {
-        destructive: true,
         label: "Report",
         onPress: () => {
           if (canFollow && ownerUserId) {
@@ -85,9 +87,12 @@ export const FollowedBoardCard = memo(function FollowedBoardCard(props: Followed
   const { board } = props;
   const person = useFollowedPerson(board, props.personHandle);
   const menu = useFollowedMenu(props);
+  const { cheers } = useCheers();
+  const userId = props.canFollow && cheers.available && person.done ? board.ownerUserId : null;
   return (
     <View>
       <FriendCard
+        cheer={userId ? <CheerButton cheered={hasCheered(cheers, userId, board.logicalToday)} day={board.logicalToday} icon name={person.name} userId={userId} /> : null}
         action={
           <Pressable
             accessibilityLabel={`More for ${board.ownerName}`}

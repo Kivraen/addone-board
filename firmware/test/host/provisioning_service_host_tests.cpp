@@ -1316,6 +1316,59 @@ TEST(a_power_cut_inside_the_factory_reset_never_brings_the_old_network_back) {
   }
 }
 
+TEST(a_power_cut_inside_the_factory_reset_never_leaves_an_empty_board_in_its_account) {
+  // The whole reset: eraseAll, then finishFactoryReset with the board's steps.
+  struct Steps : FactoryResetSteps {
+    Flash& f;
+    explicit Steps(Flash& flash) : f(flash) {}
+    void set(const char* key, uint32_t value) {
+      if (f.ops.allow(key)) f.kv.u32s[key] = value;
+    }
+    uint32_t resetEpoch() override { return f.resetEpoch; }
+    bool clearHabit() override {
+      set("H/settings", 0);
+      set("H/days", 0);
+      return true;
+    }
+    void waitToRetry() override {}
+    void raiseResetEpoch() override {
+      if (f.ops.allow("epoch")) ++f.resetEpoch;
+    }
+    void clearUserState() override { set("H/account", 0); }
+    void clearCloudKeys() override { set("H/keys", 0); }
+  };
+  const char* const kAll[] = {"H/settings", "H/days", "H/account", "H/keys"};
+  int cut = 0;
+  for (bool finished = false; !finished; ++cut) {
+    Flash f;
+    f.saveNetwork("HomeNet", "pw12345678");
+    for (const char* key : kAll) f.kv.u32s[key] = 1;
+    {
+      Board b(f);
+      b.start();
+      const int before = f.ops.count;
+      f.ops.cutAfter = before + cut;
+      b.service.eraseAll(4);
+      Steps steps(f);
+      finishFactoryReset(b.service, steps, 4);
+      finished = f.ops.count - before <= cut;
+    }
+    f.ops.cutAfter = -1;
+    Board b(f);
+    b.start();
+    uint32_t target = 0;
+    if (b.service.eraseResumed(target)) {
+      Steps steps(f);
+      finishFactoryReset(b.service, steps, target);
+    }
+    // All of it or nothing.
+    const uint32_t kept = b.service.hasSavedNetwork() ? 1 : 0;
+    for (const char* key : kAll) CHECK(f.kv.u32s[key] == kept);
+    CHECK(f.resetEpoch == 4 - kept);
+  }
+  CHECK(cut > 12);
+}
+
 TEST(a_store_clear_the_driver_refuses_is_retried_and_never_lets_the_old_network_back) {
   Flash f;
   f.saveNetwork("HomeNet", "pw12345678");
@@ -1906,6 +1959,12 @@ TEST(a_setup_after_a_resumed_reset_records_the_new_reset_counter) {
     std::vector<std::string> log;
     explicit Steps(Flash& flash) : f(flash) {}
     uint32_t resetEpoch() override { return f.resetEpoch; }
+    int refusals = 0;
+    bool clearHabit() override {
+      log.push_back(f.kv.has("W/erasing") ? "habit+mark" : "habit");
+      return refusals-- <= 0;
+    }
+    void waitToRetry() override { log.push_back("wait"); }
     void raiseResetEpoch() override {
       log.push_back("raise");
       ++f.resetEpoch;
@@ -1914,7 +1973,7 @@ TEST(a_setup_after_a_resumed_reset_records_the_new_reset_counter) {
     void clearCloudKeys() override { log.push_back(f.kv.has("W/erasing") ? "cloud+mark" : "cloud"); }
   } steps(f);
   finishFactoryReset(b.service, steps, 4);
-  CHECK(steps.log == std::vector<std::string>({"raise", "user", "cloud+mark"}));  // the mark goes last
+  CHECK(steps.log == std::vector<std::string>({"habit+mark", "raise", "user", "cloud+mark"}));  // the mark goes last
   CHECK(!f.kv.has("W/erasing"));
   // Again (a second resume): never raised past the target.
   steps.log.clear();
@@ -1925,6 +1984,41 @@ TEST(a_setup_after_a_resumed_reset_records_the_new_reset_counter) {
   b.claimer.otherwise = answer(ClaimResult::Kind::Claimed);
   b.connect();
   CHECK(f.kv.u32s["W/sysEpoch"] == 4);
+}
+
+TEST(a_reset_tries_again_when_the_flash_refuses_to_clear_the_days_but_never_hangs) {
+  for (int refusals : {1, 4, 1000}) {
+    Flash f;
+    f.saveNetwork("HomeNet", "pw12345678");
+    Board b(f);
+    b.start();
+    struct Steps : FactoryResetSteps {
+      Flash& f;
+      int refusals, tries = 0, waits = 0;
+      bool marked = true, early = false;
+      Steps(Flash& flash, int count) : f(flash), refusals(count) {}
+      uint32_t resetEpoch() override { return f.resetEpoch; }
+      bool clearHabit() override {
+        marked = marked && f.kv.has("W/erasing");
+        return ++tries > refusals;
+      }
+      void waitToRetry() override { ++waits; }
+      void raiseResetEpoch() override {
+        early = tries <= refusals;
+        ++f.resetEpoch;
+      }
+      void clearUserState() override {}
+      void clearCloudKeys() override {}
+    } steps(f, refusals);
+    b.service.eraseAll(4);
+    finishFactoryReset(b.service, steps, 4);
+    CHECK(steps.marked);
+    CHECK(steps.tries == (refusals < 5 ? refusals + 1 : 5));
+    CHECK(steps.waits == steps.tries - 1);
+    CHECK(steps.early == (refusals >= 5));
+    CHECK(f.resetEpoch == 4);
+    CHECK(!f.kv.has("W/erasing"));
+  }
 }
 
 TEST(remaining_store_rules) {

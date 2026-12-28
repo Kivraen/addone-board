@@ -98,7 +98,7 @@ test("the question is asked once, and only of someone who has a board", () => {
 });
 
 test("nothing of other people is read or shown before someone with a board has answered", () => {
-  const choice = { answered: false, shown: false, boards: 1, needsName: false, firstBoard: true };
+  const choice = { answered: false, shown: false, boards: 1, needsName: false };
   const base = { available: true, choice, choiceFailed: false, isLoadingMe: false };
   const state = (change) => rules.peopleGateState({ ...base, ...change });
   assert.equal(state({}), "ask");
@@ -112,26 +112,52 @@ test("nothing of other people is read or shown before someone with a board has a
   assert.equal(state({ available: false, choice: null }), "open", "the community is off");
 });
 
-test("a new person's first board is shown; anyone who had a board is asked instead", () => {
-  const choice = { answered: false, shown: false, boards: 1, needsName: false, firstBoard: true };
-  assert.equal(rules.newBoardVisibility({ choice, hadEarlierBoard: false }), "shown");
-  assert.equal(rules.newBoardVisibility({ choice, hadEarlierBoard: true }), "ask");
-  // One board, but not the account's first: it was reset and added again.
-  assert.equal(rules.newBoardVisibility({ choice: { ...choice, firstBoard: false }, hadEarlierBoard: false }), "ask");
-  assert.equal(rules.newBoardVisibility({ choice: { ...choice, needsName: true }, hadEarlierBoard: false }), "ask");
-  assert.equal(rules.newBoardVisibility({ choice: null, hadEarlierBoard: false }), "ask", "community off, or not known");
-  // An answer given before holds for boards added later.
-  assert.equal(rules.newBoardVisibility({ choice: { ...choice, answered: true, shown: false }, hadEarlierBoard: false }), "hidden");
-  assert.equal(rules.newBoardVisibility({ choice: { ...choice, answered: true, shown: true }, hadEarlierBoard: true }), "shown");
+test("a first idea for the username comes from the name and always fits the server's rule", () => {
+  const { suggestUsername, validateHandle } = rules;
+  assert.equal(suggestUsername("Alex", "Rivers"), "alexrivers");
+  assert.equal(suggestUsername("Zo\u00eb de Vries", ""), "zoedevries");
+  assert.equal(suggestUsername("alexrivers", "", 27), "alexrivers27");
+  for (const [first, last, taken] of [["A".repeat(20), "B".repeat(19), 42], ["Jo", "O'Neil-Smith", null], ["Al", "B", null]]) {
+    assert.equal(validateHandle(suggestUsername(first, last, taken)), null, `${first} ${last}`);
+  }
+  assert.equal(suggestUsername("\u674e", "\u96f7"), "", "nothing a username can hold: the person types one");
+  assert.equal(suggestUsername("\u674e", "\u96f7", 27), "");
+  assert.equal(rules.usernameTakenCopy("alex", "alex27"), "@alex is not available. Is @alex27 OK?");
+  assert.equal(rules.maybeSharedCopy("You're offline", "board"), "You're offline. Your board may be shared already. Try again, or keep it private.");
+  assert.equal(rules.usernameTakenCopy("alex", ""), "@alex is not available. Try another one.");
+});
+
+test("the question says what each answer means", () => {
+  assert.match(rules.sharingMeans("board", { hasDays: false }).shared, /everyone on AddOne sees this and your photo/);
+  assert.match(rules.sharingMeans("boards", { hasDays: true }).private, /^Private: only people you follow and friends you already share with/);
+  assert.match(rules.sharingMeans("board", { hasDays: true }).shared, /this with all its days, and your photo/);
+  assert.match(rules.sharingMeans("habit", { hasDays: false }).shared, /people who look you up/, "a habit isn't listed under Everyone");
+});
+
+test("setup asks who sees the board once; the answer holds for later boards", () => {
+  const choice = { answered: false, shown: false, boards: 1, needsName: false };
+  assert.equal(rules.newBoardVisibility(choice), "ask");
+  assert.equal(rules.newBoardVisibility({ ...choice, needsName: true }), "ask", "the question asks for the name too");
+  assert.equal(rules.newBoardVisibility({ ...choice, boards: 2 }), "ask", "also with boards from before");
+  assert.equal(rules.newBoardVisibility({ ...choice, answered: true, shown: false }), "hidden");
+  assert.equal(rules.newBoardVisibility({ ...choice, answered: true, shown: true }), "shown");
+  assert.equal(rules.newBoardVisibility(null), "unknown", "community off, or not known: hidden, and People asks");
 });
 
 test("someone with a hidden board is told before every follow, also while it isn't known", () => {
-  const base = { choice: { answered: true, shown: false, boards: 1, needsName: false }, hiddenBoard: "yes", name: "Morgan" };
+  const base = { appHabit: false, choice: { answered: true, shown: false, boards: 1, needsName: false }, hiddenBoard: "yes", name: "Morgan" };
   assert.equal(rules.followShowsBoardCopy(base).title, "Morgan will see your board");
   assert.match(rules.followShowsBoardCopy(base).body, /^Your board is hidden/);
   assert.match(rules.followShowsBoardCopy({ ...base, choice: null, hiddenBoard: "unknown" }).body, /also when it is hidden/);
   assert.equal(rules.followShowsBoardCopy({ ...base, hiddenBoard: "no" }), null);
   assert.equal(rules.followShowsBoardCopy({ ...base, choice: { ...base.choice, boards: 0 }, hiddenBoard: "unknown" }), null);
+  // A habit in the app is no board, and the people followed see it all the same.
+  const inApp = { ...base, appHabit: true, choice: { ...base.choice, boards: 0 } };
+  assert.equal(rules.followShowsBoardCopy(inApp).title, "Morgan will see your habit");
+  assert.equal(rules.followShowsBoardCopy({ ...inApp, hiddenBoard: "unknown" }).title, "Morgan will see your habit", "not known whether it is hidden");
+  assert.equal(rules.followShowsBoardCopy({ ...inApp, choice: null, hiddenBoard: "unknown" }).title, "Morgan will see your habit");
+  assert.equal(rules.followShowsBoardCopy({ ...inApp, hiddenBoard: "no" }), null);
+  assert.equal(rules.followShowsBoardCopy({ ...inApp, choice: base.choice, hiddenBoard: "habit" }).title, "Morgan will see your habit", "the board is shown anyway");
 });
 
 test("only a board quiet for days says when it was last active", () => {
@@ -151,6 +177,27 @@ test("search starts at two characters", () => {
 test("people lists show a person once, however many boards", () => {
   const rows = [{ userId: "a", boardId: "1" }, { userId: "b", boardId: "2" }, { userId: "a", boardId: "3" }];
   assert.deepEqual(rules.onePerPerson(rows).map((row) => row.boardId), ["1", "2"]);
+});
+
+test("a new follower has a line for a week, or until I follow them", () => {
+  const now = Date.parse("2026-12-27T12:00:00Z");
+  const row = (userId, since, source = "community") => ({ userId, since, source });
+  const recent = "2026-12-26T12:00:00Z";
+  const rows = [
+    row("new", recent), row("followed", recent), row("new", "2026-12-25T12:00:00Z"), row("old", "2026-12-20T12:00:00Z"), row("unknown", null),
+    row("share code", recent, "legacy"),
+  ];
+  assert.deepEqual(rules.newFollowers(rows, new Set(["followed"]), now).map((person) => person.userId), ["new"]);
+  assert.equal(rules.followsYou(["Mia"]), "Mia follows you");
+  assert.equal(rules.followsYou(["Mia", "Noah"]), "Mia and Noah follow you");
+  assert.equal(rules.followsYou(["Mia", "Noah", "Ana"]), "Mia and 2 others follow you");
+});
+
+test("a new board doesn't make an old follower new", () => {
+  const now = Date.parse("2026-12-27T12:00:00Z");
+  const added = { userId: "a", since: "2026-12-26T12:00:00Z", source: "community" };
+  assert.deepEqual(rules.newFollowers([added, { ...added, since: "2026-06-01T12:00:00Z" }], new Set(), now), []);
+  assert.deepEqual(rules.newFollowers([added, { ...added, since: "2026-06-01T12:00:00Z", source: "legacy" }], new Set(), now), []);
 });
 
 // ---------------------------------------------------------------------------
@@ -433,6 +480,7 @@ test("rpc: the name list is the C1 function set, nothing pending", () => {
       "set_board_visibility",
       "set_follow_flash",
       "set_my_boards_shown",
+      "show_app_habit",
       "unblock_user",
       "unfollow_person",
       "update_community_profile",
@@ -546,8 +594,7 @@ test("rpc: following says which follows came from a share code", () => {
 
 test("rpc: the board choice; an unreadable answer never asks", () => {
   const read = rpc.communityRpc.getMyBoardChoice;
-  assert.deepEqual(read.map({ answered: false, shown: false, boards: 1, needs_name: true, first_board: true }), { answered: false, shown: false, boards: 1, needsName: true, firstBoard: true });
-  assert.equal(read.map({ answered: false, shown: false, boards: 1 }).firstBoard, false, "a server that doesn't say: ask");
+  assert.deepEqual(read.map({ answered: false, shown: false, boards: 1, needs_name: true, first_board: true }), { answered: false, shown: false, boards: 1, needsName: true });
   assert.equal(rules.shouldAskToShow(read.map(null)), false);
   assert.deepEqual(rpc.communityRpc.setMyBoardsShown.args({ shown: true, displayName: null }), { p_shown: true, p_display_name: null });
   assert.equal(rpc.communityRpc.setMyBoardsShown.map({ status: "display_name_invalid" }).status, "display_name_invalid");

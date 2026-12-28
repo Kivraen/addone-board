@@ -22,12 +22,18 @@ public final class AddOneBoardModule: Module {
                 view.tilt = enabled
                 view.refresh()
             }
-            Prop("graphite") { (view: AddOneBoardView, enabled: Bool) in
-                view.dark = enabled
+            Prop("caseColor") { (view: AddOneBoardView, hex: String?) in
+                view.caseColor = hex.flatMap(rgb)
                 view.canvas.setNeedsDisplay()
             }
         }
     }
+}
+
+/// "#RRGGBB" as three shares of full light.
+private func rgb(_ hex: String) -> SIMD3<Float>? {
+    guard hex.count == 7, hex.hasPrefix("#"), let value = UInt32(hex.dropFirst(), radix: 16) else { return nil }
+    return SIMD3(Float(value >> 16 & 255), Float(value >> 8 & 255), Float(value & 255)) / 255
 }
 
 final class AddOneBoardView: ExpoView, MTKViewDelegate {
@@ -35,7 +41,8 @@ final class AddOneBoardView: ExpoView, MTKViewDelegate {
     let canvas = MTKView(frame: .zero, device: MTLCreateSystemDefaultDevice())
     var screenActive = false
     var tilt = true
-    var dark = false
+    /// What the case was printed in; nil is speckled white.
+    var caseColor: SIMD3<Float>?
     private var renderer: BoardRenderer?
     private var words = [UInt32]()
     private var sensors: CMMotionManager?
@@ -215,7 +222,7 @@ final class AddOneBoardView: ExpoView, MTKViewDelegate {
         guard words.count == 25 else { return }
         let elapsed = checkStart.map { CACurrentMediaTime()-$0 } ?? 1
         let pulse = elapsed < 0.48 ? Float(sin(Double.pi*elapsed/0.48)) : 0
-        renderer?.draw(pose:pose,brightness:1,pulse:pulse,weeks:words,dark:dark)
+        renderer?.draw(pose:pose,brightness:1,pulse:pulse,weeks:words,caseColor:caseColor)
     }
 }
 

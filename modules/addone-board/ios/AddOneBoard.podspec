@@ -10,7 +10,7 @@ Pod::Spec.new do |s|
   s.static_framework = true
   s.dependency 'ExpoModulesCore'
   s.source_files = '*.swift'
-  s.resources = %w[Board.metal.txt Exterior.bin Chalk.png Charcoal.png Stage.png Bounce.png Daylight.png].map { |file| "Optics/#{file}" }
+  s.resources = %w[Board.metal.txt Exterior.bin Chalk.png Plain.png Stage.png Bounce.png Daylight.png].map { |file| "Optics/#{file}" }
   s.frameworks = 'MetalKit', 'CoreMotion'
   s.swift_version = '5.9'
 end

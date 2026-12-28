@@ -23,11 +23,11 @@ import {
   type ArtSettings,
 } from "@/lib/board-art/after-checkin";
 import { pieceById, pieceOfDay, type ArtPicture } from "@/lib/board-art/collection";
-import { drawingData, isDrawingId, type Drawing } from "@/lib/board-art/drawing";
+import { drawingData, isDrawingId, nextDrawingName, readDrawing, type Drawing } from "@/lib/board-art/drawing";
 import { artChoice, nextDailyPiece } from "@/lib/board-art/send";
 import { deviceClock } from "@/lib/device-timezone";
 import { showToast } from "@/lib/dialog";
-import { sendBoardArtFromApp } from "@/lib/supabase/addone-repository";
+import { fetchSentDrawing, sendBoardArtFromApp } from "@/lib/supabase/addone-repository";
 import { buildBoardCells, getMergedPalette, getTodayHighlight, isSimpleBoard } from "@/lib/board";
 import { useAppUiStore } from "@/store/app-ui-store";
 import { drawingsOf, useBoardArtStore } from "@/store/board-art-store";
@@ -136,10 +136,43 @@ export function useDrawings() {
   };
 }
 
+/**
+ * Drawings live in the app they were made in: another phone, a browser or the beta app has its own.
+ * The one the board holds, else the last one it was sent, comes back from there.
+ */
+export function useDrawingFromBoard(device: AddOneDevice) {
+  const { mode, user } = useAuth();
+  const { artCaps, id } = device;
+  const shown = device.art?.settings.show === "piece" ? device.art.settings.piece : null;
+  const held = isDrawingId(shown) ? shown : null;
+  const owner = mode === "demo" ? null : user?.id;
+  useEffect(() => {
+    if (!owner || !artCaps) return;
+    let left = false;
+    const missing = (piece: string) => {
+      const { drawings, gone } = useBoardArtStore.getState();
+      return useBoardArtStore.persist.hasHydrated() && !gone.includes(piece) && !drawingsOf(drawings, owner).some((one) => one.id === piece);
+    };
+    if (held && !missing(held)) return;
+    fetchSentDrawing(id, owner, held).then(
+      (sent) => {
+        if (left || !sent || !missing(sent.piece)) return;
+        const { drawings, saveDrawing } = useBoardArtStore.getState();
+        const drawing = readDrawing(sent.piece, nextDrawingName(drawingsOf(drawings, owner)), sent.data);
+        if (drawing) saveDrawing(owner, drawing, null);
+      },
+      () => undefined, // the page says that the board has a drawing from elsewhere
+    );
+    return () => {
+      left = true;
+    };
+  }, [artCaps, held, id, owner]);
+}
+
 /** A piece from the collection, or a drawing made on this phone. */
 function findPiece(id: string | null): ArtPicture | null {
   const drawing = isDrawingId(id) && Object.values(useBoardArtStore.getState().drawings).flatMap((some) => some ?? []).find((one) => one.id === id);
-  return drawing ? { data: drawingData(drawing.lights), id: drawing.id, name: drawing.name } : pieceById(id);
+  return drawing ? { data: drawingData(drawing.lights, drawing.colors), id: drawing.id, name: drawing.name } : pieceById(id);
 }
 
 export function pieceFor(settings: ArtSettings, localDate: string): ArtPicture | null {
@@ -151,7 +184,7 @@ export function artTitle(settings: ArtSettings) {
   if (settings.show === "off") return "Off";
   if (settings.show === "clock") return "Clock";
   if (settings.show === "number") return "Days lit";
-  return settings.piece === DAILY_PIECE ? "New every day" : findPiece(settings.piece)?.name ?? (isDrawingId(settings.piece) ? "Your drawing" : "Earlier art");
+  return settings.piece === DAILY_PIECE ? "New every day" : findPiece(settings.piece)?.name ?? (isDrawingId(settings.piece) ? "A drawing" : "Earlier art");
 }
 
 /** What a run needs to know about its board. */

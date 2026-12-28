@@ -27,10 +27,14 @@ export type HomeDesignProps = {
   recovery: boolean;
   /** Set while the board is offline: the status is a button that explains it. */
   onStatus?: () => void;
+  /** The status is a problem, such as a board that is offline. */
+  statusWarns?: boolean;
   onSettings: () => void;
   onHistory: () => void;
   onRecovery: () => void;
   board: ReactNode;
+  /** Who cheered since yesterday; it draws nothing on other days. */
+  cheers?: ReactNode;
   minHeight: number;
   /** The check-in button on the page itself: a computer, where there is no bar to hold it. */
   action?: ReactNode;

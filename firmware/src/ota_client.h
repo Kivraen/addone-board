@@ -19,6 +19,8 @@ public:
   const String& confirmedReleaseId() const;
   bool handleBeginUpdateCommand(const CloudClient::DeviceCommand& command, String& failureReason);
   bool isPendingBootVerification() const;
+  // A new version is being fetched, which can take long over a poor line.
+  bool isDownloading() const { return downloading_; }
   // A board without an account got this firmware through its own page
   // (local_update.h): keep it once it has shown the habit, or asked for the
   // time, for half a minute. Until then a restart brings the old one back.
@@ -46,8 +48,6 @@ private:
                                   bool pendingFactoryReset,
                                   bool wifiConnected,
                                   bool loopRuns);
-  BoardHealth::Report judgeReport_(bool accepted) const;
-  bool serverIsThere_() const;
   bool handleRollbackRecovery_(bool wifiConnected);
   bool isHealthyRuntimeState_(FirmwareState state,
                               bool bootReadyForTracking,
@@ -105,7 +105,10 @@ private:
   CloudPoll::Timer reportRetry_{5000};
   unsigned long pendingConfirmStartedAtMs_ = 0;
   bool pendingReportClearSession_ = false;
-  BoardHealth::Report pendingConfirmReport_ = BoardHealth::Report::None;
+  bool pendingConfirmAccepted_ = false;  // the server took a report from this version
+  volatile bool downloading_ = false;
+  enum class OnTrial : uint8_t { NotAsked, Yes, No };
+  mutable volatile OnTrial onTrial_ = OnTrial::NotAsked;
   bool releaseCheckPrimed_ = false;
   bool releaseCheckRequested_ = false;
 };

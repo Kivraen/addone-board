@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import test from "node:test";
 
 import ts from "typescript";
@@ -42,10 +41,12 @@ test("a dark colour keeps its hue: blue gets lighter, not grey", () => {
   assert.ok(b - r > 80);
 });
 
-test("the old turquoise is gone from the app", () => {
-  const files = execFileSync("git", ["ls-files", "app", "components", "constants", "hooks", "lib", "providers", "web/app", "web/setup/styles.css", "widgets"], { encoding: "utf8" })
-    .split("\n")
-    .filter((file) => /\.(tsx?|mjs|css)$/.test(file));
+test("the old turquoise is gone from the app", async () => {
+  // Without git, so that it also passes in a downloaded ZIP.
+  const folders = ["app", "components", "constants", "hooks", "lib", "providers", "web/app", "widgets"];
+  const found = await Promise.all(folders.map(async (folder) => (await readdir(folder, { recursive: true })).map((file) => `${folder}/${file}`)));
+  const files = [...found.flat(), "web/setup/styles.css"].filter((file) => /\.(tsx?|mjs|css)$/.test(file) && !/\/(dist[^/]*|node_modules)\//.test(file));
+  assert.ok(files.length > 100);
   return Promise.all(
     files.map(async (file) => {
       const source = await readFile(file, "utf8").catch(() => "");

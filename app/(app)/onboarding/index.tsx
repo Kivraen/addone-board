@@ -2,10 +2,13 @@ import { showDialog } from "@/lib/dialog";
 import { LiveBoard } from "@/components/board/live-board";
 import { StatusBar } from "expo-status-bar";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, View } from "react-native";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, Text, View } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 
+import { useStacked } from "@/components/community/people-cards";
+import { SharingLines, useShowBoardQuestion } from "@/components/community/show-board-card";
+import { SharingCard } from "@/components/community/sharing-card";
 import { ScreenFrame } from "@/components/layout/screen-frame";
 import {
   SetupActionButton as ActionButton,
@@ -26,6 +29,7 @@ import { HotspotPairingActionBar, HotspotPairingScene } from "@/components/setup
 import { OnboardingHandoffAnimation } from "@/components/setup/onboarding-handoff-animation";
 import { markMoveHabitOffered } from "@/components/setup/setup-follow-up";
 import { WebUsbSetupNotice } from "@/components/setup/web-usb-setup-notice";
+import { LocalNetworkHelp } from "@/components/setup/local-network-help";
 import { PalettePreviewBoard } from "@/components/settings/palette-color-editor";
 import { SettingsChoiceRow, SettingsGroup, SettingsNote, SettingsSwatchStrip } from "@/components/settings/device-settings-scaffold";
 import { GoalPicker } from "@/components/settings/goal-picker";
@@ -33,14 +37,17 @@ import { HabitFields } from "@/components/settings/habit-fields";
 import { WifiNetworkPicker } from "@/components/ui/wifi-network-picker";
 import { boardPalettes } from "@/constants/palettes";
 import { theme } from "@/constants/theme";
-import { useBoardChoice, useCommunityActions, useCommunityMe } from "@/hooks/use-community";
+import { useClaimedBoard } from "@/hooks/use-claimed-board";
+import { useBoardChoice, useBoardVisibility, useCommunityMe } from "@/hooks/use-community";
 import { useSocialProfile } from "@/hooks/use-social-profile";
 import { useDeviceActions, useDevices } from "@/hooks/use-devices";
 import { useDeviceAp } from "@/hooks/use-device-ap";
+import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
 import { useOnboarding } from "@/hooks/use-onboarding";
 import { useSetupFlowController } from "@/hooks/use-setup-flow-controller";
-import { newBoardShownCopy, newBoardVisibility } from "@/lib/community/rules";
-import { plainProblem } from "@/lib/device-command-messages";
+import { isShown, NEW_BOARD_PRIVATE_COPY, newBoardShownCopy, newBoardVisibility, SHARING } from "@/lib/community/rules";
+import { appHabitForNewBoard, type AppHabitMove, BoardHasDaysError } from "@/lib/app-habit";
+import { plainProblem, RESTORE_WAITING_MESSAGE } from "@/lib/device-command-messages";
 import { listReplacementRestoreCandidates } from "@/lib/device-recovery";
 import { STARTUP_MARK_COLOR, startupMarkCells } from "@/lib/startup-mark";
 import {
@@ -63,8 +70,11 @@ import { whenIdle } from "@/lib/when-idle";
 import { useAppUiStore } from "@/store/app-ui-store";
 import { AddOneDevice, BoardMode, BoardPalette, RestoreChoice, SetupFlowStage } from "@/types/addone";
 
-const CLAIMED_SESSION_DEVICE_GRACE_MS = 15000;
+/** Loading the board takes a second or two. After this the page says what may be wrong. */
+const SLOW_LOAD_MS = 10_000;
 const ONBOARDING_DEVICE_REFRESH_MS = 1500;
+// A new board says which days it holds within seconds. After this the owner is asked instead.
+const FIRST_REPORT_WAIT_MS = 20_000;
 const ONBOARDING_COMMAND_WAIT_TIMEOUT_MS = 30_000;
 const ONBOARDING_TOTAL_STEPS = 4;
 const ONBOARDING_HANDOFF_EXIT_DELAY_MS = 180;
@@ -81,9 +91,9 @@ const ONBOARDING_JOIN_DEVICE_AP_STEPS =
         "Come back here when the phone is connected.",
       ];
 
-type ClaimedFlowStep = "habit" | "board" | "welcome";
+type ClaimedFlowStep = "habit" | "board" | "visibility" | "welcome";
 const NEW_SETUP_HOTSPOT_CONTEXT = { kind: "new_setup" } as const;
-type OnboardingStage = Exclude<SetupFlowStage, "success"> | "restore" | "habit" | "board" | "welcome" | "finishing_board";
+type OnboardingStage = Exclude<SetupFlowStage, "success"> | "restore" | "habit" | "board" | "visibility" | "welcome" | "finishing_board";
 type OnboardingCompletionPhase = "idle" | "finishing_board" | "welcome";
 
 function randomHexSegment(length: number) {
@@ -148,12 +158,13 @@ function OnboardingScreen() {
     return resolvedValue === "1";
   }, [params.auto]);
   const router = useRouter();
+  const openSetupPage = useAppUiStore((state) => state.openSetupPage);
   const markOnboardingCompleted = useAppUiStore((state) => state.markOnboardingCompleted);
-  const { activeDevice, devices, isLoading: areDevicesLoading } = useDevices();
+  const ownedDevices = useDevices();
+  const { activeDevice, devices, setActiveDevice } = ownedDevices;
   const { me: communityMe } = useCommunityMe();
   const { isProfileKnown, profile } = useSocialProfile();
   const { choice: boardChoice } = useBoardChoice(communityMe?.available === true);
-  const { setBoardsShown } = useCommunityActions();
   const {
     isBusy: isDeviceActionBusy,
     isRefreshingRuntimeSnapshot,
@@ -252,13 +263,22 @@ function OnboardingScreen() {
     });
   }, [autoStartRequested]);
 
+  // Each setup starts empty. A last step that failed keeps what was typed, chosen and tried:
+  // otherwise the habit of the app would start its move again and again.
+  const startedSessionRef = useRef<string | null | undefined>(undefined);
   useEffect(() => {
-    if (completionPhase !== "idle") {
+    const sessionId = session?.id ?? null;
+    if (completionPhase !== "idle" || startedSessionRef.current === sessionId) {
       return;
     }
 
+    startedSessionRef.current = sessionId;
     resetOnboardingDraftInputs();
     setRestoreChoice(null);
+    setHasTriedAppHabit(false);
+    setHasRefusedAppHabit(false);
+    setSentAppHabit(null);
+    setHasTriedToFinishMove(false);
     setClaimedFlowStep("habit");
     setIsFinishingSetup(false);
     setHasEditedSetupDraft(false);
@@ -267,25 +287,29 @@ function OnboardingScreen() {
     setSelectedRestoreBoardId(null);
   }, [completionPhase, session?.id]);
 
-  useEffect(() => {
-    if (session?.status !== "claimed" || areDevicesLoading) {
-      return;
-    }
+  // Home lists a board whose setup isn't finished only while this page is there.
+  useLayoutEffect(() => openSetupPage(), [openSetupPage]);
 
-    if (session.deviceId && activeDevice?.id === session.deviceId) {
-      return;
-    }
-
-    const claimedAtMs = session.claimedAt ? new Date(session.claimedAt).getTime() : 0;
-    if (claimedAtMs && Date.now() - claimedAtMs < CLAIMED_SESSION_DEVICE_GRACE_MS) {
-      return;
-    }
-
-    setAutoStartPending(autoStartRequested);
-    if (!session.deviceId || !activeDevice || activeDevice.id !== session.deviceId) {
+  const claimedBoard = useClaimedBoard(session, ownedDevices, {
+    onGone: () => {
+      setAutoStartPending(autoStartRequested);
       clearLocalOnboardingSession();
+      // A browser can't start the setup of this page: Home leads to the one that works there.
+      if (process.env.EXPO_OS === "web") router.replace("/");
+    },
+    onSelect: setActiveDevice,
+  });
+  const isLoadingBoard = claimedBoard === "load";
+  const [isLoadSlow, setIsLoadSlow] = useState(false);
+  useEffect(() => {
+    setIsLoadSlow(false);
+    if (!isLoadingBoard) {
+      return;
     }
-  }, [activeDevice, areDevicesLoading, autoStartRequested, clearLocalOnboardingSession, session?.claimedAt, session?.deviceId, session?.status]);
+
+    const timeoutId = setTimeout(() => setIsLoadSlow(true), SLOW_LOAD_MS);
+    return () => clearTimeout(timeoutId);
+  }, [isLoadingBoard]);
 
   useEffect(() => {
     if (!autoStartPending || session || isBusy || isOnboardingLoading) {
@@ -312,10 +336,12 @@ function OnboardingScreen() {
   const replacementRestoreCandidates = claimedDeviceReady
     ? listReplacementRestoreCandidates(devices, activeDevice.id)
     : [];
-  // Not before the real name is known: it is said here first. Otherwise People asks later.
-  const showsNewBoard =
-    isProfileKnown &&
-    newBoardVisibility({ choice: boardChoice, hadEarlierBoard: devices.length > 1 || replacementRestoreCandidates.length > 0 }) === "shown";
+  const newBoardSeenBy = newBoardVisibility(boardChoice);
+  // What setup says about this board comes from the board itself: the account's answer may be an old one.
+  const visibility = useBoardVisibility(claimedDeviceReady && communityMe?.available ? [activeDevice.id] : []).byDeviceId[activeDevice?.id ?? ""]?.visibility;
+  // Once asked, the question stays until setup has ended: a "Share" whose answer got lost may count
+  // for the account already, and "Keep private" has to stay within reach.
+  const asksWhoSees = newBoardSeenBy === "ask" || claimedFlowStep === "visibility";
   const selectedRestoreCandidate =
     replacementRestoreCandidates.find((candidate) => candidate.boardId === selectedRestoreBoardId) ??
     replacementRestoreCandidates[0] ??
@@ -338,10 +364,34 @@ function OnboardingScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [usedDeviceId]);
 
+  // A habit started in the app moves onto the new board by itself. It is asked only when the board
+  // has days of its own, which the move would replace, or doesn't say whether it has.
+  const [hasTriedAppHabit, setHasTriedAppHabit] = useState(false);
+  // The server found days on the board that this phone hasn't seen yet.
+  const [hasRefusedAppHabit, setHasRefusedAppHabit] = useState(false);
+  const foundAppHabit = claimedDeviceReady && activeDevice ? appHabitForNewBoard(devices, activeDevice, session?.claimedAt) : null;
+  // Where the move was sent. The answer can get lost on the way: then the board carries the habit all the
+  // same, and setup only has to be finished. Asked again, the server gives the same answer.
+  const [sentAppHabit, setSentAppHabit] = useState<{ boardId: string; deviceId: string; name: string } | null>(null);
+  const [hasTriedToFinishMove, setHasTriedToFinishMove] = useState(false);
+  const hasAppHabitMoved = claimedDeviceReady && sentAppHabit !== null && activeDevice?.boardId === sentAppHabit.boardId;
+  const appHabit = hasAppHabitMoved
+    ? { ...sentAppHabit, way: "move" as const }
+    : foundAppHabit && hasRefusedAppHabit
+      ? { ...foundAppHabit, way: "ask" as const }
+      : foundAppHabit;
+  const [silentBoardId, setSilentBoardId] = useState<string | null>(null);
+  // Once asked, a late report doesn't take the question away.
+  const isBoardSilent = !hasAppHabitMoved && silentBoardId !== null && silentBoardId === activeDevice?.id;
+  const waitsForReport = appHabit?.way === "wait" && restoreChoice === null && !isBoardSilent && !hasTriedAppHabit;
+  // "Keep both" counts only while the habit is still in the app.
+  const movesAppHabit = hasAppHabitMoved || (restoreChoice === null && appHabit !== null && appHabit.way !== "ask" && !waitsForReport && !isBoardSilent);
+  const asksAboutAppHabit = restoreChoice === null && appHabit !== null && (appHabit.way === "ask" || isBoardSilent);
   const needsRestoreChoice =
     claimedDeviceReady &&
     !!activeDevice &&
     restoreChoice === null &&
+    appHabit === null &&
     // A board used before the account already has days: a move would replace them.
     activeDevice.recordedDaysTotal === 0 &&
     replacementRestoreCandidates.length > 0;
@@ -427,6 +477,8 @@ function OnboardingScreen() {
     hotspotContext: NEW_SETUP_HOTSPOT_CONTEXT,
     hotspotHttp,
     isDemo,
+    // The page keeps loading the board: it is in the account, so there is nothing to start again.
+    manageRestoreLifecycleExternally: true,
     markWaiting,
     refreshAuth,
     refreshSession,
@@ -439,9 +491,11 @@ function OnboardingScreen() {
     completionPhase !== "idle"
       ? completionPhase
       : controller.stage === "success"
-      ? needsRestoreChoice
-        ? "restore"
-        : claimedFlowStep
+      ? waitsForReport || (movesAppHabit && !(hasAppHabitMoved ? hasTriedToFinishMove : hasTriedAppHabit))
+        ? "finishing_board"
+        : movesAppHabit || asksAboutAppHabit || needsRestoreChoice
+          ? "restore"
+          : claimedFlowStep
       : controller.stage;
   const showImmediateJoinApStage = activeStage === "intro" && autoStartRequested && !setupError;
   const showPairingStage =
@@ -459,7 +513,9 @@ function OnboardingScreen() {
           ? 3
           : activeStage === "board"
             ? 4
-            : undefined;
+            : activeStage === "visibility"
+              ? 5
+              : undefined;
 
   // A new function on every render: as a dependency, each answer would start the next read at once.
   const refreshDevicesRef = useRef(refreshDevices);
@@ -468,7 +524,7 @@ function OnboardingScreen() {
   });
 
   useEffect(() => {
-    if (controller.stage !== "reconnecting_board" && controller.stage !== "restoring_board") {
+    if (controller.stage !== "reconnecting_board" && controller.stage !== "restoring_board" && !waitsForReport) {
       return;
     }
 
@@ -483,7 +539,17 @@ function OnboardingScreen() {
     }, ONBOARDING_DEVICE_REFRESH_MS);
 
     return () => clearInterval(intervalId);
-  }, [activeDevice?.id, controller.stage, session?.deviceId]);
+  }, [activeDevice?.id, controller.stage, session?.deviceId, waitsForReport]);
+
+  const waitingBoardId = waitsForReport ? (activeDevice?.id ?? null) : null;
+  useEffect(() => {
+    if (!waitingBoardId) {
+      return;
+    }
+
+    const timeoutId = setTimeout(() => setSilentBoardId(waitingBoardId), FIRST_REPORT_WAIT_MS);
+    return () => clearTimeout(timeoutId);
+  }, [waitingBoardId]);
 
   async function handleStartSession() {
     try {
@@ -539,15 +605,15 @@ function OnboardingScreen() {
     }
   }
 
-  async function handleFinishSetup() {
+  /** Returns what went wrong, or null. */
+  async function saveNewHabit() {
     if (!claimedDeviceReady || !activeDevice) {
-      return;
+      return "Failed to finish setup.";
     }
 
     try {
       setSetupError(null);
       setIsFinishingSetup(true);
-      setCompletionPhase("finishing_board");
       await saveSettingsDraft(
         {
           boardMode: habitMode,
@@ -563,12 +629,25 @@ function OnboardingScreen() {
           timeoutMs: ONBOARDING_COMMAND_WAIT_TIMEOUT_MS,
         },
       );
-      if (showsNewBoard && !boardChoice?.answered) {
-        // Setup is done either way: if this fails, People asks later.
-        await setBoardsShown.mutateAsync({ shown: true, displayName: null }).catch((error) => {
-          console.warn("[onboarding] showing the new board failed", error);
-        });
-      }
+      return null;
+    } catch (error) {
+      setCompletionPhase("idle");
+      setIsFinishingSetup(false);
+      return plainProblem(error, "Failed to finish setup.");
+    }
+  }
+
+  async function handleFinishSetup({ isSaved = false } = {}) {
+    if (!claimedDeviceReady || !activeDevice) {
+      return;
+    }
+
+    setIsFinishingSetup(true);
+    setCompletionPhase("finishing_board");
+    const problem = isSaved ? null : await saveNewHabit();
+    if (problem) return setSetupError(problem);
+
+    try {
       setIsBoardHandoffSettled(false);
       const handoffRefresh = refreshRuntimeSnapshot(activeDevice.id, {
         errorMessage: "The board did not leave onboarding mode in time.",
@@ -598,6 +677,16 @@ function OnboardingScreen() {
     }
   }
 
+  const isKeyboardOpen = useKeyboardOpen();
+  const isStacked = useStacked();
+  const question = useShowBoardQuestion({
+    // The habit first: nobody should see a board without it.
+    before: saveNewHabit,
+    choice: boardChoice,
+    hasDays: (activeDevice?.recordedDaysTotal ?? 0) > 0,
+    onAnswered: () => void handleFinishSetup({ isSaved: true }),
+  });
+
   useEffect(() => {
     if (activeStage !== "welcome" || !isBoardHandoffSettled) {
       return;
@@ -610,19 +699,29 @@ function OnboardingScreen() {
     return () => clearTimeout(timeoutId);
   }, [activeStage, isBoardHandoffSettled]);
 
-  async function handleRestorePreviousBoard() {
-    if (!claimedDeviceReady || !activeDevice || !selectedRestoreCandidate) {
+  /** The habit and days of an earlier board, or of the app, go onto the new board. Setup ends with it. */
+  async function moveHabitHere(source: { boardId: string; deviceId: string }, appHabitMove?: AppHabitMove) {
+    if (!claimedDeviceReady || !activeDevice) {
       return;
     }
 
+    if (appHabitMove && appHabit) {
+      setSentAppHabit({ boardId: appHabit.boardId, deviceId: appHabit.deviceId, name: appHabit.name });
+    }
+    let isHere = hasAppHabitMoved;
     try {
       setSetupError(null);
       setCompletionPhase("finishing_board");
       await restoreOwnedBoard({
-        sourceBoardId: selectedRestoreCandidate.boardId,
-        sourceDeviceId: selectedRestoreCandidate.deviceId,
+        appHabit: appHabitMove,
+        sourceBoardId: source.boardId,
+        sourceDeviceId: source.deviceId,
         targetDeviceId: activeDevice.id,
+      }).catch((error: unknown) => {
+        // The habit has moved, and the board takes its days as soon as it answers. Home says so until then.
+        if (!(error instanceof Error && error.message === RESTORE_WAITING_MESSAGE)) throw error;
       });
+      isHere = true;
       if (session?.id) {
         await completeSession(session.id);
       }
@@ -637,10 +736,36 @@ function OnboardingScreen() {
       });
       completeOnboardingRouteHome();
     } catch (error) {
+      // Perhaps only the answer got lost: once the board is seen with the habit, setup finishes by itself.
+      const isAskedAgain = appHabitMove && !isHere && !(error instanceof BoardHasDaysError);
+      const seen = isAskedAgain ? await refreshDevices({ probeDeviceId: activeDevice.id }).catch(() => null) : null;
       setCompletionPhase("idle");
-      setSetupError(plainProblem(error, "We couldn't restore the previous board."));
+      if (seen?.probeDevice?.boardId === source.boardId) return;
+      if (appHabitMove && error instanceof BoardHasDaysError) {
+        setHasRefusedAppHabit(true);
+        return;
+      }
+      const problem = appHabitMove ? "The habit didn’t move. Try again in a moment." : "We couldn't restore the previous board.";
+      setSetupError(plainProblem(error, isHere ? "Setup didn’t finish. Try again in a moment." : problem));
     }
   }
+
+  const moveHabitHereRef = useRef(moveHabitHere);
+  useEffect(() => {
+    moveHabitHereRef.current = moveHabitHere;
+  });
+  const isReadyForAppHabit = controller.stage === "success" && completionPhase === "idle" && movesAppHabit && !(hasAppHabitMoved ? hasTriedToFinishMove : hasTriedAppHabit);
+  const appHabitBoardId = appHabit?.boardId ?? null;
+  const appHabitDeviceId = appHabit?.deviceId ?? null;
+  useEffect(() => {
+    if (!isReadyForAppHabit || !appHabitBoardId || !appHabitDeviceId) {
+      return;
+    }
+
+    if (hasAppHabitMoved) setHasTriedToFinishMove(true);
+    else setHasTriedAppHabit(true);
+    void moveHabitHereRef.current({ boardId: appHabitBoardId, deviceId: appHabitDeviceId }, { replacesDays: false });
+  }, [appHabitBoardId, appHabitDeviceId, hasAppHabitMoved, isReadyForAppHabit]);
 
   function confirmReplaceBoard() {
     if (!selectedRestoreCandidate) {
@@ -651,9 +776,19 @@ function OnboardingScreen() {
       "Its habit and days move to this new board. The old board leaves your account.",
       [
         { style: "cancel", text: "Cancel" },
-        { style: "destructive", text: "Replace", onPress: () => void handleRestorePreviousBoard() },
+        { style: "destructive", text: "Replace", onPress: () => void moveHabitHere(selectedRestoreCandidate) },
       ],
     );
+  }
+
+  function confirmMoveAppHabit() {
+    if (!appHabit) {
+      return;
+    }
+    showDialog(`Move ${appHabit.name} here?`, `All its days come along. ${appHabit.way === "ask" ? "The days" : "Any days"} on the board now are gone for good.`, [
+      { style: "cancel", text: "Cancel" },
+      { style: "destructive", text: "Move it here", onPress: () => void moveHabitHere(appHabit, { replacesDays: true }) },
+    ]);
   }
 
   function handleStartFresh() {
@@ -673,6 +808,11 @@ function OnboardingScreen() {
     setHasAttemptedHabitContinue(false);
     setSetupError(null);
     setClaimedFlowStep("board");
+  }
+
+  function handleContinueFromBoardStep() {
+    setSetupError(null);
+    setClaimedFlowStep("visibility");
   }
 
   async function handleCloseOnboarding() {
@@ -747,6 +887,20 @@ function OnboardingScreen() {
                   onPress={() => void controller.submitWifiCredentials()}
                 />
               )
+            : activeStage === "restore" && appHabit
+              ? asksAboutAppHabit
+                ? (
+                    <View style={{ gap: 12 }}>
+                      <ActionButton disabled={isRestoreDecisionBusy} label="Keep both" onPress={handleStartFresh} />
+                      <ActionButton disabled={isRestoreDecisionBusy} label={`Move ${appHabit.name} here`} onPress={confirmMoveAppHabit} secondary />
+                    </View>
+                  )
+                : (
+                    <View style={{ gap: 12 }}>
+                      <ActionButton busy={isRestoreDecisionBusy} label="Try again" onPress={() => void moveHabitHere(appHabit, { replacesDays: false })} />
+                      {hasAppHabitMoved ? null : <ActionButton disabled={isRestoreDecisionBusy} label="Keep both" onPress={handleStartFresh} secondary />}
+                    </View>
+                  )
             : activeStage === "restore" && selectedRestoreCandidate
               ? (
                   <View style={{ gap: 12 }}>
@@ -770,18 +924,52 @@ function OnboardingScreen() {
                 : activeStage === "board"
                   ? (
                       <View style={{ gap: 12 }}>
-                        {showsNewBoard ? (
+                        {newBoardSeenBy === "ask" || !visibility ? null : isShown(visibility) && isProfileKnown ? (
                           <SettingsNote>{newBoardShownCopy(profile.displayName)}</SettingsNote>
+                        ) : !isShown(visibility) ? (
+                          <SettingsNote>{NEW_BOARD_PRIVATE_COPY}</SettingsNote>
                         ) : null}
                         <ActionButton
                           busy={isSavingSettings || isFinishingSetup}
                           disabled={needsRestoreChoice}
-                          label="Finish setup"
-                          onPress={() => void handleFinishSetup()}
+                          label={newBoardSeenBy === "ask" ? "Continue" : "Finish setup"}
+                          onPress={() => (newBoardSeenBy === "ask" ? handleContinueFromBoardStep() : void handleFinishSetup())}
                         />
                       </View>
                     )
-                  : null;
+                  : activeStage === "visibility"
+                    ? (
+                        <View style={{ gap: 12 }}>
+                          {setupError ? <SetupError>{setupError}</SetupError> : null}
+                          {question.problemNotice}
+                          {isKeyboardOpen && !isStacked && question.sharedAs ? (
+                            // Always one line: buttons that grow while someone types would cover the field.
+                            <Text adjustsFontSizeToFit minimumFontScale={0.6} numberOfLines={1} style={{ color: theme.colors.textTertiary, fontSize: 14, lineHeight: 19, letterSpacing: -0.05 }}>
+                              {`Others will see: ${question.sharedAs}`}
+                            </Text>
+                          ) : null}
+                          {question.retryName ? (
+                            <ActionButton busy={question.retryName.isBusy} label="Try again" onPress={question.retryName.run} />
+                          ) : (
+                            <ActionButton
+                              busy={question.pending === true}
+                              disabled={question.isNameUnknown || question.pending === false}
+                              label={question.shareLabel}
+                              onPress={() => void question.answer(true)}
+                            />
+                          )}
+                          <ActionButton
+                            busy={question.pending === false}
+                            disabled={question.pending === true}
+                            label={SHARING.keep}
+                            onPress={() => void question.answer(false)}
+                            secondary
+                          />
+                        </View>
+                      )
+                    : null;
+  // With very large text the question and its buttons don't fit on one screen: they scroll together.
+  const buttonsScroll = isStacked && activeStage === "visibility";
   const showHandoffOverlay = activeStage === "finishing_board" || activeStage === "welcome";
 
   return (
@@ -790,10 +978,10 @@ function OnboardingScreen() {
       <ScreenFrame
         // A footer, not an overlay: the action button used to float over the step, hiding the
         // last palette on the style step behind "Finish setup".
-        footer={onboardingBottomAction ? <SetupBottomActionBar>{onboardingBottomAction}</SetupBottomActionBar> : undefined}
+        footer={onboardingBottomAction && !buttonsScroll ? <SetupBottomActionBar>{onboardingBottomAction}</SetupBottomActionBar> : undefined}
         contentContainerStyle={{ flexGrow: 1 }}
         contentMaxWidth={theme.layout.narrowContentWidth}
-        header={<SetupRouteHeader onClose={() => void handleCloseOnboarding()} step={onboardingStep} totalSteps={ONBOARDING_TOTAL_STEPS} />}
+        header={<SetupRouteHeader onClose={() => void handleCloseOnboarding()} step={onboardingStep} totalSteps={ONBOARDING_TOTAL_STEPS + (asksWhoSees ? 1 : 0)} />}
         scroll
       >
         <SetupFeedbackOverlay
@@ -858,6 +1046,7 @@ function OnboardingScreen() {
               />
               <SetupNumberedSteps steps={ONBOARDING_JOIN_DEVICE_AP_STEPS} />
               <SetupBodyText>No AddOne- network? Unplug the board, plug it back in and wait half a minute.</SetupBodyText>
+              <LocalNetworkHelp />
             </SetupStageLayout>
           </SetupStageScene>
         ) : null}
@@ -887,7 +1076,7 @@ function OnboardingScreen() {
           <SetupStageScene disableEnter={suppressInitialSceneAnimation} sceneKey="restoring_board">
             <SetupStageLayout>
               <StepHeader
-                subtitle="Almost done."
+                subtitle={isLoadSlow ? "The board is in your account. Check your internet connection: setup goes on by itself." : "Almost done."}
                 title="Loading your board"
               />
               <View style={{ gap: 18 }}>
@@ -898,7 +1087,29 @@ function OnboardingScreen() {
           </SetupStageScene>
         ) : null}
 
-        {activeStage === "restore" && selectedRestoreCandidate ? (
+        {activeStage === "restore" && appHabit ? (
+          <SetupStageScene disableEnter={suppressInitialSceneAnimation} sceneKey="restore_app_habit">
+            <SetupStageLayout>
+              {asksAboutAppHabit ? (
+                <StepHeader
+                  subtitle={
+                    appHabit.way === "ask"
+                      ? `Move ${appHabit.name} from the app onto it, and it replaces them. Or keep both: the board stays as it is, and ${appHabit.name} stays in the app.`
+                      : `If the board has days of its own, ${appHabit.name} replaces them. Or keep both: the board stays as it is, and ${appHabit.name} stays in the app.`
+                  }
+                  title={appHabit.way === "ask" ? "This board has its own days" : `Move ${appHabit.name} onto this board?`}
+                />
+              ) : hasAppHabitMoved ? (
+                <StepHeader subtitle="Only the end of setup is missing. Try again." title={`${appHabit.name} is on this board`} />
+              ) : (
+                <StepHeader subtitle={`The board is in your account. Keep it plugged in, then try again. Or keep both: ${appHabit.name} stays in the app.`} title={`${appHabit.name} isn’t on the board yet`} />
+              )}
+              {setupError ? <SetupError>{setupError}</SetupError> : null}
+            </SetupStageLayout>
+          </SetupStageScene>
+        ) : null}
+
+        {activeStage === "restore" && !appHabit && selectedRestoreCandidate ? (
           <SetupStageScene disableEnter={suppressInitialSceneAnimation} sceneKey="restore">
             <SetupStageLayout>
               <StepHeader
@@ -995,6 +1206,19 @@ function OnboardingScreen() {
                   {setupError ? <SetupError>{setupError}</SetupError> : null}
                 </View>
               ) : null}
+            </SetupStageLayout>
+          </SetupStageScene>
+        ) : null}
+
+        {activeStage === "visibility" ? (
+          <SetupStageScene disableEnter={suppressInitialSceneAnimation} sceneKey="visibility">
+            <SetupStageLayout>
+              <StepHeader subtitle={SHARING.intro} title={question.title} />
+              {onboardingPreviewDevice ? <SharingCard device={onboardingPreviewDevice} {...question.asSeen} /> : null}
+              {question.fields}
+              {question.hidesToo ? <SharingLines lines={[question.hidesToo]} /> : null}
+              {buttonsScroll ? onboardingBottomAction : null}
+              <SharingLines lines={[question.lines.shared, question.lines.private]} />
             </SetupStageLayout>
           </SetupStageScene>
         ) : null}

@@ -63,7 +63,7 @@ export function Avatar({ name, size = 44, url }: { /** Null: not known yet, so a
         backgroundColor: withAlpha(theme.colors.textPrimary, 0.08),
       }}
     >
-      <Text style={{ color: theme.colors.textPrimary, fontSize: Math.max(13, Math.round(size * 0.36)), fontWeight: "600", opacity: url && failedUrl !== url && !isLate ? 0 : 1 }}>
+      <Text allowFontScaling={false} style={{ color: theme.colors.textPrimary, fontSize: Math.max(13, Math.round(size * 0.36)), fontWeight: "600", opacity: url && failedUrl !== url && !isLate ? 0 : 1 }}>
         {name === null ? "" : initials(name)}
       </Text>
       {/* Over the initials, which stand in only for a missing or slow picture: otherwise every face would change once. */}
@@ -205,12 +205,15 @@ const SEGMENT_INSET = 3;
 
 /** Apple's segmented control in the app's own dark: the thumb slides, the text only gets brighter. */
 export function Segmented<Value extends string>(props: {
-  options: { value: Value; label: string; badge?: number }[];
+  options: { value: Value; label: string; badge?: number; /** The label is something a person typed. */ holdsName?: boolean; /** Pressed again it opens a list, which is open or not. */ list?: "closed" | "open" }[];
   value: Value;
   onChange: (value: Value) => void;
+  /** Two parts of a page, on top of it: taller, with a light thumb that nobody overlooks. */
+  prominent?: boolean;
 }) {
   const { width, ...measured } = useMeasuredWidth();
   const accent = useAccent();
+  const { prominent = false } = props;
   const reduced = useReducedMotion();
   const count = props.options.length;
   const index = Math.max(0, props.options.findIndex((option) => option.value === props.value));
@@ -227,7 +230,7 @@ export function Segmented<Value extends string>(props: {
     <View
       accessibilityRole="tablist"
       {...measured}
-      style={{ flexDirection: "row", padding: SEGMENT_INSET, borderRadius: 14, borderCurve: "continuous", backgroundColor: withAlpha(theme.colors.textPrimary, 0.07) }}
+      style={{ flexDirection: "row", padding: SEGMENT_INSET, borderRadius: 14, borderCurve: "continuous", backgroundColor: withAlpha(theme.colors.textPrimary, prominent ? 0.13 : 0.07) }}
     >
       {step > 0 ? (
         <Animated.View
@@ -241,7 +244,7 @@ export function Segmented<Value extends string>(props: {
               width: step,
               borderRadius: 11,
               borderCurve: "continuous",
-              backgroundColor: "#383B40",
+              backgroundColor: prominent ? theme.colors.control : "#383B40",
               boxShadow: "0px 2px 8px rgba(0,0,0,0.28)",
             },
             thumb,
@@ -250,25 +253,30 @@ export function Segmented<Value extends string>(props: {
       ) : null}
       {props.options.map((option) => {
         const selected = option.value === props.value;
+        const color = prominent ? (selected ? theme.colors.bgBase : theme.colors.textPrimary) : selected ? theme.colors.textPrimary : theme.colors.textSecondary;
         return (
           <Pressable
+            {...(option.holdsName ? HOLDS_A_NAME : null)}
+            accessibilityHint={option.list && selected ? "Shows your boards" : undefined}
             accessibilityLabel={option.badge ? `${option.label}, ${option.badge} new` : option.label}
             accessibilityRole="tab"
-            accessibilityState={{ selected }}
+            accessibilityState={{ expanded: option.list ? option.list === "open" : undefined, selected }}
+            aria-expanded={option.list ? option.list === "open" : undefined}
             aria-selected={selected}
             key={option.value}
             onPress={() => {
-              if (!selected) {
+              if (!selected || option.list) {
                 triggerNavigationHaptic();
                 props.onChange(option.value);
               }
             }}
-            style={{ flex: 1, minHeight: 38, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 }}
+            style={{ flex: 1, minWidth: 0, minHeight: prominent ? 44 : 38, paddingHorizontal: 10, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 }}
           >
-            <Text numberOfLines={1} style={{ color: selected ? theme.colors.textPrimary : theme.colors.textSecondary, fontSize: 15, fontWeight: selected ? "600" : "500", letterSpacing: -0.2 }}>
+            <Text maxFontSizeMultiplier={1.6} numberOfLines={1} style={{ flexShrink: 1, color, fontSize: prominent ? 16 : 15, fontWeight: selected || prominent ? "600" : "500", letterSpacing: -0.2 }}>
               {option.label}
             </Text>
-            {option.badge ? <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: accent }} /> : null}
+            {option.list ? <Icon color={color} name={option.list === "open" ? "chevronUp" : "chevronDown"} size={12} weight="semibold" /> : null}
+            {option.badge ? <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: prominent && selected ? color : accent }} /> : null}
           </Pressable>
         );
       })}

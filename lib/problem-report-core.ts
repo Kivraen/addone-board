@@ -15,7 +15,7 @@ export function problemDetails(input: {
   build?: string | null;
   device: string;
   failure: { message: string; screen: string } | null;
-  boards: { firmwareVersion?: string | null; isLive: boolean }[];
+  boards: { firmwareVersion?: string | null; inApp?: boolean; isLive: boolean }[];
 }): ProblemDetails {
   return {
     app: input.build ? `${input.appVersion} (${input.build})` : input.appVersion,
@@ -23,7 +23,7 @@ export function problemDetails(input: {
     ...(input.failure ? { last_error: input.failure.message, screen: input.failure.screen } : {}),
     // Only the version and whether it is online: no names, no ids.
     ...(input.boards.length > 0
-      ? { boards: input.boards.map((board) => `${board.firmwareVersion || "unknown"} ${board.isLive ? "online" : "offline"}`).join(", ") }
+      ? { boards: input.boards.map((board) => (board.inApp ? "in the app" : `${board.firmwareVersion || "unknown"} ${board.isLive ? "online" : "offline"}`)).join(", ") }
       : {}),
   };
 }

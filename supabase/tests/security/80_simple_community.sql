@@ -3,7 +3,7 @@
 -- Fails if: a board that existed before is shown before its owner answers; an
 -- answer reaches someone else's boards; a board added after "show" is not
 -- shown, or one added after "hide" is; following needs a join step; Everyone
--- lists an empty or a long quiet board, or not the followed ones first and
+-- lists a long quiet board, or not the followed ones first and
 -- once; someone I don't follow can see or follow my hidden board; someone I
 -- follow can't; they keep it after I stop following (also when I still follow
 -- another of their boards by share code) or after a block; they lose it when
@@ -125,8 +125,9 @@ select pg_temp.assert((select visibility from public.boards where id = :'a_board
 select pg_temp.assert((select visibility from public.boards where id = :'c_board') = 'private', '"hide" showed a board');
 select pg_temp.assert(pg_temp.ask('c', 'select public.get_my_board_choice()')::jsonb ->> 'answered' = 'true', '"hide" would be asked again');
 select pg_temp.assert((select community_joined_at is null from public.profiles where user_id = pg_temp.u('c')), '"hide" joined the community');
--- d answered "show", but the board has no lit day.
-select pg_temp.assert(length(pg_temp.everyone('e')) = 2 and pg_temp.everyone('e') ~ '^[ab]+$', 'Everyone is not a and b: ' || pg_temp.everyone('e'));
+-- d's board has no lit day yet; it is new, so it is there (more in 107).
+select pg_temp.assert(length(pg_temp.everyone('e')) = 3 and pg_temp.everyone('e') ~ '^[abd]+$', 'Everyone is not a, b and d: ' || pg_temp.everyone('e'));
+update public.boards set last_check_in_at = now() - interval '148 days' where id = :'d_board';
 
 -- A name with hidden characters is refused, and nothing is shown.
 select pg_temp.assert(pg_temp.ask('f', 'select public.set_my_boards_shown(true, E''Ann\u202E'')')::jsonb ->> 'status' = 'display_name_invalid',
@@ -143,14 +144,14 @@ select pg_temp.assert((select visibility from public.boards where id = :'c_secon
 -- Everyone: followed first, once; quiet boards leave
 -- ---------------------------------------------------------------------------
 
-update public.boards set last_activity_at = now() - interval '10 days' where id = :'b_board';
+update public.boards set last_check_in_at = now() - interval '10 days' where id = :'b_board';
 select pg_temp.assert(pg_temp.everyone('e') = 'aab', 'Everyone is not newest first: ' || pg_temp.everyone('e'));
 select pg_temp.assert(pg_temp.ask('e', format('select public.follow_person(%L)', pg_temp.u('b')))::jsonb ->> 'status' = 'following',
   'following needs more than being signed in');
 select pg_temp.assert(pg_temp.everyone('e') = 'baa', 'the followed board is not first, or listed twice: ' || pg_temp.everyone('e'));
 select pg_temp.assert(pg_temp.ask('e', format('select count(*) from public.list_community_boards(now() + interval ''1 hour'', %L) where owner_user_id = %L',
   '00000000-0000-0000-0000-000000000000', pg_temp.u('b'))) = '0', 'a later page repeats a followed board');
-update public.boards set last_activity_at = now() - interval '148 days' where id = :'b_board';
+update public.boards set last_check_in_at = now() - interval '148 days' where id = :'b_board';
 select pg_temp.assert(pg_temp.everyone('e') = 'aa', 'a board quiet for 21 weeks is listed: ' || pg_temp.everyone('e'));
 
 -- ---------------------------------------------------------------------------
@@ -387,7 +388,8 @@ select pg_temp.assert(pg_temp.ask('a', call) = '42501', 'a client reached: ' || 
 from unnest(array[
   'insert into public.board_choices (user_id, shown) values (auth.uid(), true)',
   'select count(*) from public.board_choices',
-  'select public.board_has_lit_day(gen_random_uuid())',
+  'select public.board_has_reported(gen_random_uuid())',
+  'select public.board_newest_lit_day(gen_random_uuid())',
   'select public.community_follows_person(gen_random_uuid(), gen_random_uuid())'
 ]) call;
 

@@ -44,3 +44,23 @@ export function keepSignInOnServerFaults(send: Fetch): Fetch {
     });
   };
 }
+
+/**
+ * When a sign-in can't be renewed, supabase-js says "no session" for up to a minute and sends requests
+ * without it, although the person is still signed in. The server then refuses, or answers as if there
+ * were no boards. Such a request counts as a lost connection instead: the app keeps what it shows and
+ * asks again. The version check needs no sign-in and always goes out.
+ */
+export function neverWithoutSignIn(send: Fetch, { hasStoredSignIn, publicKey }: { hasStoredSignIn: () => Promise<boolean>; publicKey: string }): Fetch {
+  return async (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (/\/(rest|storage)\/v1\//.test(url) && !url.includes("/rest/v1/app_release_gates")) {
+      const authorization = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined)).get("authorization");
+      // A sign-in that can't be read now is still there.
+      if ((!authorization || authorization === `Bearer ${publicKey}`) && (await hasStoredSignIn().catch(() => true))) {
+        throw new TypeError("Network request failed");
+      }
+    }
+    return send(input, init);
+  };
+}

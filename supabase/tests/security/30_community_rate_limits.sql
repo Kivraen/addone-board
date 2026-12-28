@@ -238,8 +238,8 @@ reset role;
 update public.devices set last_snapshot_at = now() - interval '3 hours' where hardware_uid like 'AO_T30_%';
 
 update public.community_settings set everyone_pages_per_hour = 100, everyone_page_size = 1;
-update public.boards set last_activity_at = now() - interval '1 hour' where owner_user_id = pg_temp.u(2);
-update public.boards set last_activity_at = now() - interval '2 hours' where owner_user_id = pg_temp.u(3);
+update public.boards set last_check_in_at = now() - interval '1 hour' where owner_user_id = pg_temp.u(2);
+update public.boards set last_check_in_at = now() - interval '2 hours' where owner_user_id = pg_temp.u(3);
 
 -- 06 follows nobody, so nothing is put first (80 covers that).
 select pg_temp.sign_in(pg_temp.u(6));
@@ -251,7 +251,7 @@ reset role;
 select pg_temp.assert(:'page1_owner' = pg_temp.u(2)::text and :'page2_owner' = pg_temp.u(3)::text and :page3 = 0,
   'Everyone keyset paging repeats, skips or misorders boards: ' || :'page1_owner' || ', ' || :'page2_owner' || ', then ' || :page3);
 
--- A snapshot moves the public board up.
+-- A check-in moves the public board up.
 select pg_temp.sign_in(null);
 set local role anon;
 select revision as rev from public.upload_device_runtime_snapshot('AO_T30_0003', 't30-token-3', 2,
@@ -262,7 +262,7 @@ select pg_temp.sign_in(pg_temp.u(6));
 set local role authenticated;
 select owner_user_id as newest_owner from public.list_community_boards() \gset
 reset role;
-select pg_temp.assert(:'newest_owner' = pg_temp.u(3)::text, 'a snapshot did not move a public board to the top of Everyone');
+select pg_temp.assert(:'newest_owner' = pg_temp.u(3)::text, 'a check-in did not move a public board to the top of Everyone');
 
 -- The page query reads the partial index of public boards.
 do $$
@@ -276,20 +276,20 @@ begin
     from public.boards boards
     where boards.visibility = 'public'
       and boards.archived_at is null
-      and (boards.last_activity_at, boards.id) < ('infinity'::timestamptz, '00000000-0000-0000-0000-000000000000'::uuid)
-    order by boards.last_activity_at desc, boards.id desc
+      and (boards.last_check_in_at, boards.id) < ('infinity'::timestamptz, '00000000-0000-0000-0000-000000000000'::uuid)
+    order by boards.last_check_in_at desc, boards.id desc
     limit 30
   $q$ into plan;
   perform set_config('t30.plan', plan::text, true);
   reset enable_seqscan;
 end;
 $$;
-select pg_temp.assert(current_setting('t30.plan') like '%boards_public_activity_idx%'
+select pg_temp.assert(current_setting('t30.plan') like '%boards_public_check_in_idx%'
   and current_setting('t30.plan') not like '%"Sort"%',
-  'the Everyone page query does not read boards_public_activity_idx in order: ' || current_setting('t30.plan'));
+  'the Everyone page query does not read boards_public_check_in_idx in order: ' || current_setting('t30.plan'));
 select pg_temp.assert(
   (select prosrc from pg_proc where oid = 'public.list_community_boards(timestamptz, uuid)'::regprocedure)
-    like '%order by boards.last_activity_at desc, boards.id desc%',
+    like '%order by boards.last_check_in_at desc, boards.id desc%',
   'list_community_boards does not page on boards.last_activity_at');
 
 -- ---------------------------------------------------------------------------

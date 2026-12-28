@@ -2,7 +2,7 @@ import * as Clipboard from "expo-clipboard";
 import { type Href, useRouter } from "expo-router";
 import { Text, useWindowDimensions, View } from "react-native";
 
-import { StudioTitle } from "@/components/app/studio-controls";
+import { BarButton, StudioTitle } from "@/components/app/studio-controls";
 import { BoardVisibilityProfileSection } from "@/components/community/board-visibility-settings-row";
 import { Avatar } from "@/components/community/community-ui";
 import { TextBar } from "@/components/community/people-loading";
@@ -13,12 +13,13 @@ import { theme } from "@/constants/theme";
 import { useAuth } from "@/hooks/use-auth";
 import { useCommunityMe } from "@/hooks/use-community";
 import { useDevices } from "@/hooks/use-devices";
+import { useCheers } from "@/hooks/use-cheers";
 import { useSocialProfile } from "@/hooks/use-social-profile";
-import { useStartBoardSetup } from "@/hooks/use-start-board-setup";
+import { useWaitingUpdates } from "@/hooks/use-waiting-updates";
 import { personShareLink } from "@/lib/community/links";
+import { SETTINGS_PATH } from "@/lib/device-routes";
 import { askFirst, showToast } from "@/lib/dialog";
 import { triggerNavigationHaptic } from "@/lib/haptics";
-import { showsProfileAddBoard } from "@/lib/owned-boards";
 import { webAppAddress } from "@/lib/web-app";
 import { isWideWebLayout, WIDE_PAGE } from "@/lib/web-layout";
 
@@ -30,10 +31,12 @@ export function ProfileTabContent({ bottomInset = theme.layout.tabScrollBottom }
   const router = useRouter();
   const wide = isWideWebLayout(useWindowDimensions().width);
   const { exitReviewerPreview, isReviewerPreview, mode, signOut, userEmail } = useAuth();
-  const { isComplete, isLoading, profile } = useSocialProfile();
-  const { devices, unfinishedSetup } = useDevices();
+  const { isComplete, isLoading: isLoadingProfile, isProfileKnown, isProfileOutOfReach, profile, retryProfile } = useSocialProfile();
+  const isLoading = isLoadingProfile || !isProfileKnown;
+  const { devices } = useDevices();
   const { isLoading: isLoadingCommunity, me: communityMe } = useCommunityMe();
-  const startBoardSetup = useStartBoardSetup();
+  const { cheers } = useCheers();
+  const updates = useWaitingUpdates();
 
   const joined = Boolean(communityMe?.available && communityMe.joined);
   const previewUsername = profile.username ?? "";
@@ -73,14 +76,18 @@ export function ProfileTabContent({ bottomInset = theme.layout.tabScrollBottom }
   }
 
   // While it loads, everything already has its place: nothing on this page moves.
-  const editButton = isLoading ? (
+  const editButton = isProfileOutOfReach ? (
+    <Button compact label="Try again" onPress={() => void retryProfile()} tone="secondary" />
+  ) : isLoading ? (
     <View style={{ width: 62, height: 34 }} />
   ) : (
     <Button accessibilityLabel="Edit profile" compact label={profileNeedsSetup ? "Finish" : "Edit"} onPress={openEditMode} tone={profileNeedsSetup ? "primary" : "secondary"} />
   );
   const shownAs = (
     <View style={wide ? { gap: 4 } : { flex: 1, minWidth: 0, gap: 2 }}>
-      {isLoading ? (
+      {isProfileOutOfReach ? (
+        <Text style={{ color: theme.colors.textPrimary, fontSize: 17, lineHeight: 22 }}>Your profile couldn't be loaded.</Text>
+      ) : isLoading ? (
         <>
           <TextBar bar={15} line={wide ? 36 : 27} width={148} />
           <TextBar bar={10} line={20} width={96} />
@@ -109,37 +116,26 @@ export function ProfileTabContent({ bottomInset = theme.layout.tabScrollBottom }
       )}
     </View>
   );
+  const settingsButton = (
+    <BarButton dot={updates > 0} icon="settings" label={updates ? "Settings, update available" : "Settings"} onPress={() => router.push(SETTINGS_PATH)} />
+  );
   const groups = (
     <>
-      {/* Several boards per account (C2): always here below the cap, so a person with
-          one board (whose Home has no add page) can add another. */}
-      {showsProfileAddBoard(devices.length) ? (
-        <SettingsGroup>
-          <SettingsRow onPress={() => void startBoardSetup()} title={unfinishedSetup ? "Finish board setup" : "Add a board"} />
+      <BoardVisibilityProfileSection devices={devices} />
+
+      {isLoadingCommunity || communityMe?.available ? (
+        <SettingsGroup title="People">
+          {isLoadingCommunity || (joined && communityMe?.handle) ? <SettingsRow onPress={communityMe?.handle ? () => void copyLink(communityMe.handle!) : undefined} plain title="Copy your link" /> : null}
+          {cheers.available ? <SettingsRow onPress={() => router.push("/cheers" as Href)} title="Cheers" /> : null}
+          <SettingsRow onPress={() => router.push("/community/profile" as Href)} title="Blocked people" />
         </SettingsGroup>
       ) : null}
 
-      <BoardVisibilityProfileSection devices={devices} />
-
-      <SettingsGroup>
-        {isLoadingCommunity || communityMe?.available ? (
-          <SettingsRow onPress={() => router.push("/community/profile" as Href)} title="Blocked people" />
-        ) : null}
-        {isLoadingCommunity || (joined && communityMe?.handle) ? <SettingsRow onPress={communityMe?.handle ? () => void copyLink(communityMe.handle!) : undefined} plain title="Copy your link" /> : null}
-        {mode === "cloud" ? <SettingsRow onPress={() => router.push("/email-preferences" as Href)} title="Email preferences" /> : null}
-        <SettingsRow onPress={() => router.push("/support")} title="Support" />
-      </SettingsGroup>
-
-      <SettingsGroup>
-        <SettingsRow onPress={() => router.push("/privacy")} title="Privacy policy" />
-        <SettingsRow onPress={() => router.push("/terms")} title="Terms of use" />
-        <SettingsRow onPress={() => router.push("/licenses" as Href)} title="Licenses" />
-      </SettingsGroup>
-
       {isReviewerPreview || mode === "cloud" ? (
-        <SettingsGroup>
+        <SettingsGroup title="Account">
           {isReviewerPreview ? <SettingsRow onPress={handleExitPreview} plain title="Leave the sample" /> : null}
-          {mode === "cloud" ? <SettingsRow destructive onPress={confirmSignOut} title="Sign out" /> : null}
+          {mode === "cloud" ? <SettingsRow onPress={confirmSignOut} plain title="Sign out" /> : null}
+          {mode === "cloud" ? <SettingsRow destructive onPress={() => router.push("/account-deletion")} title="Delete account" /> : null}
         </SettingsGroup>
       ) : null}
     </>
@@ -152,7 +148,7 @@ export function ProfileTabContent({ bottomInset = theme.layout.tabScrollBottom }
       >
         <View style={{ gap: 40 }}>
           <View style={{ minHeight: 48, justifyContent: "center" }}>
-            <StudioTitle title="Profile" />
+            <StudioTitle action={settingsButton} title="Profile" />
           </View>
           <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 72 }}>
             <View style={{ width: 320, gap: 24, alignItems: "flex-start" }}>
@@ -168,7 +164,7 @@ export function ProfileTabContent({ bottomInset = theme.layout.tabScrollBottom }
   }
 
   return (
-    <ScreenScrollView bottomInset={bottomInset} contentContainerStyle={{ paddingTop: 20 }} contentMaxWidth={520} header={<StudioTitle title="Profile" />}>
+    <ScreenScrollView bottomInset={bottomInset} contentContainerStyle={{ paddingTop: 20 }} contentMaxWidth={520} header={<StudioTitle action={settingsButton} title="Profile" />}>
       <ScreenSection style={{ gap: 32, paddingTop: 8 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
           <Avatar name={faceName} size={72} url={previewAvatarUri} />

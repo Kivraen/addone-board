@@ -148,7 +148,7 @@ test("the mail has a one-line subject, the words, and answers go to the sender",
 test("one mail that fails stays waiting and does not hold back the next", async () => {
   const marked = [];
   const tried = [];
-  const store = { countTry: async (id, tries) => void tried.push([id, tries]), emailOf: async () => null, listPending: async () => [report, { ...report, id: "r2", message: "Second" }], markSent: async (id) => void marked.push(id) };
+  const store = { countTry: async (id, tries) => tried.push([id, tries]) > 0, emailOf: async () => null, listPending: async () => [report, { ...report, id: "r2", message: "Second" }], markSent: async (id) => void marked.push(id) };
   await assert.rejects(
     sendProblemReports(store, async (email) => {
       if (email.textContent.startsWith("Line one")) throw new Error("mail is down");
@@ -157,6 +157,13 @@ test("one mail that fails stays waiting and does not hold back the next", async 
   );
   assert.deepEqual(marked, ["r2"]);
   assert.deepEqual(tried, [["r1", 1], ["r2", 1]]);
+});
+
+test("a report that another run has taken is not mailed again", async () => {
+  const mailed = [];
+  const store = { countTry: async (id) => id !== "r1", emailOf: async () => null, listPending: async () => [report, { ...report, id: "r2" }], markSent: async () => {} };
+  assert.deepEqual(await sendProblemReports(store, async (email) => mailed.push(email)), { sent: 1 });
+  assert.equal(mailed.length, 1);
 });
 
 test("a browser build sends errors only when told where, and only a public address is taken", () => {

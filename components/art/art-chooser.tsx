@@ -3,13 +3,13 @@ import { useMemo, useState } from "react";
 import { View } from "react-native";
 
 import { PieceBoard } from "@/components/art/art-board";
-import { DailyPicture, lengthTitle, OffPicture } from "@/components/art/art-picture";
+import { ElsewherePicture, DailyPicture, lengthTitle, OffPicture } from "@/components/art/art-picture";
 import { ChooserScreen, type Choice, type ChoiceSection } from "@/components/art/chooser-screen";
 import { BoardLights } from "@/components/board/board-lights";
 import { Icon } from "@/components/ui/icon";
 import { theme } from "@/constants/theme";
 import { useRoutedDevice } from "@/components/devices/device-route-context";
-import { pieceFor, useArtScene, useBoardArt, useDrawings, useTryOnBoard } from "@/hooks/use-board-art";
+import { artTitle, pieceFor, useArtScene, useBoardArt, useDrawingFromBoard, useDrawings, useTryOnBoard } from "@/hooks/use-board-art";
 import { ART_MINUTES, DAILY_PIECE, pieceFrame, runFrame, startRun, storyOf, type ArtSettings } from "@/lib/board-art/after-checkin";
 import { ART_SECTIONS, pieceOfDay, type ArtPicture } from "@/lib/board-art/collection";
 import { drawingData } from "@/lib/board-art/drawing";
@@ -57,7 +57,12 @@ export function ArtChooser() {
   const { show } = useLocalSearchParams<{ show?: string }>();
   const today = device.logicalToday;
   const { drawings } = useDrawings();
-  const newest = drawings[0]?.id ?? null;
+  useDrawingFromBoard(device);
+  // What the board holds, when this app can't show it: a drawing from another phone, or earlier art.
+  const elsewhere = settings.show === "piece" && settings.piece !== DAILY_PIECE && !pieceFor(settings, today) ? settings.piece : null;
+  const elsewhereName = elsewhere && artTitle(settings);
+  // One that arrives from the board must not replace what was picked meanwhile.
+  const newest = drawings.find(({ fromBoard }) => !fromBoard)?.id ?? null;
   const [newestAtStart] = useState(newest);
   const stays = "Shows after your check-in";
   const newDay = device.nextResetLabel.replace(/^Resets at /, "");
@@ -83,6 +88,20 @@ export function ArtChooser() {
     return [
       {
         choices: (moving) => [
+          { id: "draw", name: "Draw your own", opens: () => router.push(drawPath(device.id)), preview: () => scene.habit, tile: <DrawTile /> },
+          ...(elsewhere && elsewhereName
+            ? [{ id: elsewhere, name: elsewhereName, none: true, note: () => "Still on your board", preview: () => scene.after, tile: <ElsewherePicture piece={elsewhere} /> }]
+            : []),
+          ...drawings.map((drawing): Choice => {
+            const data = drawingData(drawing.lights, drawing.colors);
+            return { ...pieceChoice({ data, id: drawing.id, name: drawing.name }, moving), onEdit: () => router.push(drawPath(device.id, drawing.id)) };
+          }),
+        ],
+        id: "own",
+        title: "Yours",
+      },
+      {
+        choices: (moving) => [
           { id: "off", name: "No art", none: true, note: () => "Your days stay on the board", preview: () => scene.after, tile: <OffPicture /> },
           { ...pieceChoice(daily, moving), id: DAILY_PIECE, name: "New every day", tile: <DailyPicture localDate={today} />, note: () => `Today: ${daily.name}` },
           live("clock", "Clock", "The time where your board is", moving),
@@ -92,23 +111,10 @@ export function ArtChooser() {
         title: "Basics",
       },
       ...ART_SECTIONS.map(({ id, pieces, title }) => ({ choices: (moving: boolean) => pieces.map((piece) => pieceChoice(piece, moving)), id, title })),
-      {
-        choices: (moving) => [
-          { id: "draw", name: "Draw your own", opens: () => router.push(drawPath(device.id)), preview: () => scene.habit, tile: <DrawTile /> },
-          ...drawings.map((drawing): Choice => {
-            const data = drawingData(drawing.lights);
-            return { ...pieceChoice({ data, id: drawing.id, name: drawing.name }, moving), onEdit: () => router.push(drawPath(device.id, drawing.id)) };
-          }),
-        ],
-        id: "own",
-        title: "Yours",
-      },
     ];
-  }, [device.id, drawings, newDay, router, scene, stays, today]);
+  }, [device.id, drawings, elsewhere, elsewhereName, newDay, router, scene, stays, today]);
 
   const inUse = settings.show === "off" ? "off" : settings.show === "piece" ? settings.piece : settings.show;
-  // A board can still hold a piece that is no longer here, or a drawing from another phone.
-  const open = show ?? ((settings.show !== "piece" || settings.piece === DAILY_PIECE || pieceFor(settings, today)) ? inUse : null);
   return (
     <ChooserScreen
       action={{
@@ -125,10 +131,10 @@ export function ArtChooser() {
         const name = id === "clock" ? "The clock" : id === "number" ? "Days lit" : sections.flatMap((section) => section.choices(false)).find((choice) => choice.id === id && id !== DAILY_PIECE)?.name ?? "Today’s art";
         showToast(done ? `${name} is on your board now` : `${name} shows once today is done`);
       }}
+      opensAtTop // a drawing of your own is never out of sight
       pick={newest === newestAtStart ? null : newest}
       sections={sections}
-      reveal={open !== null}
-      start={open ?? "starry"}
+      start={show ?? inUse ?? "off"}
       title="Art"
       tryState={demo ? "sample" : reachable ? "ready" : "offline"}
     />

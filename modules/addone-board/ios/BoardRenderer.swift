@@ -43,7 +43,7 @@ final class BoardRenderer: NSObject {
         spec.isDepthWriteEnabled = true
         guard let state = device.makeDepthStencilState(descriptor: spec) else { throw ResourceError.unavailable("depth") }
         depth = state
-        textures = try ["Chalk","Charcoal","Stage","Bounce","Daylight"].map { name in
+        textures = try ["Chalk","Plain","Stage","Bounce","Daylight"].map { name in
             try Self.loadTexture(name, device: device)
         }
     }
@@ -56,7 +56,7 @@ final class BoardRenderer: NSObject {
         ])
     }
 
-    func draw(pose: SIMD2<Float>, brightness: Float, pulse: Float, weeks: [UInt32], dark: Bool) {
+    func draw(pose: SIMD2<Float>, brightness: Float, pulse: Float, weeks: [UInt32], caseColor: SIMD3<Float>?) {
         guard let view, view.bounds.width>0, view.bounds.height>0,
               let command = queue.makeCommandBuffer(), let pass = view.currentRenderPassDescriptor,
               let frame = view.currentDrawable, let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { return }
@@ -69,7 +69,10 @@ final class BoardRenderer: NSObject {
         weeks.withUnsafeBytes { bytes in
             encoder.setFragmentBytes(bytes.baseAddress!,length: bytes.count,index: 1)
         }
-        encoder.setFragmentTexture(textures[dark ? 1 : 0], index: 0)
+        // Chalk is the speckled white case. Plain is the same case without its color, for any other one.
+        var body = caseColor.map { SIMD4<Float>($0, 1) } ?? .zero
+        encoder.setFragmentBytes(&body,length: 16,index: 2)
+        encoder.setFragmentTexture(textures[caseColor == nil ? 0 : 1], index: 0)
         for i in 1...3 { encoder.setFragmentTexture(textures[i+1], index: i) }
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: geometry.length/16)
         encoder.endEncoding()

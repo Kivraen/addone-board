@@ -267,7 +267,7 @@ test("a button that shows a name never sends it, even when the name is one of ou
   page.press("History", { measurePrivate: "" });
   assert.deepEqual(events(page, "press").map((hit) => hit["ep.label"]), ["History", "(other)"]);
   const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
-  for (const [file, count] of [["components/community/people-cards.tsx", 2], ["components/community/today-strip.tsx", 1], ["components/community/community-ui.tsx", 1], ["components/setup/setup-flow.tsx", 1], ["components/settings/device-settings-scaffold.tsx", 2]])
+  for (const [file, count] of [["components/community/people-cards.tsx", 2], ["components/community/board-swipe.tsx", 2], ["components/community/today-strip.tsx", 1], ["components/community/community-ui.tsx", 2], ["components/setup/setup-flow.tsx", 1], ["components/settings/device-settings-scaffold.tsx", 2]])
     assert.equal(read(file).split("HOLDS_A_NAME").length - 2, count, file);
   assert.match(read("lib/measure.web.ts"), /HOLDS_A_NAME = \{ dataSet: \{ measurePrivate: "" \} \}/);
 });

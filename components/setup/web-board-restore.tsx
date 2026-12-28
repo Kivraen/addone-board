@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { theme } from "@/constants/theme";
 import { useDeviceActions, useDevices } from "@/hooks/use-devices";
 import { askFirst } from "@/lib/dialog";
-import { RESTORE_WAITING_MESSAGE } from "@/lib/device-command-messages";
+import { plainProblem, RESTORE_WAITING_MESSAGE } from "@/lib/device-command-messages";
 import { listReplacementRestoreCandidates } from "@/lib/device-recovery";
 import { isWideWebLayout, WIDE_PAGE } from "@/lib/web-layout";
 import { AddOneDevice } from "@/types/addone";
@@ -61,13 +61,12 @@ export function RestoreResetBoardScreen({ device }: { device: AddOneDevice }) {
       await restoreRecoveringBoard(device.id);
       setPhase("done");
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : "We couldn’t restore the board.";
-      if (message === RESTORE_WAITING_MESSAGE) {
+      if (cause instanceof Error && cause.message === RESTORE_WAITING_MESSAGE) {
         setPhase("waiting");
         return;
       }
       setPhase("idle");
-      setError(message);
+      setError(plainProblem(cause, "Your days couldn’t be brought back. Try again."));
     }
   }
 
@@ -106,7 +105,7 @@ export function MoveHabitScreen({ device }: { device: AddOneDevice }) {
     }
     const sure = await askFirst({
       title: `Move ${selected.boardName}?`,
-      body: "Its habit and days move to this board. The old board leaves your account, and anything recorded here is replaced.",
+      body: `Its days come along${selected.inApp ? "" : ", and its old board leaves your account"}. ${device.name} and its days are gone from this board for good.`,
       confirm: "Move habit",
       destructive: true,
     });
@@ -117,6 +116,7 @@ export function MoveHabitScreen({ device }: { device: AddOneDevice }) {
     setError(null);
     try {
       await restoreOwnedBoard({
+        appHabit: selected.inApp ? { replacesDays: true } : undefined,
         sourceBoardId: selected.boardId,
         sourceDeviceId: selected.deviceId,
         targetDeviceId: device.id,
@@ -124,7 +124,7 @@ export function MoveHabitScreen({ device }: { device: AddOneDevice }) {
       setPhase("done");
     } catch (cause) {
       setPhase("idle");
-      setError(cause instanceof Error ? cause.message : "We couldn’t move the habit.");
+      setError(plainProblem(cause, "The habit couldn’t be moved. Try again."));
     }
   }
 
@@ -140,7 +140,7 @@ export function MoveHabitScreen({ device }: { device: AddOneDevice }) {
   if (!selected && phase === "idle") {
     return (
       <RestoreLayout device={device} title="Move a habit here">
-        <RestoreText>There is no other board in your account to move a habit from.</RestoreText>
+        <RestoreText>There is no other habit in your account to move here.</RestoreText>
         <HomeButton />
       </RestoreLayout>
     );
@@ -149,8 +149,9 @@ export function MoveHabitScreen({ device }: { device: AddOneDevice }) {
   return (
     <RestoreLayout device={device} title="Move a habit here">
       <RestoreText>
-        Choose the board this one replaces. Its habit and days move here, and the old board leaves your account.
-        Anything recorded on this board is replaced.
+        {selected?.inApp && candidates.length === 1
+          ? `${selected.boardName} moves from the app onto this board with all its days and takes the place of ${device.name}.`
+          : `Choose the board this one replaces. Its habit and days move here and take the place of ${device.name}. The old board leaves your account; you can set it up again as a new one.`}
       </RestoreText>
       <View accessibilityRole="radiogroup">
         <SettingsGroup>

@@ -41,7 +41,8 @@ struct CoreBlob {
   DayLog::Log log;
   int8_t success[HabitCore::kWeeks];
   uint8_t weekTargets[HabitCore::kWeeks];
-  uint8_t pad[2];
+  uint8_t recipe;  // 1 + the recipe the rest belongs to; 0: see "recipe" (older firmware, or one it does not know)
+  uint8_t pad;
 };
 static_assert(sizeof(CoreBlob) == 100, "hcore layout changed: bump kCoreVersion");
 
@@ -62,6 +63,17 @@ struct Legacy {
   uint32_t revision;
 };
 
+// What load() finds in older firmware's keys.
+struct StoredLegacy {
+  Legacy values;
+  bool hasGrid;
+  bool hasTargets;
+  int32_t weekStart;  // kNoDate: none
+  bool hasMark;
+  uint32_t mark;
+  bool hasDays() const { return hasGrid && weekStart != kNoDate; }
+};
+
 uint32_t legacyCrc(const Legacy& legacy) {
   uint32_t crc = crc32(reinterpret_cast<const uint8_t*>(&legacy.grid), sizeof(legacy.grid));
   crc = crc32(reinterpret_cast<const uint8_t*>(&legacy.weekStart), sizeof(legacy.weekStart), crc);
@@ -80,6 +92,26 @@ int32_t legacyDay(const LegacyWeekStart& date) {
     return kNoDate;
   }
   return DayLog::fromCivil(date.year, date.month, date.day);
+}
+
+void readLegacy(HabitKv& kv, StoredLegacy& out) {
+  memset(&out, 0, sizeof(out));
+  Legacy& values = out.values;
+  values.minimum = HabitCore::kDefaultMinimum;
+  values.firstWeek = 1;
+  out.hasGrid = kv.getBlob(kGridKey, &values.grid, sizeof(values.grid));
+  const bool hasWeekStart = kv.getBlob(kWeekStartKey, &values.weekStart, sizeof(values.weekStart));
+  out.weekStart = hasWeekStart ? legacyDay(values.weekStart) : kNoDate;
+  kv.getU8(kMinimumKey, values.minimum);
+  out.hasTargets = kv.getBlob(kWeekTargetsKey, values.weekTargets, sizeof(values.weekTargets));
+  kv.getU8(kFirstWeekKey, values.firstWeek);
+  kv.getU32(kRevisionKey, values.revision);
+  out.hasMark = kv.getU32(kMarkKey, out.mark);
+}
+
+// Older firmware ran after this one: its days are newer than "hcore".
+bool olderFirmwareWrote(const StoredLegacy& stored) {
+  return stored.hasDays() && stored.hasMark && stored.mark != 0 && stored.mark != legacyCrc(stored.values);
 }
 
 uint8_t clampMinimum(uint8_t value) {
@@ -130,26 +162,24 @@ bool load(HabitKv& kv, State& out) {
   CoreBlob blob;
   const bool hasCore = kv.getBlob(kCoreKey, &blob, sizeof(blob)) && blob.version == kCoreVersion;
 
-  Legacy legacy;
-  memset(&legacy, 0, sizeof(legacy));
-  legacy.minimum = HabitCore::kDefaultMinimum;
-  legacy.firstWeek = 1;
-  const bool hasGrid = kv.getBlob(kGridKey, &legacy.grid, sizeof(legacy.grid));
-  const bool hasWeekStart = kv.getBlob(kWeekStartKey, &legacy.weekStart, sizeof(legacy.weekStart));
-  const int32_t legacyWeekStart = hasWeekStart ? legacyDay(legacy.weekStart) : kNoDate;
-  kv.getU8(kMinimumKey, legacy.minimum);
-  const bool hasTargets = kv.getBlob(kWeekTargetsKey, legacy.weekTargets, sizeof(legacy.weekTargets));
-  kv.getU8(kFirstWeekKey, legacy.firstWeek);
-  kv.getU32(kRevisionKey, legacy.revision);
-  uint32_t mark = 0;
-  const bool hasMark = kv.getU32(kMarkKey, mark);
+  StoredLegacy stored;
+  readLegacy(kv, stored);
+  const Legacy& legacy = stored.values;
+  const bool hasGrid = stored.hasGrid;
+  const bool hasTargets = stored.hasTargets;
+  const int32_t legacyWeekStart = stored.weekStart;
 
-  const bool hasLegacyDays = hasGrid && legacyWeekStart != kNoDate;
   core.recipe = HabitCore::startingRecipe(
-      hasRecipe, recipeText, strlen(recipeText), hasCore || hasLegacyDays, out.recipeFallback);
+      hasRecipe, recipeText, strlen(recipeText), hasCore || stored.hasDays(), out.recipeFallback);
   out.recipeDirty = !hasRecipe;
 
   if (hasCore) {
+    if (!out.recipeFallback && blob.recipe >= 1 && blob.recipe <= 1 + static_cast<uint8_t>(BoardRecipe::Id::WeeklyGoal)) {
+      // Another recipe under "recipe": the power went before its days followed.
+      const BoardRecipe::Id counted = static_cast<BoardRecipe::Id>(blob.recipe - 1);
+      out.recipeDirty = out.recipeDirty || counted != core.recipe;
+      core.recipe = counted;
+    }
     core.minimum = clampMinimum(blob.minimum);
     core.isFirstWeek = (blob.flags & kFlagFirstWeek) != 0;
     core.anchorFromCloud = (blob.flags & kFlagAnchorFromCloud) != 0;
@@ -167,9 +197,7 @@ bool load(HabitKv& kv, State& out) {
     copyTargets(core, blob.weekTargets);
     out.revision = blob.revision;
 
-    const bool olderFirmwareWrote =
-        hasLegacyDays && hasMark && mark != 0 && mark != legacyCrc(legacy);
-    if (!olderFirmwareWrote) {
+    if (!olderFirmwareWrote(stored)) {
       // The stored lights are not trusted: every week is judged again from
       // the day log (the log covers all 21 columns). On the first boot after
       // earlier recipe firmware, a start the board only guessed is settled
@@ -179,7 +207,8 @@ bool load(HabitKv& kv, State& out) {
         core.settleGuessedAnchorFromStoredLights();
       }
       core.refreshGrid();
-      return false;
+      // 0: older firmware's keys were left half written. Complete them.
+      return out.recipeDirty || (stored.hasMark && stored.mark == 0);
     }
     // A rollback ran in between: its grid and goals are the newest.
     applyLegacyValues(core, legacy, hasTargets);
@@ -208,16 +237,21 @@ bool load(HabitKv& kv, State& out) {
   core.weekStart = legacyWeekStart;
   if (hasGrid) {
     core.migrateFromGrid(legacy.grid, legacyWeekStart);
+    // A Simple board that lost "hcore": it started no later than its first day.
+    for (int32_t day = legacyWeekStart - 140; core.anchor == kNoDate && day <= legacyWeekStart + 6; ++day) {
+      if (core.isDone(day)) {
+        core.anchor = day;
+      }
+    }
   } else {
     core.refreshGrid();
   }
   return true;
 }
 
-bool persist(HabitKv& kv, const HabitCore& core, uint32_t revision, bool writeRecipe) {
-  bool ok = true;
-  if (writeRecipe) {
-    ok = kv.putString(kRecipeKey, BoardRecipe::toJson(core.recipe)) && ok;
+bool persist(HabitKv& kv, const HabitCore& core, uint32_t revision, bool writeRecipe, bool recipeFallback) {
+  if (writeRecipe && !kv.putString(kRecipeKey, BoardRecipe::toJson(core.recipe))) {
+    return false;
   }
 
   CoreBlob blob;
@@ -238,7 +272,20 @@ bool persist(HabitKv& kv, const HabitCore& core, uint32_t revision, bool writeRe
   blob.log = core.log;
   memcpy(blob.success, core.grid.success, sizeof(blob.success));
   memcpy(blob.weekTargets, core.weekTargets, sizeof(blob.weekTargets));
-  ok = kv.putBlob(kCoreKey, &blob, sizeof(blob)) && ok;
+  blob.recipe = recipeFallback ? 0 : 1 + static_cast<uint8_t>(core.recipe);
+  // The marker before "hcore": from here on older firmware's keys lag behind.
+  // Only where older firmware counted days since, "hcore" goes first: until it
+  // holds them, the marker is what makes load() look for them.
+  StoredLegacy before;
+  readLegacy(kv, before);
+  const bool takesOver = olderFirmwareWrote(before);
+  bool ok = takesOver || kv.putU32(kMarkKey, 0);
+  if (!kv.putBlob(kCoreKey, &blob, sizeof(blob))) {
+    return false;
+  }
+  if (takesOver && !kv.putU32(kMarkKey, 0)) {
+    return false;  // the next boot would lay the old grid over "hcore" again
+  }
 
   Legacy legacy;
   memset(&legacy, 0, sizeof(legacy));
@@ -257,23 +304,27 @@ bool persist(HabitKv& kv, const HabitCore& core, uint32_t revision, bool writeRe
   legacy.firstWeek = core.isFirstWeek ? 1 : 0;
   legacy.revision = revision;
 
-  ok = kv.putU32(kMarkKey, 0) && ok;
-  ok = kv.putBlob(kGridKey, &legacy.grid, sizeof(legacy.grid)) && ok;
-  ok = kv.putBlob(kWeekStartKey, &legacy.weekStart, sizeof(legacy.weekStart)) && ok;
-  ok = kv.putU8(kMinimumKey, legacy.minimum) && ok;
-  ok = kv.putBlob(kWeekTargetsKey, legacy.weekTargets, sizeof(legacy.weekTargets)) && ok;
-  ok = kv.putU8(kFirstWeekKey, legacy.firstWeek) && ok;
-  ok = kv.putU32(kRevisionKey, legacy.revision) && ok;
-  ok = kv.putU32(kMarkKey, legacyCrc(legacy)) && ok;
-  return ok;
+  // The state is stored. If one of these fails, the marker stays 0 and they
+  // are written again with the next change or at the next boot.
+  ok = ok && kv.putBlob(kGridKey, &legacy.grid, sizeof(legacy.grid));
+  ok = ok && kv.putBlob(kWeekStartKey, &legacy.weekStart, sizeof(legacy.weekStart));
+  ok = ok && kv.putU8(kMinimumKey, legacy.minimum);
+  ok = ok && kv.putBlob(kWeekTargetsKey, legacy.weekTargets, sizeof(legacy.weekTargets));
+  ok = ok && kv.putU8(kFirstWeekKey, legacy.firstWeek);
+  ok = ok && kv.putU32(kRevisionKey, legacy.revision);
+  if (ok) {
+    kv.putU32(kMarkKey, legacyCrc(legacy));
+  }
+  return true;
 }
 
-bool commit(HabitKv& kv, HabitCore& core, uint32_t& revision, const HabitCore& next, bool writeRecipe) {
-  if (!persist(kv, next, revision + 1, writeRecipe)) {
+bool commit(HabitKv& kv, HabitCore& core, uint32_t& revision, const HabitCore& next, uint32_t nextRevision,
+            bool writeRecipe, bool recipeFallback) {
+  if (!persist(kv, next, nextRevision, writeRecipe, recipeFallback)) {
     return false;
   }
   core = next;
-  revision++;
+  revision = nextRevision;
   return true;
 }
 

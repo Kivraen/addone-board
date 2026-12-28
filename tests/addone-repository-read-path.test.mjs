@@ -15,6 +15,8 @@ import ts from "typescript";
 const SOURCES = [
   "types/addone.ts",
   "constants/palettes.ts",
+  "lib/app-habit.ts",
+  "lib/device-command-messages.ts",
   "lib/board-layout.ts",
   "lib/board-art/settings.ts",
   "lib/board-recipe.ts",
@@ -115,7 +117,7 @@ function createBackend() {
       single: () => answer(state.tables, table, { filters }),
       then: (resolve, reject) => answer(state.tables, table, { filters }).then(resolve, reject),
     };
-    for (const method of ["select", "eq", "in", "order", "gt", "limit"]) {
+    for (const method of ["select", "eq", "in", "order", "gt", "limit", "like", "neq", "not"]) {
       query[method] = (...args) => {
         filters.push([method, ...args]);
         return query;
@@ -675,6 +677,26 @@ for (const [label, call, rpcName] of [
     assert.deepEqual(backend.calls.map((entry) => entry.key), [rpcName]);
   });
 }
+
+test("a drawing read back from a board is one this person sent", async () => {
+  // Commands stay with the board: whoever takes it over must not get the last owner's drawing.
+  const rows = [
+    { data: "theirs", piece: "my-theirs", user: "user-2" },
+    { data: "mine", piece: "my-mine", user: USER_ID },
+  ];
+  backend.tables.device_commands = ({ filters }) => {
+    const wanted = (column) => filters.find(([method, name]) => method === "eq" && name === column)?.[2];
+    assert.equal(wanted("device_id"), DEVICE_ID);
+    const user = wanted("requested_by_user_id");
+    const piece = wanted("payload->>piece");
+    const row = rows.find((one) => (!user || one.user === user) && (!piece || one.piece === piece));
+    return { data: row ? { data: row.data, piece: row.piece } : null };
+  };
+
+  assert.deepEqual(await repository.fetchSentDrawing(DEVICE_ID, USER_ID, null), { data: "mine", piece: "my-mine" });
+  assert.deepEqual(await repository.fetchSentDrawing(DEVICE_ID, USER_ID, "my-mine"), { data: "mine", piece: "my-mine" });
+  assert.equal(await repository.fetchSentDrawing(DEVICE_ID, USER_ID, "my-theirs"), null);
+});
 
 test("the repository no longer offers the closed direct claim path", async () => {
   // claim_device is revoked from authenticated (migration 20261212100000).

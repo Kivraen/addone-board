@@ -1,13 +1,15 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Linking from "expo-linking";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { AppState } from "react-native";
 
 import { useAuth } from "@/hooks/use-auth";
 import { useDevices } from "@/hooks/use-devices";
+import { caseColorOf } from "@/lib/case-color";
 import { widgetBoard, widgetsNext, widgetTimeline } from "@/lib/home-widget";
 import { failures } from "@/lib/observability";
-import { useBoardStyle } from "@/store/board-style";
+import { boardLabels } from "@/lib/owned-boards";
+import { useCaseColors } from "@/store/case-color";
 import { addOneWidgets } from "@/widgets/addone-widgets";
 
 /** While nothing changes, how often the widgets hear that the board is still as they show it. */
@@ -26,8 +28,9 @@ const AUTOMATIC = { name: "Automatic", value: "Automatic" };
 export function HomeWidgetSync() {
   const { mode, status, user } = useAuth();
   const owner = user?.id ?? "";
-  const { devices, hasLoaded } = useDevices();
-  const graphite = useBoardStyle((state) => state.graphite);
+  const { devices: owned, hasLoaded } = useDevices();
+  const waiting = useCaseColors((state) => state.waiting);
+  const devices = useMemo(() => owned.map((device) => ({ ...device, caseColor: caseColorOf(device, waiting) })), [owned, waiting]);
   const last = useRef<{ at: number; boards: string; habits: string; owner?: string }>({ at: 0, boards: "", habits: "" });
 
   const publish = useCallback(
@@ -39,14 +42,15 @@ export function HomeWidgetSync() {
         const now = new Date();
         const boards = next === "empty" ? [] : devices;
         const sample = mode === "demo";
-        const shown = JSON.stringify([graphite, boards.map((device) => widgetBoard(device, now, sample ? null : now))]);
+        const shown = JSON.stringify(boards.map((device) => widgetBoard(device, now, sample ? null : now)));
         if (shown === last.current.boards && !force && now.getTime() - last.current.at < SAME_AGAIN_MS) return;
 
-        const moments = widgetTimeline(boards, { graphite, link: Linking.createURL("/"), now, sample });
-        const habits = JSON.stringify(boards.map(({ id, name }) => [id, name]));
+        const moments = widgetTimeline(boards, { link: Linking.createURL("/"), now, sample });
+        const labels = boardLabels(boards);
+        const habits = JSON.stringify(boards.map(({ id }) => [id, labels[id]]));
         for (const { style, widget } of addOneWidgets) {
           if (habits !== last.current.habits) {
-            widget.setConfigurationParameterEnum("habit", boards.length > 0 ? [AUTOMATIC, ...boards.map(({ id, name }) => ({ name, value: id }))] : undefined);
+            widget.setConfigurationParameterEnum("habit", boards.length > 0 ? [AUTOMATIC, ...boards.map(({ id }) => ({ name: labels[id], value: id }))] : undefined);
           }
           widget.updateTimeline(moments.map(({ content, date }) => ({ date, props: { ...content, style } })));
         }
@@ -58,7 +62,7 @@ export function HomeWidgetSync() {
         failures.note(error, "widget");
       }
     },
-    [devices, graphite, hasLoaded, mode, owner, status],
+    [devices, hasLoaded, mode, owner, status],
   );
 
   useEffect(() => publish(false), [publish]);

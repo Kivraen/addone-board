@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, Text, useWindowDimensions, View } from "react-native";
 
 import { GlassCard } from "@/components/ui/glass-card";
 import { Icon } from "@/components/ui/icon";
@@ -10,6 +10,8 @@ const c = theme.colors;
 
 /** One thing to choose: what it is, when it plays, a picture of what is chosen now. A tap opens all of them. */
 export function ChoiceCard({ detail, onPress, picture, title, value }: { detail: string; onPress: () => void; picture: ReactNode; title: string; value: string }) {
+  // On the narrowest phones the words need the room.
+  const pictureWidth = useWindowDimensions().width < 350 ? 92 : 132;
   return (
     <Pressable accessibilityHint={detail} accessibilityLabel={`${title}: ${value}`} accessibilityRole="button" onPress={onPress} style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}>
       <GlassCard style={{ paddingHorizontal: 18, paddingVertical: 16 }}>
@@ -21,7 +23,7 @@ export function ChoiceCard({ detail, onPress, picture, title, value }: { detail:
             </Text>
             <Text style={{ color: c.textTertiary, fontSize: 14, lineHeight: 19, letterSpacing: -0.05 }}>{detail}</Text>
           </View>
-          <View style={{ width: 132 }}>{picture}</View>
+          <View style={{ width: pictureWidth }}>{picture}</View>
           <Icon color={withAlpha(c.textPrimary, 0.34)} name="chevron" size={13} weight="semibold" />
         </View>
       </GlassCard>

@@ -3,21 +3,24 @@
 // lib/setup/run.ts) performs the effects and feeds the results back as events.
 //
 //   choose_path -> connecting -> probing -> plan_ready -> [flashing] ->
-//   reading_board -> [signing_in] -> creating_session -> binding ->
+//   reading_board -> [testing] -> [signing_in] -> creating_session -> binding ->
 //   [checking_account] -> creating_session -> binding -> choosing_wifi ->
 //   sending -> waiting_for_board -> [checking_days -> naming -> saving_habit -> finalizing] -> done
 //
-// or, with no account (the way in when this page has no sign-in; otherwise the
-// second choice on the sign-in step; only on a board whose firmware can do it
-// and that no account owns):
+// With an account or without is asked first, in choose_path, before the cable
+// (`way`). With one, a person who is not signed in does that next (signing_in with
+// no board) and comes back to connect.
+//
+// or, with no account (the only way when this page has no sign-in; only on a
+// board whose firmware can do it and that no account owns):
 //
 //   ... reading_board -> local_setup -> sending_local -> checking_home ->
 //   [home_wifi -> joining_home -> checking_home] -> done
 //
 // One form (habit, when the day starts), one command to the board
 // (setup_local), and no cloud call. A refusal returns to the form with what
-// was typed. USE_ACCOUNT goes to signing_in instead and USE_NO_ACCOUNT comes
-// back.
+// was typed. CHOOSE_AGAIN goes back to the question. The last screen can still
+// add the board to an account (USE_ACCOUNT): its habit and days stay.
 //
 // Then the home Wi-Fi, which can be skipped: the habit is saved by now, so
 // nothing here ends setup. A Wi-Fi that does not work returns to the list with
@@ -28,6 +31,10 @@
 // whether the board is in the signed-in account, and asks first when it is or
 // when that could not be found out (`eraseStep`). KEEP_WIFI ends the visit of a
 // set-up board that only came for an update: it stays on its Wi-Fi.
+//
+// A new board tests its button and clock first (testing), over USB, while the
+// case is open. It can always be skipped, and a board without the test goes on
+// as if there were none. The lights have no power yet: see WIRED_AFTER in copy.ts.
 //
 // plus `failed { code, retryTo }` and `unsupported_browser`.
 //
@@ -72,6 +79,7 @@ import { BOARD_REASONS, WIFI_REASONS } from "./types";
 import type {
   BoardEvent,
   BoardInfo,
+  ClockVerdict,
   FirmwareRelease,
   FlashPlan,
   HomeInfo,
@@ -82,6 +90,7 @@ import type {
   ScannedNetwork,
   SessionStatus,
   SetupFlowKind,
+  TestSignal,
   UnfinishedSetup,
 } from "./types";
 
@@ -102,6 +111,7 @@ export type SetupStateName =
   | "plan_ready"
   | "flashing"
   | "reading_board"
+  | "testing"
   | "local_setup"
   | "sending_local"
   | "checking_home"
@@ -148,6 +158,26 @@ export interface LocalError {
   field: LocalField | null;
 }
 
+// A good button is pressed and let go this often. One that locks, or sticks, is not.
+export const TEST_PRESSES = 3;
+
+export interface PartsTest {
+  // The board it was made on.
+  board: string;
+  clock: ClockVerdict | null;
+  // The button stayed down for seconds.
+  held: boolean;
+  // The person has finished with it: waiting for the board to leave the test.
+  leaving: boolean;
+  presses: number;
+  // The board started again during the test: a press may short its power.
+  restarted: boolean;
+}
+
+export function testPassed(test: PartsTest): boolean {
+  return test.clock === "working" && test.presses >= TEST_PRESSES && !test.held && !test.restarted;
+}
+
 // Why the board is not on the home Wi-Fi: the password was refused, the
 // network was not there, or neither is known.
 export type HomeError = "password" | "not_found" | "no_answer";
@@ -180,6 +210,8 @@ export interface SetupContext {
   namingBoardUid: string | null;
   // The board had started over; its saved habit and days went back to it.
   daysRestored: boolean;
+  // They came from a habit the person had started in the app.
+  daysFromApp: boolean;
   // A board started over that has counted days of its own since: "ask" until
   // the person picks its days or the earlier ones, then the pick (Try again).
   daysChoice: "ask" | "keep" | "restore" | null;
@@ -213,6 +245,8 @@ export interface SetupContext {
   // it was made from the chip's address).
   ownerUid: string | null;
   ownerUidSaid: boolean;
+  // The board said before anything was written that it is in an account.
+  inAccount: boolean;
   // An erase was picked: waiting for that answer, or asking the person.
   eraseStep: "waiting" | "asking" | null;
   // "Done, keep my Wi-Fi": the board was left on the Wi-Fi it has.
@@ -243,9 +277,13 @@ export interface SetupContext {
   signedIn: boolean;
   // Signing in is a step of this visit: not for a person who came signed in.
   signInStep: boolean;
+  // The button and clock of a new board. Null: not tested.
+  test: PartsTest | null;
   timerId: number;
   // This browser has no USB (Web Serial): only sign-in and the habit step work.
   usbUnavailable: boolean;
+  // With an account or without: the person's answer.
+  way: "account" | "local" | null;
   // An unfinished setup found on the first screen, offered there.
   unfinished: UnfinishedSetup | null;
   wifiError: string | null;
@@ -271,6 +309,9 @@ export type SetupEffect =
   | { flow: SetupFlowKind; type: "createSession" }
   | { hardwareUid: string; sessionId: string; type: "bind" }
   | { type: "scan" }
+  // The button and clock of a new board; ends with TEST_READY or TEST_ENDED.
+  | { type: "startTest" }
+  | { type: "endTest" }
   | { confirmDate: boolean; settings: LocalSettings; type: "setUpLocally" }
   // Has the board claimed one of these already? Asked before a new try.
   | { checkId: number; sessionIds: string[]; type: "findClaimed" }
@@ -284,7 +325,8 @@ export type SetupEffect =
   | { type: "close" }
   // hardwareUid: only the setup of this board (the one plugged in).
   | { checkId: number; hardwareUid?: string; type: "findUnfinished" }
-  | { habit: HabitDraft; sessionId: string; type: "saveHabit" }
+  // dayReset: when the day starts on a board that ran without an account.
+  | { dayReset?: string; habit: HabitDraft; sessionId: string; type: "saveHabit" }
   | { sessionId: string; type: "finalizeSession" }
   // A board started over in the same account: its saved days go back.
   | { sessionId: string; type: "keepDays" }
@@ -308,6 +350,12 @@ export type SetupEvent =
   | { type: "FLASH_DONE" }
   | { reason?: string; type: "FLASH_FAILED" }
   | { info: BoardInfo; type: "INFO" }
+  | { clock: ClockVerdict; type: "TEST_READY" }
+  | { signal: TestSignal; type: "TEST_SIGNAL" }
+  // Continue, or Skip the test.
+  | { type: "LEAVE_TEST" }
+  // The board is out of the test, or never had one.
+  | { type: "TEST_ENDED" }
   | { code: string; type: "PAIR_CODE" }
   | { type: "PAIR_CONFIRMED" }
   | { reason?: string; type: "PAIR_FAILED" }
@@ -318,7 +366,7 @@ export type SetupEvent =
   // session than the current one is stale and dropped (a late bind of a
   // session from before a sign-out must not pass for the new one).
   | { sessionId?: string; type: "BOUND" }
-  // reason: SetupCloudFailure ("signed_out", "not_in_account") when the cloud named one.
+  // reason: SetupCloudFailure ("signed_out", "not_in_account", "board_limit") when the cloud named one.
   | {
       // step "find": the account check it answers.
       checkId?: number;
@@ -356,9 +404,12 @@ export type SetupEvent =
   // Another network or password, while the board still tries the first.
   | { type: "CHANGE_WIFI" }
   | { type: "SKIP_HOME_WIFI" }
-  // From the form without an account to sign-in, and back.
+  // With an account or without: the answers, and back to the question.
   | { type: "USE_ACCOUNT" }
   | { type: "USE_NO_ACCOUNT" }
+  | { type: "CHOOSE_AGAIN" }
+  // The board is in another account: sign in with that one (after a sign-out).
+  | { type: "OTHER_ACCOUNT" }
   // "Skip for now": finish with the suggested habit (Goal, "Main habit").
   | { type: "KEEP_DEFAULTS" }
   | { type: "KEEP_BOARD_DAYS" }
@@ -366,7 +417,7 @@ export type SetupEvent =
   // saved: the mode from the cloud's answer, when it gave one.
   | { deviceId?: string; saved?: { weeklyTarget: number | null }; sessionId: string; type: "HABIT_SAVED" }
   | { sessionId: string; type: "SESSION_FINALIZED" }
-  | { restored: boolean | "ask"; sessionId: string; type: "DAYS_CHECKED" }
+  | { restored: boolean | "ask" | "app"; sessionId: string; type: "DAYS_CHECKED" }
   | { sessionId: string; type: "DAYS_KEPT" }
   | { networks: ScannedNetwork[]; type: "NETWORKS" }
   // setup_scan failed or was refused (not_available on older firmware).
@@ -400,6 +451,7 @@ function initialContext(signedIn = false): SetupContext {
     choiceError: null,
     claimToken: null,
     daysChoice: null,
+    daysFromApp: false,
     daysRestored: false,
     deviceId: null,
     habit: null,
@@ -419,6 +471,7 @@ function initialContext(signedIn = false): SetupContext {
     owner: "none",
     ownerUid: null,
     ownerUidSaid: false,
+    inAccount: false,
     eraseStep: null,
     keptWifi: false,
     flow: "onboarding",
@@ -442,9 +495,11 @@ function initialContext(signedIn = false): SetupContext {
     signInStep: !signedIn,
     simpleUnsupported: false,
     savedMode: null,
+    test: null,
     timerId: 0,
     unfinished: null,
     usbUnavailable: false,
+    way: null,
     wifiError: null,
   };
 }
@@ -509,8 +564,9 @@ export function probedHardwareUid(probe: ProbeResult): string | null {
 // --- Transitions ---------------------------------------------------------------------------
 
 function go(state: SetupState, name: SetupStateName, ctx: Partial<SetupContext> = {}): SetupState {
-  // Asked to sign in: the step stays in the list, also once it is done.
-  const signInStep = name === "signing_in" ? { signInStep: true } : {};
+  // Asked to sign in: the step stays in the list, also once it is done. Before the
+  // board is connected it is part of the first step.
+  const signInStep = name === "signing_in" && (ctx.way ?? state.ctx.way) !== null && !(ctx.hardwareUid ?? state.ctx.hardwareUid) ? { signInStep: false } : name === "signing_in" ? { signInStep: true } : {};
   return { ctx: { ...state.ctx, ...ctx, ...signInStep }, failure: null, name };
 }
 
@@ -548,7 +604,7 @@ function keepWifi(state: SetupState): Transition {
   return { effects: [{ type: "close" }], state: go(state, "done", { authNotice: null, claimToken: null, keptWifi: true, wifiError: null }) };
 }
 
-const NAMING_START: Partial<SetupContext> = { deviceId: null, habitError: null, habitSaved: false, namingBoardUid: null, savedMode: null, daysChoice: null, daysRestored: false, simpleUnsupported: false };
+const NAMING_START: Partial<SetupContext> = { deviceId: null, habitError: null, habitSaved: false, namingBoardUid: null, savedMode: null, daysChoice: null, daysFromApp: false, daysRestored: false, simpleUnsupported: false };
 
 // Asks the cloud for an unfinished setup; only the answer to this request counts.
 function checkAccount(state: SetupState, name: SetupStateName, ctx: Partial<SetupContext> = {}): Transition {
@@ -559,12 +615,30 @@ function checkAccount(state: SetupState, name: SetupStateName, ctx: Partial<Setu
 
 // After sign-in: ask the cloud once for an unfinished setup, then go on.
 function enterSignedIn(state: SetupState, ctx: Partial<SetupContext> = {}): Transition {
-  const next = { ...state, ctx: { ...state.ctx, ...ctx } };
+  // What a setup without an account left behind ends here: the board gets an account now.
+  const next = { ...state, ctx: { ...state.ctx, home: null, localAck: null, ...ctx } };
   if (!next.ctx.accountChecked) return checkAccount(next, "checking_account");
   if (!next.ctx.hardwareUid) return { effects: [], state: go(next, firstScreen(next.ctx)) };
   // Plugged in again after a try: it may have joined meanwhile.
   if (next.ctx.sentSessions.length > 0) return checkClaim(next, false);
   return enter(next, "creating_session", { sessionAttempts: 0 });
+}
+
+// With an account: sign in first, unless that has happened.
+function useAccount(state: SetupState, ctx: Partial<SetupContext> = {}): Transition {
+  const next: Partial<SetupContext> = { ...ctx, localError: null, way: "account" };
+  return state.ctx.signedIn ? enterSignedIn(state, next) : { effects: [], state: go(state, "signing_in", next) };
+}
+
+function useNoAccount(state: SetupState): Transition {
+  return { effects: [], state: go(state, "local_setup", { authNotice: null, local: state.ctx.local ?? state.ctx.info?.local ?? null, way: "local" }) };
+}
+
+// Back to the question, or to the last screen when the board runs without an account by now.
+function chooseAgain(state: SetupState): Transition {
+  if (state.ctx.localAck) return { effects: [], state: go(state, "done", { authNotice: null, way: "local" }) };
+  if (state.ctx.hardwareUid || !state.ctx.way) return stay(state);
+  return { effects: [], state: go(state, firstScreen(state.ctx), { authNotice: null, way: null }) };
 }
 
 // The first screen: the path choice, or the no-USB message.
@@ -642,8 +716,11 @@ function saveOrFinalize(state: SetupState, habit: HabitDraft): Transition {
       state: go(state, "finalizing", { habitError: null }),
     };
   }
+  // What the board itself runs with, and only for that board: another one can wait for its habit.
+  const thisBoard = !ctx.namingResumed || (ctx.namingBoardUid !== null && ctx.namingBoardUid === ctx.hardwareUid);
+  const dayReset = thisBoard ? ctx.info?.local?.dayReset : undefined;
   return {
-    effects: [{ habit, sessionId: ctx.sessionId, type: "saveHabit" }],
+    effects: [{ ...(dayReset ? { dayReset } : {}), habit, sessionId: ctx.sessionId, type: "saveHabit" }],
     state: go(state, "saving_habit", { habit, habitError: null, habitSaved: false, savedMode: null }),
   };
 }
@@ -682,6 +759,22 @@ function enter(state: SetupState, name: RetryTarget, ctx: Partial<SetupContext> 
         },
       };
   }
+}
+
+// A new board on USB has the test. Not one that is set up (also just now), joining, or used without an account.
+function hasTest({ info, localAck, path }: SetupContext): boolean {
+  return path === "usb" && info !== null && localAck === null && !boardIsSetUp(info) && info.ready_for_tracking !== true && !info.standalone && !info.pending_claim;
+}
+
+// The board is read (and tested): on to the account, or to the form without one.
+function afterReading(state: SetupState): Transition {
+  const { ctx } = state;
+  const local = ctx.way === "local";
+  if (ctx.info && canSetUpLocally(ctx.info) && (local || (!ctx.signedIn && (!ctx.accounts || (ctx.way === null && ctx.info.standalone))))) {
+    return { effects: [], state: go(state, "local_setup", { local: ctx.info.local ?? null, localAck: null, localError: null }) };
+  }
+  if (!ctx.signedIn) return { effects: [], state: go(state, "signing_in") };
+  return enterSignedIn(state);
 }
 
 // The list from an earlier visit (a refused password) is shown again
@@ -731,7 +824,7 @@ const BEFORE_BOARD: ReadonlySet<SetupStateName> = new Set(["creating_session", "
 
 // States before the sign-in step: a sign-in or sign-out made elsewhere
 // (another tab, the app) decides whether that step is still to come.
-const BEFORE_SIGN_IN: ReadonlySet<SetupStateName> = new Set(["choose_path", "unsupported_browser", "connecting", "probing", "plan_ready", "flashing", "reading_board"]);
+const BEFORE_SIGN_IN: ReadonlySet<SetupStateName> = new Set(["choose_path", "unsupported_browser", "connecting", "probing", "plan_ready", "flashing", "reading_board", "testing"]);
 
 function signedOut(state: SetupState, expired: boolean): Transition {
   // Another account may sign in next: what the cloud said about this one goes.
@@ -761,6 +854,8 @@ function signedOut(state: SetupState, expired: boolean): Transition {
     return { effects: [], state: go(state, "signing_in", { ...ctx, claimToken: null, sessionId: null, wifiError: null }) };
   }
   // The board has the claim already; the page's copy goes with the sign-in.
+  // Not connected yet: the question again.
+  if (state.name === "choose_path") return stay(state, { ...ctx, claimToken: null, signInStep: true, way: null });
   return stay(state, { ...ctx, claimToken: null, ...(BEFORE_SIGN_IN.has(state.name) ? { signInStep: true } : {}) });
 }
 
@@ -833,7 +928,7 @@ export function reduce(state: SetupState, event: SetupEvent): Transition {
   if (event.type === "CANCEL") {
     // After the claim there is no attempt on the board to drop.
     const boardAttempt = state.name === "joining_home" || (ctx.provisionSent && state.name !== "done" && !NAMING_STATES.has(state.name));
-    const effects: SetupEffect[] = boardAttempt ? [{ type: "cancelBoard" }, { type: "close" }] : [{ type: "close" }];
+    const effects: SetupEffect[] = (state.name === "testing" || state.name === "reading_board") && ctx.test ? [{ type: "endTest" }, { type: "close" }] : boardAttempt ? [{ type: "cancelBoard" }, { type: "close" }] : [{ type: "close" }];
     const base = initialSetupState({ signedIn: ctx.signedIn });
     const fresh: SetupState = {
       ...base,
@@ -853,7 +948,7 @@ export function reduce(state: SetupState, event: SetupEvent): Transition {
     }
     // The page loaded signed in: look for a setup to finish.
     if ((state.name === "choose_path" || state.name === "unsupported_browser") && !ctx.accountChecked && !ctx.signedIn) {
-      return checkAccount(state, state.name, { authNotice: null, nameOnOpen: true, signedIn: true, signInStep: false });
+      return checkAccount(state, state.name, { authNotice: null, nameOnOpen: ctx.way === null, signedIn: true, signInStep: false });
     }
     return stay(state, { authNotice: null, signedIn: true, ...(!ctx.signedIn && BEFORE_SIGN_IN.has(state.name) ? { signInStep: false } : {}) });
   }
@@ -892,6 +987,9 @@ export function reduce(state: SetupState, event: SetupEvent): Transition {
       }
       if (event.type === "CLOUD_FAILED" && event.step === "find") return stay(state, { accountChecked: true });
       if (event.type === "RESUME_NAMING" && ctx.unfinished && ctx.signedIn) return startNaming(state, ctx.unfinished);
+      if (event.type === "USE_ACCOUNT") return ctx.signedIn ? stay(state, { nameOnOpen: false, way: "account" }) : { effects: [], state: go(state, "signing_in", { hardwareUid: null, info: null, path: null, way: "account" }) };
+      if (event.type === "USE_NO_ACCOUNT") return stay(state, { nameOnOpen: false, way: "local" });
+      if (event.type === "CHOOSE_AGAIN") return chooseAgain(state);
       // Naming needs no USB: a browser without it can still sign in for it.
       if (event.type === "SIGN_IN_TO_FINISH" && !ctx.signedIn) {
         return { effects: [], state: go(state, "signing_in", { hardwareUid: null, info: null, path: null }) };
@@ -901,7 +999,7 @@ export function reduce(state: SetupState, event: SetupEvent): Transition {
           return { effects: [], state: go(state, "unsupported_browser", { usbUnavailable: true }) };
         }
         if (ctx.usbUnavailable) break;
-        return enter(state, "connecting", { ...initialContext(ctx.signedIn), accountCheckId: ctx.accountCheckId, accounts: event.accounts !== false, path: event.path, release: event.release });
+        return enter(state, "connecting", { ...initialContext(ctx.signedIn), accountCheckId: ctx.accountCheckId, accounts: event.accounts !== false, path: event.path, release: event.release, way: ctx.way });
       }
       break;
 
@@ -930,8 +1028,11 @@ export function reduce(state: SetupState, event: SetupEvent): Transition {
           throw error;
         }
         if (plan.kind === "probe_incomplete") return fail(state, { code: "probe_incomplete", retryTo: "probing" }, { plan });
-        // Try again after a failed write: write again straight away.
-        if (sameBoard && ctx.writeChoice && ctx.plan && rewriteWithSameChoice(ctx.plan, plan, ctx.writeChoice)) {
+        // Try again after a failed write: write again straight away. Not when the board now says
+        // it is in an account and the choice was to use it without one: the plan step stops there.
+        const inAccount = event.probe.info?.ready_for_tracking === true;
+        const leftAlone = ctx.way === "local" && inAccount && !ctx.writeChoice?.erase;
+        if (sameBoard && !leftAlone && ctx.writeChoice && ctx.plan && rewriteWithSameChoice(ctx.plan, plan, ctx.writeChoice)) {
           return {
             effects: [{ erase: ctx.writeChoice.erase, plan, type: "flash" }],
             state: go(state, "flashing", { choiceError: null, flashProgress: 0, plan }),
@@ -942,7 +1043,7 @@ export function reduce(state: SetupState, event: SetupEvent): Transition {
         const ownerUid = ctx.signedIn && !plan.erasePreTicked ? probedHardwareUid(event.probe) : null;
         return {
           effects: ownerUid ? [{ hardwareUid: ownerUid, type: "checkOwner" }] : [],
-          state: go(state, "plan_ready", { chipId, choiceError: null, eraseStep: null, owner: ownerUid ? "asking" : "none", ownerUid, ownerUidSaid: normalizeHardwareUid(event.probe.info?.hardware_uid) !== null, plan, writeChoice: null }),
+          state: go(state, "plan_ready", { chipId, choiceError: null, eraseStep: null, inAccount, owner: ownerUid ? "asking" : "none", ownerUid, ownerUidSaid: normalizeHardwareUid(event.probe.info?.hardware_uid) !== null, plan, writeChoice: null }),
         };
       }
       break;
@@ -951,6 +1052,8 @@ export function reduce(state: SetupState, event: SetupEvent): Transition {
       if (event.type === "PLAN_ACCEPTED" && ctx.plan) {
         const check = checkPlanChoice(ctx.plan, { erase: event.erase, reinstall: event.reinstall });
         if (!check.ok) return stay(state, { choiceError: check.reason });
+        // Without an account, for a board that is in one: not even an update.
+        if (ctx.way === "local" && ctx.inAccount && !event.erase) return fail(state, { code: "board_in_account", retryTo: null }, { choiceError: null, eraseStep: null });
         if (!check.writes) return enter(state, "reading_board", { choiceError: null, eraseStep: null, flashed: false });
         if (event.erase && !event.confirmed) {
           if (ctx.owner === "asking") return stay(state, { choiceError: null, eraseStep: "waiting" });
@@ -996,18 +1099,41 @@ export function reduce(state: SetupState, event: SetupEvent): Transition {
           info: event.info,
           // Another board is plugged in: the first one joining late is not this one joining.
           ...(ctx.sentTo && ctx.sentTo !== hardwareUid ? { sentSessions: [], sentTo: null } : {}),
+          // Nor does it have the first one's habit, page and networks; an install may have cleared them.
+          ...(ctx.hardwareUid !== hardwareUid || ctx.flashed ? { home: null, homeError: null, local: null, localAck: null, networks: [] } : {}),
           sessionAttempts: 0,
         };
-        if (!ctx.signedIn) {
-          // With accounts here, signing in is the way in and "no account" the
-          // second choice there. A board that runs without one opens its form.
-          if (canSetUpLocally(event.info) && (!ctx.accounts || event.info.standalone)) return { effects: [], state: go(state, "local_setup", { ...next, local: event.info.local ?? null, localAck: null, localError: null }) };
-          return { effects: [], state: go(state, "signing_in", next) };
-        }
-        return enterSignedIn(state, next);
+        // Without an account, for a board that is in one: nothing is touched, and it never
+        // joins the account that happens to be signed in here.
+        if (ctx.way === "local" && !canSetUpLocally(event.info)) return fail(state, { code: event.info.ready_for_tracking === true ? "board_in_account" : "needs_account", message: ctx.flashed ? "updated" : null, retryTo: null }, next);
+        const read = { ...state, ctx: { ...ctx, ...next } };
+        const tested = ctx.test !== null && ctx.test.board === hardwareUid && testPassed(ctx.test);
+        if (tested || !hasTest(read.ctx)) return afterReading(read);
+        // The wait for setup_info is over: its timer no longer counts.
+        const test: PartsTest = { board: hardwareUid, clock: null, held: false, leaving: false, presses: 0, restarted: false };
+        return { effects: [{ type: "startTest" }], state: go(read, "reading_board", { test, timerId: ctx.timerId + 1 }) };
       }
+      if (event.type === "TEST_SIGNAL" && event.signal === "open" && ctx.test) return { effects: [], state: go(state, "testing") };
+      if (event.type === "TEST_ENDED" && ctx.test) return afterReading(stay(state, { test: null }).state);
       if (event.type === "TIMEOUT") return fail(state, { code: "no_info", retryTo: "reading_board" });
       break;
+
+    case "testing": {
+      const { test } = ctx;
+      if (!test) break;
+      if (event.type === "TEST_READY") return stay(state, { test: { ...test, clock: event.clock } });
+      if (event.type === "TEST_SIGNAL" && !test.leaving) {
+        if (event.signal === "press") return stay(state, { test: { ...test, held: false, presses: Math.min(TEST_PRESSES, test.presses + 1) } });
+        if (event.signal === "hold") return stay(state, { test: { ...test, held: true } });
+        return event.signal === "restarted" ? stay(state, { test: { ...test, restarted: true } }) : stay(state);
+      }
+      if (event.type === "LEAVE_TEST" && !test.leaving) {
+        return { effects: [{ type: "endTest" }], state: stay(state, { test: { ...test, leaving: true } }).state };
+      }
+      // Not asked for: the test broke off, so it says nothing about the board.
+      if (event.type === "TEST_ENDED") return afterReading(stay(state, { test: test.leaving ? test : null }).state);
+      break;
+    }
 
     case "local_setup":
       if (event.type === "LOCAL_ENTERED") {
@@ -1019,7 +1145,7 @@ export function reduce(state: SetupState, event: SetupEvent): Transition {
           state: go(state, "sending_local", { local: check.settings, localError: null }),
         };
       }
-      if (event.type === "USE_ACCOUNT") return { effects: [], state: go(state, "signing_in", { localError: null }) };
+      if (event.type === "USE_ACCOUNT") return useAccount(state);
       break;
 
     case "sending_local":
@@ -1062,9 +1188,8 @@ export function reduce(state: SetupState, event: SetupEvent): Transition {
 
     case "signing_in":
       if (event.type === "KEEP_WIFI") return keepWifi(state);
-      if (event.type === "USE_NO_ACCOUNT" && ctx.info && canSetUpLocally(ctx.info)) {
-        return { effects: [], state: go(state, "local_setup", { authNotice: null }) };
-      }
+      if (event.type === "USE_NO_ACCOUNT" && ctx.info && canSetUpLocally(ctx.info)) return useNoAccount(state);
+      if (event.type === "CHOOSE_AGAIN") return chooseAgain(state);
       break;
 
     case "creating_session":
@@ -1082,6 +1207,7 @@ export function reduce(state: SetupState, event: SetupEvent): Transition {
         // A set-up board that is not in this account (design 1.2): its owner
         // removes it, or Start fresh makes it a new board. Nothing to retry.
         if (event.reason === "not_in_account") return fail(state, { code: "owned_by_other_account", retryTo: null });
+        if (event.reason === "board_limit") return fail(state, { code: "board_limit", retryTo: "creating_session" });
         return fail(state, { code: "cloud_failed", message: event.message ?? null, retryTo: "creating_session" });
       }
       break;
@@ -1191,6 +1317,10 @@ export function reduce(state: SetupState, event: SetupEvent): Transition {
       break;
 
     case "checking_account":
+      // Signed in to set up a board: another one that waits is offered, and doesn't come first.
+      if (event.type === "UNFINISHED" && event.setup && ctx.way === "account" && !ctx.hardwareUid) {
+        return { effects: [], state: go(state, firstScreen(ctx), { accountChecked: true, unfinished: event.setup }) };
+      }
       if (event.type === "UNFINISHED") {
         return event.setup && namesNow(ctx, event.setup) ? startNaming(state, event.setup) : afterAccountCheck(state);
       }
@@ -1206,7 +1336,7 @@ export function reduce(state: SetupState, event: SetupEvent): Transition {
         return { effects: [{ sessionId: ctx.sessionId, type: keep ? "keepDays" : "restoreDays" }], state: go(state, "checking_days", { daysChoice: keep ? "keep" : "restore", habitError: null }) };
       }
       if (event.type === "DAYS_CHECKED") {
-        return { effects: [], state: event.restored ? go(state, "done", { daysRestored: true, habitError: null }) : go(state, "naming", { habitError: null }) };
+        return { effects: [], state: event.restored ? go(state, "done", { daysFromApp: event.restored === "app", daysRestored: true, habitError: null }) : go(state, "naming", { habitError: null }) };
       }
       if (event.type === "CLOUD_FAILED" && event.step === "restore") {
         const habitError = cloudHabitError(event, "finalize_failed");
@@ -1299,6 +1429,7 @@ export function reduce(state: SetupState, event: SetupEvent): Transition {
       if (event.type === "SESSION_STATUS" && event.status.status === "claimed" && state.failure?.retryTo === "creating_session" && ctx.signedIn) {
         return finish(state, event.sessionId ? { sessionId: event.sessionId } : {});
       }
+      if (event.type === "OTHER_ACCOUNT" && ctx.info && !ctx.signedIn) return { effects: [], state: go(state, "signing_in", { attemptStarted: false, boardEvent: null, claimToken: null, provisionSent: false, sessionId: null }) };
       if (event.type === "RETRY" && state.failure?.retryTo) {
         const target = state.failure.retryTo;
         if (target === "creating_session" && ctx.sentSessions.length > 0) return checkClaim(state, state.failure.code === "no_result");
@@ -1308,6 +1439,10 @@ export function reduce(state: SetupState, event: SetupEvent): Transition {
 
     case "done":
       if (event.type === "CHANGE_HOME_WIFI" && ctx.home && !ctx.linkLost) return enterHomeWifi(state, null);
+      // The board was read before it got its habit: from here on it is one that runs without an account.
+      if (event.type === "USE_ACCOUNT" && ctx.localAck && ctx.info && ctx.accounts && !ctx.linkLost) {
+        return useAccount(state, { info: { ...ctx.info, local: ctx.local, standalone: true, state: "Tracking" } });
+      }
       break;
   }
   return stay(state);

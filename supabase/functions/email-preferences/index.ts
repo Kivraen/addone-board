@@ -117,7 +117,7 @@ function preferenceManagementGuidance() {
     ? `\n\n${appPreferencesUrl}`
     : "";
 
-  return `Open AddOne and go to Profile > Email preferences to manage optional AddOne emails.${appUrlLine}\n`;
+  return `Open AddOne and go to Settings > Emails to manage optional AddOne emails. In app version 2.3.0 and older it is Profile > Email preferences.${appUrlLine}\n`;
 }
 
 function serializePreferences(row: EmailPreferencesRow) {
@@ -226,7 +226,7 @@ Deno.serve(async (request) => {
     if (request.method === "GET" && url.searchParams.get("action") === "unsubscribe_all") {
       await unsubscribeAll(tokenRow.user_id);
       return textResponse(
-        `You are unsubscribed from optional AddOne emails.\n\nSign-in codes and account security messages are separate service emails.\nTo manage preferences later, open AddOne > Profile > Email preferences.\n`,
+        `You are unsubscribed from optional AddOne emails.\n\nSign-in codes and account security messages are separate service emails.\nTo manage preferences later, open AddOne > Settings > Emails (app version 2.3.0 and older: Profile > Email preferences).\n`,
       );
     }
 

@@ -19,6 +19,7 @@ public:
   bool hasValidTime() const;
   // A time server answered in the last hours: no other clock is better.
   bool fromServer() const { return keeper_.serverIsRecent(); }
+  uint32_t serverAnsweredAtMs() const { return serverAnsweredAtMs_; }
   bool isRtcPresent() const { return rtc_.isPresent(); }
   bool nowLogical(tm& outLocalTime) const;
   bool nowLocal(tm& outLocalTime) const;
@@ -33,15 +34,20 @@ private:
   void applyTimezone_(const char* timezoneValue);
   bool loadRtcToSystem_();
   static bool saneUtc_(time_t utc);
-  static void setSystemUtc_(time_t utc);
+  void setSystemUtc_(time_t utc);
   void keepClocks_();
+  void takeServerTime_();
   void startNtpSync_();
 
   TimeZone::Rule zone_{};
   uint16_t dayResetMinutes_ = 0;
   bool ntpStarted_ = false;
-  bool rtcLoaded_ = false;
-  unsigned long lastNtpKickAtMs_ = 0;
+  uint32_t serverAnsweredAtMs_ = 0;
+  bool askAgain_ = false;  // the last answer of a time server was not believed
+  uint8_t serverTurn_ = 0;
+  uint32_t chipTriedAtMs_ = 0;
+  bool rtcLoaded_ = false;  // the running clock was set: the chip's time is not needed any more
+  unsigned long lastNtpKickAtMs_ = 0;  // or the last answer
   ClockKeeper keeper_{};
   RtcClock rtc_{};
 };

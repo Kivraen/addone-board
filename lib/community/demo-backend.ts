@@ -89,6 +89,7 @@ function toBoard(state: DemoCommunityState, owner: DemoPerson, boardIndex: numbe
     dayLog: board.dayLog,
     lastActivityAt: board.lastActivityAt,
     isFollowing: state.follows.some((follow) => follow.boardId === board.boardId),
+    isNew: board.isNew,
   };
 }
 
@@ -148,7 +149,8 @@ export const demoCommunityBackend: CommunityBackend = {
   async fetchBoardChoice() {
     await gate("me");
     const { me } = read();
-    return { answered: me.boardsShown !== null, shown: me.boardsShown === true, boards: 1, needsName: false, firstBoard: false };
+    // useBoardChoice counts the sample's own boards: there may be none.
+    return { answered: me.boardsShown !== null, shown: me.boardsShown === true, boards: 0, needsName: false };
   },
 
   async setBoardsShown({ shown, displayName }) {
@@ -164,6 +166,17 @@ export const demoCommunityBackend: CommunityBackend = {
         displayName: displayName ?? current.me.displayName ?? "Ava Moreno",
       },
       myBoardVisibility: { "studio-01": shown ? "public" : "private" },
+    }));
+    return "ok";
+  },
+
+  async showAppHabit({ deviceId, displayName }) {
+    await gate("action");
+    if (store().simulation === "rate_limited") return "rate_limited";
+    write((current) => ({
+      ...current,
+      me: { ...current.me, joined: true, handle: current.me.handle ?? "avamoreno", displayName: displayName ?? current.me.displayName ?? "Ava Moreno" },
+      myBoardVisibility: { ...current.myBoardVisibility, [deviceId]: "public" },
     }));
     return "ok";
   },

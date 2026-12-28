@@ -1,0 +1,140 @@
+import { Redirect } from "expo-router";
+import { useCallback, useEffect, useState } from "react";
+import { AppState, Linking, View } from "react-native";
+
+import { BootScreen } from "@/components/app/boot-screen";
+import { Body, CommunityScreen, Headline, LoadingCard, Notice } from "@/components/community/community-ui";
+import { SettingsGroup, SettingsSwitchRow } from "@/components/settings/device-settings-scaffold";
+import { Button } from "@/components/ui/button";
+import { GlassCard } from "@/components/ui/glass-card";
+import { Icon } from "@/components/ui/icon";
+import { theme } from "@/constants/theme";
+import { useAuth } from "@/hooks/use-auth";
+import { useCheers } from "@/hooks/use-cheers";
+import { type NotificationChoices, useNotificationChoices } from "@/hooks/use-notifications";
+import { plainProblem } from "@/lib/device-command-messages";
+import { showToast } from "@/lib/dialog";
+import { askNotificationPermission, hasNotifications, notificationPermission, type Permission, registerThisPhone } from "@/lib/notifications";
+import { failures } from "@/lib/observability";
+
+export default function NotificationsRoute() {
+  const { mode, status } = useAuth();
+  const { choices, error, isLoading, save } = useNotificationChoices();
+  const { cheers } = useCheers();
+  const [permission, setPermission] = useState<Permission | null>(null);
+  const [asking, setAsking] = useState(false);
+
+  const look = useCallback(() => {
+    notificationPermission().then(setPermission).catch((problem) => failures.note(problem, "notifications"));
+  }, []);
+  useEffect(() => {
+    look();
+    // Back from the phone's settings.
+    const watching = AppState.addEventListener("change", (state) => (state === "active" ? look() : undefined));
+    return () => watching.remove();
+  }, [look]);
+
+  if (!hasNotifications || mode === "demo") return <Redirect href="/profile" />;
+  if (status === "loading") return <BootScreen />;
+  if (status !== "signedIn") return <Redirect href="/sign-in" />;
+  // Opened by a direct link while the server sends none.
+  if (choices?.available === false) return <Redirect href="/profile" />;
+
+  async function turnOn() {
+    setAsking(true);
+    try {
+      const answer = await askNotificationPermission();
+      setPermission(answer);
+      if (answer === "allowed") await registerThisPhone();
+    } catch (problem) {
+      failures.note(problem, "notifications");
+      showToast("Notifications could not be turned on. Try again.", "error");
+    } finally {
+      setAsking(false);
+    }
+  }
+
+  function change(patch: Partial<NotificationChoices>) {
+    if (!choices) return;
+    const { checkins, cheer, followers, people, restart, week } = { ...choices, ...patch };
+    save({ checkins, cheer, followers, people, restart, week }).catch(() => showToast("This could not be saved. Check your connection.", "error"));
+  }
+
+  const allowed = permission === "allowed";
+  return (
+    <CommunityScreen fallbackHref="/settings" title="Notifications">
+      {isLoading || permission === null ? (
+        <LoadingCard label="Loading notifications" />
+      ) : error || !choices ? (
+        <Notice text={plainProblem(error, "This page could not be loaded. Open it again.")} tone="error" />
+      ) : (
+        <>
+          {allowed ? null : (
+            <GlassCard style={{ gap: 18, padding: 20 }}>
+              <View style={{ alignItems: "center", gap: 8 }}>
+                <Icon color={theme.colors.textPrimary} name="bell" size={30} />
+                <Headline>Notifications are off</Headline>
+                <Body center>
+                  {permission === "refused" ? "This iPhone doesn’t let AddOne send any. You can change that in its settings." : "Allow them to hear about your week and the people you follow."}
+                </Body>
+              </View>
+              {permission === "refused" ? (
+                <Button label="Open iPhone settings" onPress={() => void Linking.openSettings()} />
+              ) : (
+                <Button label="Allow notifications" loading={asking} onPress={() => void turnOn()} />
+              )}
+            </GlassCard>
+          )}
+          <SettingsGroup footer={`At most two a week, plus new followers${cheers.available ? " and one a day when somebody cheers you" : ""}.`}>
+            <SettingsSwitchRow
+              detail="Sunday evening, when one press still completes it."
+              disabled={!allowed}
+              onChange={(week) => change({ week })}
+              title="Your week"
+              value={choices.week}
+            />
+            <SettingsSwitchRow
+              detail="Sunday morning, when they completed the week."
+              disabled={!allowed}
+              onChange={(people) => change({ people })}
+              title="People you follow"
+              value={choices.people}
+            />
+            <SettingsSwitchRow
+              detail="When somebody starts to follow you, at most once an hour."
+              disabled={!allowed}
+              onChange={(followers) => change({ followers })}
+              title="New followers"
+              value={choices.followers}
+            />
+            {cheers.available ? (
+              <SettingsSwitchRow
+                detail="When somebody cheers you, once a day."
+                disabled={!allowed}
+                onChange={(cheer) => change({ cheer })}
+                title="Cheers"
+                value={choices.cheer}
+              />
+            ) : null}
+            <SettingsSwitchRow
+              detail="One Monday morning, after two weeks without a day."
+              disabled={!allowed}
+              onChange={(restart) => change({ restart })}
+              title="A fresh start"
+              value={choices.restart}
+            />
+          </SettingsGroup>
+          <SettingsGroup footer="During the day, with everyone in one message. At most one an hour." title="More, if you like">
+            <SettingsSwitchRow
+              detail="Each day that people you follow check in."
+              disabled={!allowed}
+              onChange={(checkins) => change({ checkins })}
+              title="Check-ins"
+              value={choices.checkins}
+            />
+          </SettingsGroup>
+        </>
+      )}
+    </CommunityScreen>
+  );
+}

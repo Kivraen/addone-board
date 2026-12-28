@@ -30,7 +30,9 @@ async function loadDeviceRecoveryModule() {
   }
 
   await transpileIntoTemp(path.resolve("types/addone.ts"), "types-addone.mjs");
+  await transpileIntoTemp(path.resolve("lib/owned-boards.ts"), "owned-boards.mjs");
   const deviceRecoveryPath = await transpileIntoTemp(path.resolve("lib/device-recovery.ts"), "device-recovery.mjs", [
+    ["@/lib/owned-boards", "./owned-boards.mjs"],
     ["@/types/addone", "./types-addone.mjs"],
   ]);
 
@@ -316,6 +318,7 @@ test("replacement restore candidates only include other active attached boards",
       boardName: "Piano Practice",
       deviceId: "device-restore",
       deviceName: "Piano Practice",
+      inApp: false,
     },
   ]);
 });
@@ -358,4 +361,13 @@ test("a stored recovery of one board is not used on another board's page", () =>
   assert.equal(recoverySessionIsForDevice("board-b", { deviceId: null, flowKind: "recovery" }), true);
   assert.equal(recoverySessionIsForDevice("board-b", { deviceId: "board-c", flowKind: "onboarding" }), true, "new hardware has its own path");
   assert.equal(recoverySessionIsForDevice("board-b", null), true);
+});
+
+test("two boards with the same habit are told apart where one of them is replaced", () => {
+  const devices = [
+    makeDevice({ boardId: "habit-1", id: "one", name: "Read" }),
+    makeDevice({ boardId: "habit-2", id: "two", name: "Read" }),
+    makeDevice({ boardId: "habit-3", id: "new", name: "Main habit" }),
+  ];
+  assert.deepEqual(listReplacementRestoreCandidates(devices, "new").map((candidate) => candidate.boardName), ["Read (board 1)", "Read (board 2)"]);
 });

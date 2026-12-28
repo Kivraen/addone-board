@@ -10,7 +10,7 @@
 #define ADDONE_MQTT_BROKER_TLS_SERVER_NAME "mqtt-beta.addone.studio"
 
 namespace CloudConfig {
-constexpr const char* kSupabaseAnonKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5kYXh0b2ppZnhudmlnZWxhcG9uIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY1ODE2MTgsImV4cCI6MjA5MjE1NzYxOH0.H6vi26m66Z-7f3OA6XQaVN0mh0XEqL0hTBFSEi3WhIQ";
+constexpr const char* kSupabaseAnonKey = "sb_publishable_a8QOUahO-cOKsXrpI1QNNA_ML127SaC";
 constexpr const char* kSupabaseProjectUrl = "https://ndaxtojifxnvigelapon.supabase.co";
 constexpr const char* kSupabaseRootCaPem = ADDONE_TLS_CLOUD_ROOTS_PEM;
 constexpr const char* kMqttBrokerHost = "72.62.200.12";

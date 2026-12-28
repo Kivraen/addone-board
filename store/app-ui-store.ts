@@ -34,6 +34,8 @@ interface AppUiState {
     | undefined
   >;
   hiddenRemovingDeviceIds: Record<string, true | undefined>;
+  /** How many setup pages are open: a link can open one over another. */
+  openSetupPages: number;
   pendingBoardEditorOpen: boolean;
   todayToggleSessionByDevice: Record<string, TodayToggleSession | undefined>;
   recoveryNeededRevisionByDevice: Record<string, number | undefined>;
@@ -62,6 +64,8 @@ interface AppUiState {
   ) => void;
   markRuntimeConflictRecovery: (deviceId: string, params: { recoveryState?: DeviceRecoveryState; runtimeRevision: number }) => void;
   markOnboardingCompleted: () => void;
+  /** For as long as a setup page is open; the answer ends it. */
+  openSetupPage: () => () => void;
   requestBoardEditorOpen: () => void;
   setActiveOnboardingBoard: (board: { hardwareUid: string; sessionId: string } | null) => void;
   setActiveOnboardingRestoreSource: (source: OnboardingRestoreSource | null) => void;
@@ -93,8 +97,13 @@ export const useAppUiStore = create<AppUiState>()(
       ...PERSISTED_APP_UI_STATE,
       connectivityIssueByDevice: {},
       hiddenRemovingDeviceIds: {},
+      openSetupPages: 0,
       pendingBoardEditorOpen: false,
       todayToggleSessionByDevice: {},
+      openSetupPage: () => {
+        set((state) => ({ openSetupPages: state.openSetupPages + 1 }));
+        return () => set((state) => ({ openSetupPages: state.openSetupPages - 1 }));
+      },
       clearBoardEditorOpen: () =>
         set({
           pendingBoardEditorOpen: false,

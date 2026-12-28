@@ -3,6 +3,7 @@
 #include <ArduinoJson.h>
 #include <HTTPClient.h>
 #include <Preferences.h>
+#include <StreamString.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 
@@ -15,8 +16,25 @@
 #include "identity_proof.h"
 #include "ota_client.h"
 
+namespace {
+// Closes when a call's time is up: every wait of HTTPClient ends with it.
+class TimedClient : public WiFiClientSecure {
+public:
+  void startCall() { startedAtMs_ = millis(); }
+  int available() override {
+    if (_connected && millis() - startedAtMs_ >= CloudTiming::kHttpsCallLimitMs) {
+      stop();
+    }
+    return WiFiClientSecure::available();
+  }
+
+private:
+  uint32_t startedAtMs_ = 0;
+};
+} // namespace
+
 struct CloudClient::Connection {
-  WiFiClientSecure client;
+  TimedClient client;
   HTTPClient http;  // last, so it goes before the client it uses
 };
 
@@ -1085,7 +1103,9 @@ bool CloudClient::ensureDeviceAuthToken_() {
   }
 
   Preferences prefs;
-  prefs.begin(kCloudPrefsNamespace, false);
+  if (!prefs.begin(kCloudPrefsNamespace, false)) {
+    return false;
+  }
   deviceAuthToken_ = prefs.getString(kDeviceAuthTokenKey, "");
   if (deviceAuthToken_.isEmpty()) {
     if (authTokenProvisioningSuspended_) {
@@ -1093,7 +1113,10 @@ bool CloudClient::ensureDeviceAuthToken_() {
       return false;
     }
     deviceAuthToken_ = generateDeviceAuthToken();
-    prefs.putString(kDeviceAuthTokenKey, deviceAuthToken_);
+    if (!prefs.putString(kDeviceAuthTokenKey, deviceAuthToken_)) {
+      // The account would know a key that this board forgets at a restart.
+      deviceAuthToken_ = "";
+    }
   }
   prefs.end();
 
@@ -1302,6 +1325,7 @@ bool CloudClient::postRpc_(const char* rpcName, const String& payload, String& r
 
   int code = 0;
   for (bool again = true; again;) {
+    connection->client.startCall();
     const bool reused = keep && connection->client.connected();
     if (!reused && !CloudTiming::roomForTls(ESP.getFreeHeap(), ESP.getMaxAllocHeap())) {
       makeRoom();
@@ -1331,7 +1355,15 @@ bool CloudClient::postRpc_(const char* rpcName, const String& payload, String& r
     // POST(String) takes a copy that is freed without being zeroed; send the
     // caller's buffer directly (some payloads carry K).
     code = http.POST(reinterpret_cast<uint8_t*>(const_cast<char*>(payload.c_str())), payload.length());
-    responseBody = http.getString();
+    StreamString body;
+    if (code > 0) {
+      answeredAtMs_ = millis();
+      // The rest of an answer that never came is no answer.
+      if (code != 204 && http.getSize() != 0 && http.writeToStream(&body) < 0 && code < 300) {
+        code = HTTPC_ERROR_READ_TIMEOUT;
+      }
+    }
+    responseBody = body;
     const long retryAfter = http.header("Retry-After").toInt();
     retryAfterSeconds_ = retryAfter > 0 ? static_cast<uint32_t>(retryAfter) : 0;
     http.end();
@@ -1349,10 +1381,6 @@ bool CloudClient::postRpc_(const char* rpcName, const String& payload, String& r
   if (outHttpCode) {
     *outHttpCode = code;
   }
-
-  lastHttpCode_ = code;
-  // 42501: the key is fine, and a right is missing in the database.
-  keyRefused_ = (code == 401 || code == 403) && responseBody.indexOf("42501") < 0;
 
   Serial.printf("Cloud RPC %s -> HTTP %d\n", rpcName, code);
 #if ADDONE_DEBUG_LOG_RPC_BODIES

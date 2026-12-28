@@ -5,14 +5,20 @@
 
 #include <cstdio>
 #include <string>
+#include <vector>
 
 #include "board_health.h"
 #include "cloud_poll.h"
+#include "cloud_timing.h"
 #include "source_text.h"
+
+// A board nobody uses asks the server only so often: that is not a silent Wi-Fi.
+static_assert(BoardHealth::kSilentMs > CloudPoll::kIdlePollMaxS * 1000UL + CloudPoll::kIdleJitterMs +
+                                           2 * CloudTiming::kHttpsCallLimitMs,
+              "a quiet board would leave a good Wi-Fi");
 
 namespace {
 
-using BoardHealth::Report;
 using BoardHealth::Trial;
 
 int gChecks = 0;
@@ -33,90 +39,67 @@ constexpr uint32_t kHour = 60 * kMinute;
 constexpr uint32_t kDay = 24 * kHour;
 constexpr uint32_t kWindowMs = 45 * kSecond;  // Config::kOtaConfirmWindowMs
 
-// What a call to the server meets.
-struct Net {
-  bool wifi = true;
-  bool secureConnection = true;  // the TLS connection to the server comes about
-  int http = 200;                // the answer on it; 0: none in time
-  bool keyRefused = false;       // the answer says: unknown key
-  bool plainDoor = true;         // the server's port 80 answers as itself
-};
-
-const Net kGood{};
-const Net kNoWifi{false, false, 0, false, false};
-const Net kNoInternet{true, false, 0, false, false};
-const Net kLoginPage{true, false, 0, false, false};    // port 80 answers, but sends to itself
-const Net kServerSilent{true, true, 0, false, true};   // its front answers, the rest does not
-const Net kServerError{true, true, 503, false, true};
-const Net kNoRight{true, true, 401, false, true};      // 42501: a right missing in the database
-const Net kKeyRefused{true, true, 401, true, true};
-const Net kBrokenTls{true, false, 0, false, true};     // this version cannot talk to the server
-
-Report call(const Net& net) {
-  const bool accepted = net.secureConnection && net.http >= 200 && net.http < 300;
-  return BoardHealth::judge(accepted, !net.secureConnection, net.keyRefused, [&] { return net.plainDoor; });
-}
-
+// The board after an update, second by second, as OtaClient does it.
+// `reaches(now, rejoins)`: a report gets through then; `rejoins`: how often the
+// board has joined its Wi-Fi again.
 struct Outcome {
   Trial trial;
   uint32_t atMs;
+  uint32_t rejoins;
 };
 
-// The board after an update, second by second, as OtaClient does it.
-template <typename NetAt>
-Outcome tryVersion(NetAt netAt, bool loopRuns = true) {
+template <typename Reaches>
+Outcome tryVersion(Reaches reaches, bool loopRuns = true, bool wifi = true) {
   CloudPoll::Timer retry(5000);
-  Report report = Report::None;
+  BoardHealth::SilentWifi silent;
+  bool accepted = false;
+  uint32_t rejoins = 0;
+  uint32_t heardAt = 0;
+  silent.rejoin(false, true, true, 0, 0);
   for (uint32_t now = 0; now <= 2 * kHour; now += kSecond) {
-    const Net net = netAt(now);
-    if (net.wifi && report != Report::Accepted && retry.due(now)) {
-      report = call(net);
-      if (report != Report::Accepted) retry.failed(now, 0);
+    if (wifi && !accepted && retry.due(now)) {
+      accepted = reaches(now, rejoins);
+      if (accepted) heardAt = now; else retry.failed(now, 0);
     }
-    const Trial trial = BoardHealth::trial(now, kWindowMs, loopRuns, net.wifi, report);
-    if (trial == Trial::Keep) return {trial, now};
-    if (trial == Trial::GoBack) return {call(net) == Report::OurFault ? trial : Trial::Keep, now};
+    if (silent.rejoin(wifi, true, true, now, now - heardAt)) ++rejoins;
+    const Trial trial = BoardHealth::trial(now, kWindowMs, loopRuns, accepted);
+    // Before it goes back the board asks once more.
+    if (trial == Trial::GoBack) return {wifi && reaches(now, rejoins) ? Trial::Keep : trial, now, rejoins};
+    if (trial == Trial::Keep) return {trial, now, rejoins};
   }
-  return {Trial::Wait, 2 * kHour};
+  return {Trial::Wait, 2 * kHour, rejoins};
 }
 
-Outcome tryVersion(const Net& always) {
-  return tryVersion([&](uint32_t) { return always; });
+void testVersionThatReachesTheServerStays() {
+  const Outcome good = tryVersion([](uint32_t, uint32_t) { return true; });
+  CHECK(good.trial == Trial::Keep && good.atMs == kWindowMs && good.rejoins == 0);
+  // The server is away for a while: kept as soon as a report got through.
+  for (uint32_t back = 0; back <= 30 * kMinute; back += 7 * kSecond) {
+    const Outcome late = tryVersion([&](uint32_t now, uint32_t) { return now >= back; });
+    CHECK(late.trial == Trial::Keep);
+    CHECK(late.atMs <= back + 5 * kMinute || late.atMs == BoardHealth::kReachServerMs);
+  }
+  // Joined to the Wi-Fi, but nothing gets through until the board joins again
+  // (seen on a real board after its update, 2026-12-27).
+  const Outcome healed = tryVersion([](uint32_t, uint32_t rejoins) { return rejoins > 0; });
+  CHECK(healed.trial == Trial::Keep && healed.rejoins >= 1);
+  CHECK(healed.atMs <= 10 * kMinute);
 }
 
-void testGoodVersionStays() {
-  // None of these is the new version's fault: kept, and as soon as before.
-  for (const Net& net : {kGood, kNoWifi, kNoInternet, kLoginPage, kServerSilent, kServerError, kNoRight}) {
-    const Outcome outcome = tryVersion(net);
-    CHECK(outcome.trial == Trial::Keep);
-    CHECK(outcome.atMs == kWindowMs);
-  }
-  // The same, starting or ending at any moment, with a good server otherwise.
-  for (const Net& bad : {kNoWifi, kNoInternet, kLoginPage, kServerSilent, kServerError, kNoRight}) {
-    for (uint32_t at = 0; at <= 20 * kMinute; at += 7 * kSecond) {
-      CHECK(tryVersion([&](uint32_t now) { return now < at ? bad : kGood; }).trial == Trial::Keep);
-      CHECK(tryVersion([&](uint32_t now) { return now < at ? kGood : bad; }).trial == Trial::Keep);
-    }
-  }
-  // Wi-Fi that comes and goes.
-  CHECK(tryVersion([](uint32_t now) { return now / 10000 % 2 ? kGood : kNoWifi; }).trial == Trial::Keep);
-}
-
-void testBrokenVersionGoesBack() {
-  for (const Net& net : {kKeyRefused, kBrokenTls}) {
-    const Outcome outcome = tryVersion(net);
+void testVersionThatReachesNothingGoesBack() {
+  // The version's fault, or a home that lost its internet or Wi-Fi: the board
+  // can't tell, and the old version did reach the server.
+  for (const bool wifi : {true, false}) {
+    const Outcome outcome = tryVersion([](uint32_t, uint32_t) { return false; }, true, wifi);
     CHECK(outcome.trial == Trial::GoBack);
-    CHECK(outcome.atMs == BoardHealth::kProofMs);
-    // It ends before the quarter of an hour is over: the version stays.
-    for (const Net& after : {kGood, kNoWifi, kNoInternet, kServerError}) {
-      CHECK(tryVersion([&](uint32_t now) { return now < 14 * kMinute ? net : after; }).trial == Trial::Keep);
-    }
+    CHECK(outcome.atMs == BoardHealth::kReachServerMs);
+    CHECK((outcome.rejoins >= 5) == wifi);
   }
 }
 
 void testHungLoopIsNotKept() {
   // Neither kept nor given back here: the restart of a stuck loop does that.
-  CHECK(tryVersion([](uint32_t) { return kGood; }, false).trial == Trial::Wait);
+  CHECK(tryVersion([](uint32_t, uint32_t) { return true; }, false).trial == Trial::Wait);
   CHECK(!BoardHealth::loopIsStuck(2 * kMinute, 0));
   CHECK(BoardHealth::loopIsStuck(BoardHealth::kLoopStuckMs, 0));
 }
@@ -171,14 +154,67 @@ void testRestartForServer() {
 }
 
 void testStuckTasks() {
-  // The longest honest waits: joining an account, an update over a poor line.
+  // The longest honest waits: joining an account, every waiting answer over a
+  // server that lets each call run out, an update over a poor line.
   CHECK(!BoardHealth::loopIsStuck(2 * kMinute, 0));
-  CHECK(!BoardHealth::networkIsStuck(2 * kHour, 0));
-  CHECK(BoardHealth::networkIsStuck(6 * kHour, 0));
+  CHECK(!BoardHealth::networkIsStuck(24 * CloudTiming::kHttpsCallLimitMs, 0, false));
+  CHECK(BoardHealth::networkIsStuck(kHour, 0, false));
+  CHECK(!BoardHealth::networkIsStuck(5 * kHour, 0, true));
+  CHECK(BoardHealth::networkIsStuck(6 * kHour, 0, true));
   // Across the wrap of millis() after 49 days.
   CHECK(!BoardHealth::loopIsStuck(500, UINT32_MAX - 500));
-  CHECK(!BoardHealth::networkIsStuck(500, UINT32_MAX - 500));
+  CHECK(!BoardHealth::networkIsStuck(500, UINT32_MAX - 500, false));
   CHECK(BoardHealth::loopIsStuck(BoardHealth::kLoopStuckMs, UINT32_MAX));
+}
+
+// Wi-Fi over many days, minute by minute from `start`. `heard(minute)`: the
+// server answers then. Returns the minutes at which the board joined again.
+template <typename Joined, typename Heard>
+std::vector<uint32_t> rejoinsIn(uint32_t days, bool hasAccount, uint32_t startMs, Joined joined, Heard heard) {
+  BoardHealth::SilentWifi wifi;
+  std::vector<uint32_t> at;
+  uint32_t heardAtMs = startMs;
+  wifi.rejoin(false, hasAccount, false, startMs, 0);
+  for (uint32_t minute = 0; minute < days * 24 * 60; ++minute) {
+    const uint32_t nowMs = startMs + minute * kMinute;  // wraps after 49 days, as on the board
+    if (joined(minute, at.empty() ? UINT32_MAX : at.back()) && heard(minute, at)) heardAtMs = nowMs;
+    if (wifi.rejoin(joined(minute, at.empty() ? UINT32_MAX : at.back()), hasAccount, false, nowMs, nowMs - heardAtMs)) {
+      at.push_back(minute);
+    }
+  }
+  return at;
+}
+
+void testSilentWifi() {
+  const auto on = [](uint32_t, uint32_t) { return true; };
+  const uint32_t starts[] = {0, UINT32_MAX - 30 * kDay, UINT32_MAX - 7 * kMinute, 0x7fffffff - 3 * kHour};
+  for (const uint32_t start : starts) {
+    // A server that answers once an hour or more often is no silence; for a
+    // board without an account that is the time server.
+    for (uint32_t every = 1; every <= 17; ++every) {  // 16: the slowest poll a server can ask for, and its spread
+      CHECK(rejoinsIn(120, true, start, on, [every](uint32_t minute, const std::vector<uint32_t>&) {
+              return minute % every == 0;
+            }).empty());
+    }
+    CHECK(rejoinsIn(120, false, start, on, [](uint32_t minute, const std::vector<uint32_t>&) { return minute % 61 == 0; }).empty());
+    // The router stops passing traffic at minute 5000 until the board joins again.
+    const auto stopped = rejoinsIn(120, true, start, on, [](uint32_t minute, const std::vector<uint32_t>& at) {
+      return minute < 5000 || !at.empty();
+    });
+    CHECK(stopped.size() == 1 && stopped[0] >= 5018 && stopped[0] <= 5021);
+    // No internet at all for 120 days: after the first time once an hour.
+    const auto never = rejoinsIn(120, true, start, on, [](uint32_t, const std::vector<uint32_t>&) { return false; });
+    CHECK(never.size() > 2 && never[0] == 20 && never[1] == 80);
+    CHECK(never.size() <= 120 * 24);
+    // Without Wi-Fi there is nothing to leave; the reconnect policy works then.
+    CHECK(rejoinsIn(120, true, start, [](uint32_t, uint32_t) { return false; }, [](uint32_t, const std::vector<uint32_t>&) {
+            return false;
+          }).empty());
+    // Wi-Fi back after a long time off: twenty minutes to reach the server.
+    const auto back = rejoinsIn(60, true, start, [](uint32_t minute, uint32_t) { return minute > 30000; },
+                                [](uint32_t, const std::vector<uint32_t>&) { return false; });
+    CHECK(!back.empty() && back[0] == 30020);
+  }
 }
 
 void testKey() {
@@ -203,6 +239,12 @@ void testSources(const std::string& firmwareDir) {
   CHECK(onlyOld != std::string::npos && onlyOld < bearer && bearer - onlyOld < 120);
   CHECK(rpc.find("addHeader(\"apikey\", CloudConfig::kSupabaseAnonKey)") < onlyOld);
 
+  // Each call has its time from the start, also on the kept connection, and
+  // half an answer is not an answer.
+  CHECK(rpc.find("client.startCall();") < rpc.find("client.connected()"));
+  CHECK(rpc.find("getString()") == std::string::npos);
+  CHECK(rpc.find("http.writeToStream(&body) < 0") != std::string::npos);
+
   const std::string confirm = functionBody(ota, "bool OtaClient::handlePendingConfirmation_(");
   const size_t trial = confirm.find("BoardHealth::trial(");
   CHECK(trial != std::string::npos && trial < confirm.find("esp_ota_mark_app_valid_cancel_rollback()"));
@@ -214,17 +256,53 @@ void testSources(const std::string& firmwareDir) {
   CHECK(download.substr(stalled, download.find("continue;", stalled) - stalled).find("vTaskDelay(1);") !=
         std::string::npos);
 
-  // Each task watches the other one, also on a board without an account.
+  // Both tasks are watched from the timer task, in every state and also on a
+  // board without an account, and a restart that hangs is cut off.
   const std::string sync = functionBody(app, "void FirmwareApp::syncTask_(");
   CHECK(sync.find("syncRanAtMs_ = millis();") < sync.find("if (standalone_)"));
-  CHECK(sync.find("BoardHealth::loopIsStuck(") < sync.find("if (standalone_)"));
+  const std::string watch = functionBody(app, "void FirmwareApp::watchTasks_(");
+  CHECK(watch.find("BoardHealth::loopIsStuck(") != std::string::npos);
+  CHECK(watch.find("BoardHealth::networkIsStuck(") != std::string::npos);
+  CHECK(watch.find("state_") == std::string::npos);
+  // A home without internet is no silence when no account is there to reach.
+  const std::string silent = functionBody(app, "bool FirmwareApp::wifiIsSilent_(");
+  const size_t none = silent.find("heardForMs = 0;");
+  CHECK(silent.find("silentWifi_.rejoin(connected, !standalone_, otaClient_.isPendingBootVerification(), nowMs, heardForMs)") !=
+        std::string::npos);
+  CHECK(silent.find("standalone_ && answeredAt == 0 && timeService_.hasValidTime()") < none);
+  CHECK(none < silent.find("silentWifi_.rejoin("));
+  const std::string restart = functionBody(app, "void FirmwareApp::restartItself_(");
+  CHECK(restart.find("LedRebootGuard::limitRestart();") < restart.find("Serial."));
+  CHECK(restart.find("LedRebootGuard::limitRestart();") < restart.find("ESP.restart();"));
+  // Going back and starting an installed version: limited and dark first.
+  const std::string guard = readFile(firmwareDir + "/src/led_reboot_guard.cpp");
+  const std::string darken = functionBody(guard, "void darkenForRestart(");
+  CHECK(functionBody(guard, "void limitRestart(").find("rtc_wdt_enable();") != std::string::npos);
+  CHECK(darken.find("limitRestart();") < darken.find("dark = true;"));
+  CHECK(darken.find("dark = true;") < darken.find("FastLED.clear(true);"));
+  CHECK(darken.find("FastLED.clear(true);") < darken.find("prepareForSoftwareReset();"));
+  const std::string goBack = functionBody(ota, "void OtaClient::failPendingBoot_(");
+  CHECK(functionBody(ota, "bool OtaClient::handlePendingConfirmation_(").find("pendingConfirmAccepted_ = true;") != std::string::npos);
+  CHECK(goBack.find("LedRebootGuard::darkenForRestart();") < goBack.find("esp_ota_mark_app_invalid_rollback_and_reboot()"));
+  const std::string install = functionBody(ota, "bool OtaClient::startAuthorizedInstall_(");
+  CHECK(install.find("LedRebootGuard::darkenForRestart();") < install.find("ESP.restart();"));
   // A slow start does not count as a loop that stands still.
   const std::string begin = functionBody(app, "void FirmwareApp::begin(");
-  const size_t counts = begin.find("loopRanAtMs_ = millis();");
-  CHECK(counts != std::string::npos && counts < begin.find("xTaskCreatePinnedToCore(syncTaskEntry_"));
-  CHECK(functionBody(app, "void FirmwareApp::tickTracking_(").find("restartIfStuck_();") != std::string::npos);
-  const std::string stuck = functionBody(app, "void FirmwareApp::restartIfStuck_(");
-  CHECK(stuck.find("!otaClient_.isPendingBootVerification()") < stuck.find("BoardHealth::restartForServer("));
+  const size_t counts = begin.find("syncRanAtMs_ = loopRanAtMs_ = millis();");
+  CHECK(counts != std::string::npos && counts < begin.find("esp_timer_start_periodic("));
+  CHECK(counts < begin.find("xTaskCreatePinnedToCore(syncTaskEntry_"));
+  CHECK(functionBody(app, "void FirmwareApp::tickTracking_(").find("restartForServer_();") != std::string::npos);
+  const std::string stuck = functionBody(app, "void FirmwareApp::restartForServer_(");
+  const size_t onTrial = stuck.find("!otaClient_.isPendingBootVerification()");
+  CHECK(stuck.find("BoardHealth::restartForServer(") < onTrial);
+  CHECK(onTrial < stuck.find("restartItself_("));
+  // The flash is asked once; a look that failed is no answer.
+  const std::string trialNow = functionBody(ota, "bool OtaClient::isRunningPendingVerify_(");
+  CHECK(trialNow.find("if (onTrial_ != OnTrial::NotAsked)") < trialNow.find("esp_ota_get_running_partition()"));
+  CHECK(trialNow.find("!= ESP_OK") < trialNow.find("onTrial_ = otaState == ESP_OTA_IMG_PENDING_VERIFY"));
+  // Kept means the trial is over, before anything else is asked.
+  CHECK(confirm.find("esp_ota_mark_app_valid_cancel_rollback()") < confirm.find("onTrial_ = OnTrial::No;"));
+  CHECK(confirm.find("onTrial_ = OnTrial::No;") < confirm.find("persistConfirmedReleaseId_("));
   // The mark is set before the restart it stands for.
   CHECK(stuck.find("restartedForServer = kRestartedForServer;") < stuck.find("restartItself_(\"no server"));
 
@@ -252,11 +330,12 @@ int main(int argc, char** argv) {
     std::printf("usage: board_health_host_tests <firmware dir>\n");
     return 2;
   }
-  testGoodVersionStays();
-  testBrokenVersionGoesBack();
+  testVersionThatReachesTheServerStays();
+  testVersionThatReachesNothingGoesBack();
   testHungLoopIsNotKept();
   testRestartForServer();
   testStuckTasks();
+  testSilentWifi();
   testKey();
   testSources(argv[1]);
   std::printf("board health host tests: %d checks, %d failures\n", gChecks, gFailures);

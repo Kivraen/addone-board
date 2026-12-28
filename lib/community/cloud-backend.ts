@@ -90,6 +90,9 @@ export const cloudCommunityBackend: CommunityBackend = {
   async setBoardsShown(input) {
     return (await run(communityRpc.setMyBoardsShown, input)).status;
   },
+  async showAppHabit(input) {
+    return (await run(communityRpc.showAppHabit, input)).status;
+  },
   updateProfile: (input) => run(communityRpc.updateCommunityProfile, input),
 
   async fetchBoardVisibility(deviceIds) {

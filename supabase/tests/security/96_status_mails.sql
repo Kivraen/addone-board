@@ -84,6 +84,10 @@ select pg_temp.assert(pg_temp.more('commands_stuck') = 1, 'the stuck changes are
 insert into public.problem_reports (user_id, message, created_at)
 values ('96000000-0000-4000-8000-000000000001', 'old', now() - interval '4 hours'), ('96000000-0000-4000-8000-000000000001', 'new', now());
 select pg_temp.assert(pg_temp.more('reports_waiting') = 1, 'the waiting reports are wrong');
+update auth.users set confirmation_sent_at = now() - interval '3 days', recovery_sent_at = now() - interval '1 hour' where id = '96000000-0000-4000-8000-000000000001';
+update auth.users set confirmation_sent_at = now() - interval '2 hours' where id = '96000000-0000-4000-8000-000000000003';
+update auth.users set confirmation_sent_at = now() - interval '2 days' where id = '96000000-0000-4000-8000-000000000002';
+select pg_temp.assert(pg_temp.more('sign_in_mails_1d') = 2, 'the sign-in mails of the last day are wrong');
 select pg_temp.assert(public.ops_status() ? 'file_bytes' and public.ops_status() ? 'cron_failures_1d' and (public.ops_status() ->> 'database_bytes')::bigint > 0, 'a figure is missing');
 
 set local role service_role;

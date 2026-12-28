@@ -23,9 +23,10 @@ import { ADDONE_LEARN_MORE_URL, ADDONE_SUPPORT_EMAIL } from "@/constants/externa
 import { theme } from "@/constants/theme";
 import { useAuth } from "@/hooks/use-auth";
 import { announce } from "@/lib/announce";
-import { plainProblem } from "@/lib/device-command-messages";
+import { plainAuthError, plainProblem } from "@/lib/device-command-messages";
 import { showDialog } from "@/lib/dialog";
 import { getReturnPath } from "@/lib/return-path";
+import { codesComeAgainAt } from "@/lib/sign-in-codes";
 import { isEmailPendingDeletion } from "@/lib/supabase/addone-repository";
 
 const IS_IOS = process.env.EXPO_OS === "ios";
@@ -48,16 +49,22 @@ const IOS_APP_RETURN_SCROLL_RESTORE_DELAY_MS = 160;
 
 const ACCEPTANCE_PROBLEM = "Your agreement to the terms couldn’t be saved. Try again.";
 
-/** The app's own sentences (auth-provider) stay; a server's own text is never shown. */
-function plainAuthError(error: string, fallback: string) {
-  return /AddOne|internet connection|Your account/.test(error) ? error : plainProblem(new Error(error), fallback);
-}
-
 function formatOtpRequestError(error: string) {
   const normalized = error.toLowerCase();
 
+  // The limit for everybody together, not this person's own tries, so a minute doesn't help.
   if (normalized.includes("email rate limit exceeded")) {
-    return "Too many sign-in codes were requested. Wait a minute, then try again.";
+    return "Many people are signing in right now. Try again in an hour.";
+  }
+
+  const again = codesComeAgainAt(error);
+  if (again) {
+    return `All sign-in codes for today are used up. Try again after ${again}.`;
+  }
+
+  // The mail service took no more mails.
+  if (/error sending .*(email|mail|otp)/.test(normalized)) {
+    return "The code email couldn’t be sent. Try again in an hour or two.";
   }
 
   if (normalized.includes("rate limit")) {

@@ -55,9 +55,10 @@ export function useApProvisioning({
         ...current,
         wifiPassword,
       })),
-    setWifiSsid: (wifiSsid: string) =>
+    setWifiSsid: (wifiSsid: string, isPicked = false) =>
       setDraft((current) => ({
         ...current,
+        isPicked,
         wifiSsid,
       })),
     validation,

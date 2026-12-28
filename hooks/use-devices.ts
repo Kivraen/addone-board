@@ -9,6 +9,7 @@ import {
   fetchDeviceCommandStatus,
   fetchOwnedDevices,
   lastOwnedBoardRows,
+  moveAppHabitToBoardFromApp,
   queueFriendCelebrationPreviewFromApp,
   recordFirstHabitCreatedForEmailLifecycle,
   removeDeviceFromAccountFromApp,
@@ -23,6 +24,7 @@ import {
   setActiveHabitStartDateFromApp,
   setDayStateFromApp,
 } from "@/lib/supabase/addone-repository";
+import { type AppHabitMove, isMoveAskedAgain } from "@/lib/app-habit";
 import { addOneQueryKeys } from "@/lib/addone-query-keys";
 import { connectionGraceState, DEVICE_OFFLINE_CONFIRMATION_MS, latestConnectionActivityAt } from "@/lib/device-connection";
 import { resolveBoardMode, resolveCurrentWeekTarget } from "@/lib/board";
@@ -64,6 +66,7 @@ import { buildRestoreSnapshotCommand } from "@/lib/onboarding-restore";
 import { useAuth } from "@/hooks/use-auth";
 import { demoTransport, useAddOneStore } from "@/store/addone-store";
 import { ConnectivityIssuePhase, useAppUiStore } from "@/store/app-ui-store";
+import { useBoardOrder } from "@/store/board-order";
 import { useDeviceHistorySyncStore } from "@/store/device-history-sync-store";
 import {
   AddOneDevice,
@@ -305,6 +308,7 @@ function useOwnedDeviceReadModel() {
   const demoActiveDeviceId = useAddOneStore((state) => state.activeDeviceId);
   const setDemoActiveDevice = useAddOneStore((state) => state.setActiveDevice);
   const cloudActiveDeviceId = useAppUiStore((state) => state.activeDeviceId);
+  const isSetupOpen = useAppUiStore((state) => state.openSetupPages > 0);
   const activeOnboardingSessionId = useAppUiStore((state) => state.activeOnboardingSessionId);
   const activeOnboardingDeviceId = useAppUiStore((state) => state.activeOnboardingDeviceId);
   const hiddenRemovingDeviceIds = useAppUiStore((state) => state.hiddenRemovingDeviceIds);
@@ -312,6 +316,7 @@ function useOwnedDeviceReadModel() {
   const connectivityIssueByDevice = useAppUiStore((state) => state.connectivityIssueByDevice);
   const recoveryNeededRevisionByDevice = useAppUiStore((state) => state.recoveryNeededRevisionByDevice);
   const setCloudActiveDeviceId = useAppUiStore((state) => state.setActiveDeviceId);
+  const boardOrder = useBoardOrder((state) => state.order);
   const pendingMirrorByDevice = useDeviceHistorySyncStore((state) => state.pendingMirrorByDevice);
 
   const devicesQuery = useQuery({
@@ -351,8 +356,10 @@ function useOwnedDeviceReadModel() {
     now: Date.now(),
     overlays: {
       activeDeviceId: mode === "demo" ? demoActiveDeviceId : cloudActiveDeviceId,
+      boardOrder,
       connectivityIssueByDevice,
       hiddenRemovingDeviceIds,
+      isSetupOpen,
       lastReadyByDevice: lastReadyByDeviceRef.current,
       onboardingDeviceId: activeOnboardingDeviceId,
       onboardingSessionId: activeOnboardingSessionId,
@@ -443,6 +450,7 @@ export function useOwnedDeviceListOwner() {
   useKeptBoards();
   const clearTodayToggleSession = useAppUiStore((state) => state.clearTodayToggleSession);
   const clearConnectivityIssue = useAppUiStore((state) => state.clearConnectivityIssue);
+  const clearHiddenRemovingDevice = useAppUiStore((state) => state.clearHiddenRemovingDevice);
   const clearRuntimeConflictRecovery = useAppUiStore((state) => state.clearRuntimeConflictRecovery);
   const setCloudActiveDeviceId = useAppUiStore((state) => state.setActiveDeviceId);
   const clearPendingMirror = useDeviceHistorySyncStore((state) => state.clearPendingMirror);
@@ -455,6 +463,9 @@ export function useOwnedDeviceListOwner() {
     }
     for (const deviceId of model.stale.connectivityIssues) {
       clearConnectivityIssue(deviceId);
+    }
+    for (const deviceId of model.stale.hiddenRemovals) {
+      clearHiddenRemovingDevice(deviceId);
     }
     for (const deviceId of model.stale.pendingMirrors) {
       clearPendingMirror(deviceId);
@@ -528,6 +539,7 @@ export function useDeviceActions() {
   });
 
   const demoActions = {
+    removeDemoAppHabit: useAddOneStore((state) => state.removeDemoAppHabit),
     saveDemoHabit: useAddOneStore((state) => state.saveDemoHabit),
     setAutoBrightness: useAddOneStore((state) => state.setAutoBrightness),
     setPalette: useAddOneStore((state) => state.setPalette),
@@ -635,6 +647,7 @@ export function useDeviceActions() {
     const latestActivityAt = latestConnectionActivityAt(probeDevice) ?? 0;
     const latestActivityAgeMs = latestActivityAt > 0 ? Date.now() - latestActivityAt : Number.POSITIVE_INFINITY;
     const shouldMarkConnectivityIssue =
+      !probeDevice.inApp &&
       probeDevice.accountRemovalState === "active" &&
       probeDevice.recoveryState === "ready" &&
       !didAdvanceTimestamps &&
@@ -729,7 +742,10 @@ export function useDeviceActions() {
   });
   const restoreOwnedBoardMutation = useMutation({
     networkMode: "always",
-    mutationFn: restoreOwnedBoardToDeviceFromApp,
+    mutationFn: ({ appHabit, ...params }: Parameters<typeof restoreOwnedBoardToDeviceFromApp>[0] & { appHabit?: AppHabitMove }) =>
+      appHabit && params.sourceBoardId
+        ? moveAppHabitToBoardFromApp({ ...params, replacesDays: appHabit.replacesDays, sourceBoardId: params.sourceBoardId })
+        : restoreOwnedBoardToDeviceFromApp(params),
   });
 
   const applySettingsMutation = useMutation({
@@ -1255,6 +1271,8 @@ export function useDeviceActions() {
   };
 
   const restoreOwnedBoard = async (params: {
+    /** Set when the habit comes from the app: then it moves only from there. */
+    appHabit?: AppHabitMove;
     sourceDeviceId?: string | null;
     sourceBoardId?: string | null;
     targetDeviceId?: string;
@@ -1268,11 +1286,15 @@ export function useDeviceActions() {
               ? devices.find((device) => device.boardId === params.sourceBoardId && device.id !== targetDevice.id)
               : undefined) ??
             null;
-          const expectedMirror = mirrorSourceDevice ? buildExpectedRestoreMirrorFromDevice(mirrorSourceDevice) : null;
+          const isAskedAgain = isMoveAskedAgain(targetDevice, params.sourceBoardId, params.appHabit);
+          const expectedMirror = mirrorSourceDevice && !isAskedAgain ? buildExpectedRestoreMirrorFromDevice(mirrorSourceDevice) : null;
 
           return {
             confirm: {
               matches: (device, sent) => device.boardId === sent.receipt.board_id && device.recoveryState === "ready",
+              // Asked again after a lost answer: the board already has the habit and its days.
+              required: (sent) => !(params.appHabit && sent.receipt.status === "applied"),
+              signals: isAskedAgain ? "snapshot_or_command" : "snapshot",
               timeoutMs: ONBOARDING_DEVICE_COMMAND_WAIT_TIMEOUT_MS,
             },
             mirror: {
@@ -1281,6 +1303,7 @@ export function useDeviceActions() {
             },
             send: async ({ deviceId: targetDeviceId }) => {
               const result = await restoreOwnedBoardMutation.mutateAsync({
+                appHabit: params.appHabit,
                 requestId: makeClientEventId(),
                 sourceBoardId: params.sourceBoardId ?? null,
                 targetDeviceId,
@@ -1315,7 +1338,10 @@ export function useDeviceActions() {
       isStartingWifiRecovery: false,
       removalDeadlineAt: null as string | null,
       removalPhase: "idle" as DeviceRemovalProgressState,
-      factoryResetAndRemove: async (_deviceId: string, _confirmed: { reset: boolean }) => demoTransport?.send("factory"),
+      factoryResetAndRemove: async (deviceId: string, _confirmed: { reset: boolean }) => {
+        if (devices.some((device) => device.id === deviceId && device.inApp)) return demoActions.removeDemoAppHabit();
+        return demoTransport?.send("factory");
+      },
       previewCelebration: async (_params?: CelebrationPreviewRequest | string) => undefined,
       resetHistory: async (_params?: {
         boardMode?: BoardMode;
@@ -1369,7 +1395,7 @@ export function useDeviceActions() {
       setActiveHabitStartDate: async (_habitStartedOnLocal: string, _draftedOn: Pick<AddOneDevice, "historyEraStartedAt" | "id">) => null as AddOneDevice | null,
       isUpdatingHabitStartDate: false,
       restoreBoardFromSnapshot: async (_source: OnboardingRestoreSource, _deviceId?: string) => undefined,
-      restoreOwnedBoard: async (_params?: { sourceBoardId?: string | null; sourceDeviceId?: string | null; targetDeviceId?: string }) => undefined,
+      restoreOwnedBoard: async (_params?: { appHabit?: AppHabitMove; sourceBoardId?: string | null; sourceDeviceId?: string | null; targetDeviceId?: string }) => undefined,
       restoreRecoveringBoard: async (_deviceId?: string) => undefined,
       toggleHistoryCell: demoActions.toggleHistoryCell,
       toggleToday: async (deviceId?: string) => {

@@ -2,7 +2,7 @@ import "react-native-url-polyfill/auto";
 
 import { createClient, Session } from "@supabase/supabase-js";
 
-import { keepSignInOnServerFaults } from "@/lib/auth-fetch";
+import { keepSignInOnServerFaults, neverWithoutSignIn } from "@/lib/auth-fetch";
 import { connectionFetch } from "@/lib/connection-fetch";
 import { runtimeConfig } from "@/lib/env";
 import { Database } from "@/lib/supabase/database.types";
@@ -28,7 +28,10 @@ export function getSupabaseClient() {
       // tries over 7 seconds) would come on top, and "Couldn't reach AddOne" far too late.
       db: { retry: false },
       global: {
-        fetch: keepSignInOnServerFaults(connectionFetch),
+        fetch: neverWithoutSignIn(keepSignInOnServerFaults(connectionFetch), {
+          hasStoredSignIn: async () => Boolean(await readStoredSession()),
+          publicKey: runtimeConfig.supabaseAnonKey,
+        }),
         headers: {
           "X-Client-Info": process.env.EXPO_OS === "web" ? "addone-web" : "addone-mobile",
         },

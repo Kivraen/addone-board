@@ -468,6 +468,7 @@ export function useFriends({ live = true }: { live?: boolean } = {}) {
     },
     { previousBoards: SharedBoard[]; previousCommunity: FollowingBoard[] | null }
   >({
+    networkMode: "always",
     mutationFn: async (params) => {
       friendsDebugLog("mutation:set-shared-board-celebration:start", params);
       const target = sharedBoards.find((board) => board.viewerMembershipId === params.membershipId);

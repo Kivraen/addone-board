@@ -236,7 +236,7 @@ test("board still owned by another account: the claim fails and Start fresh is o
   const failed = await until(flow.runner, inState("failed"));
   const copy = m.copy.failureMessage(failed.state.failure.code, failed.fault, failed.state.failure.message);
   assert.equal(copy.title, "This board belongs to another account");
-  assert.equal(copy.primary, "start_over");
+  assert.equal(copy.primary, "other_account");
   dispose(flow);
 });
 
@@ -461,4 +461,83 @@ test("busy and storage_failed answers: their own advice, and trying again works"
     await until(flow.runner, claimed);
     dispose(flow);
   }
+});
+
+test("without an account first, then into one from the last screen: the habit stays", async () => {
+  const flow = await flowFor("no_account");
+  flow.runner.send({ type: "USE_NO_ACCOUNT" });
+  flow.runner.start();
+  await until(flow.runner, inState("plan_ready"));
+  flow.runner.accept({ erase: false });
+  await until(flow.runner, inState("local_setup"));
+  flow.runner.send({ dayReset: "03:00", habit: { mode: "goal", name: "Read a page", weeklyTarget: 4 }, timezone: "Europe/Paris", type: "LOCAL_ENTERED" });
+  await until(flow.runner, inState("home_wifi"));
+  flow.runner.send({ type: "SKIP_HOME_WIFI" });
+  await until(flow.runner, inState("done"));
+  assert.equal(flow.practice.world.sessions.length, 0, "nothing went to the cloud");
+
+  // A look at the sign-in, and back to the same last screen.
+  flow.runner.send({ type: "USE_ACCOUNT" });
+  assert.equal(flow.runner.snapshot().state.name, "signing_in");
+  flow.runner.send({ type: "CHOOSE_AGAIN" });
+  assert.equal(flow.runner.snapshot().state.name, "done");
+  assert.ok(flow.runner.snapshot().state.ctx.localAck);
+
+  flow.runner.send({ type: "USE_ACCOUNT" });
+  await signIn(flow);
+  await until(flow.runner, inState("choosing_wifi"));
+  enterWifi(flow);
+  const naming = await until(flow.runner, inState("naming"));
+  assert.equal(naming.state.ctx.local.habitName ?? naming.state.ctx.local.habit?.name, "Read a page");
+  assert.equal(naming.state.ctx.info.standalone, true);
+  assert.equal(flow.practice.world.sessions.length, 1);
+  flow.runner.send({ type: "KEEP_DEFAULTS" });
+  await until(flow.runner, inState("done"));
+  assert.ok(flow.practice.world.commands.some(({ keys }) => keys.includes("day_reset_time")), "the start of its day goes along");
+  dispose(flow);
+});
+
+test("another account's board: signing out and in with another email goes on without the cable being touched", async () => {
+  const flow = await flowFor("other_account");
+  await toSignIn(flow);
+  await signIn(flow);
+  await until(flow.runner, inState("failed"));
+  // Only after the sign-out.
+  flow.runner.send({ type: "OTHER_ACCOUNT" });
+  assert.equal(flow.runner.snapshot().state.name, "failed");
+  await flow.auth.signOut();
+  flow.runner.send({ type: "OTHER_ACCOUNT" });
+  assert.equal(flow.runner.snapshot().state.name, "signing_in");
+  assert.ok(flow.runner.snapshot().state.ctx.hardwareUid);
+  dispose(flow);
+});
+
+test("a board that ran on its own, back into its account: wrong email first, then the right one; its days stay", async () => {
+  const flow = await flowFor("no_account_back");
+  flow.runner.send({ type: "USE_ACCOUNT" });
+  await flow.auth.requestCode("other@example.com");
+  await flow.auth.verifyCode("other@example.com", m.fakeCloud.PRACTICE_CODE);
+  await until(flow.runner, (s) => s.state.name === "choose_path" && s.state.ctx.signedIn);
+  flow.runner.start();
+  const plan = await until(flow.runner, inState("plan_ready"));
+  assert.equal(plan.state.ctx.plan.kind === "erase", false);
+  flow.runner.accept({ erase: false });
+  await until(flow.runner, inState("choosing_wifi"));
+  enterWifi(flow);
+  const failed = await until(flow.runner, inState("failed"));
+  assert.equal(m.copy.failureMessage(failed.state.failure.code, failed.fault, failed.state.failure.message).title, "This board belongs to another account");
+
+  await flow.auth.signOut();
+  flow.runner.send({ type: "OTHER_ACCOUNT" });
+  await signIn(flow);
+  await until(flow.runner, inState("choosing_wifi"));
+  enterWifi(flow);
+  await until(flow.runner, (s) => s.state.name === "checking_days" && s.state.ctx.daysChoice === "ask");
+  assert.equal(flow.practice.world.daysKept, false);
+  flow.runner.send({ type: "KEEP_BOARD_DAYS" });
+  await until(flow.runner, inState("naming"));
+  assert.equal(flow.practice.world.daysKept, true);
+  assert.equal(flow.board.world.erased, 0);
+  assert.equal(flow.board.world.writes, 0);
+  dispose(flow);
 });

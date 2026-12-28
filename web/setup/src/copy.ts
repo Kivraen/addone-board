@@ -42,7 +42,7 @@ export interface Message {
   // A second paragraph, with links.
   more?: RichText;
   // The button the message points to; "Try again" when not set.
-  primary?: "start_over";
+  primary?: "other_account" | "start_over";
   // Trying again cannot help (the answer will be the same): no Try again.
   noRetry?: boolean;
   title: string;
@@ -77,6 +77,13 @@ export const UNSUPPORTED: Record<Exclude<SupportVerdict, "ok" | "ok_android">, M
 
 export const ANDROID_NOTE = "Setting up from an Android phone has not been tested yet. A computer is the safer choice.";
 
+// For a phone: somebody who was given a finished board can start it without a computer.
+export const FINISHED_BOARD: RichText = [
+  "Got a finished board? ",
+  { href: "https://justadd.one/start/", text: "Start it with your phone" },
+  ".",
+];
+
 // The start page. Its main line names no device, so it reads right on a phone too.
 export const START = {
   // Shown on a narrow screen that is not Android (Android has its own note).
@@ -85,7 +92,7 @@ export const START = {
   // Two supplies must not meet. In plain sight, because most boards arrive here already wired.
   supply: "Unplug the board's 5 V supply before you plug in USB.",
   // Only while building: a finished board keeps its plugs on.
-  building: "Building a new board? Leave the panel's 5V and GPIO 5 plugs off for now. The guide says when they go on.",
+  building: "Building a new board? Leave the panel's 5V, GND and GPIO 5 plugs off for now. The guide says when they go on.",
 } as const;
 
 // The practice copy (build.mjs --practice): for somebody who has no board.
@@ -101,6 +108,7 @@ export const PRACTICE = {
   intro: "This is what setting up a new board looks like, from the first cable to the first light. It takes about two minutes here.",
   note: "This is a practice page with a pretend board. Nothing is installed or sent. Any made-up email and Wi-Fi password will do.",
   press: "Press the button",
+  pressTest: "Press the pretend button",
   real: "With a real board, you now unplug its 5 V supply and plug in a USB cable, and the browser asks which board to use.",
   title: "That was the whole setup",
   today: "Today's light is on. Press again to take it back.",
@@ -109,17 +117,42 @@ export const PRACTICE = {
 // Said on the last screen of a setup over USB.
 // name: what others see. Empty when it could not be read.
 export function newBoardShown(name: string): string {
-  return name ? `Everyone can see this board, under the name ${name}. Hide it in its settings.` : "Everyone can see this board. Hide it in its settings.";
+  return name ? `Everyone can see this board, under the name ${name}. Hide it any time in the app.` : "Everyone can see this board. Hide it any time in the app.";
 }
 
+// Asked once per person, before the last screen (the app's setup asks the same).
+// name: what others would see; null while the page asks for it.
 export const SHOWING = {
-  failed: "Your board is still hidden. Try again, or show it later in the app.",
+  exampleHabit: "Your habit",
+  exampleName: "Your name",
+  failed: "That could not be saved. Try again, or answer later in the app.",
   first: "First name",
-  hint: "Everyone on AddOne sees your first and last name with this board. Leave both empty to keep the board hidden.",
+  intro: "Follow each other and see who did it today.",
+  keep: "Keep private",
+  keepFailed: "That could not be saved. Check your internet connection and try again, or look in the app.",
   last: "Last name",
-  refused: "That name cannot be used, so your board is still hidden. Try another name.",
-  save: "Show my board",
+  missing: "Add your first and last name.",
+  private: "Your board is private. You can change this any time in the app.",
+  refused: "That name cannot be used. Try another name.",
+  show: "Share my board",
+  showSeveral: "Share my boards",
+  taken: (username: string, next: string) => `@${username} is not available.${next ? ` Is @${next} OK?` : " Try another one."}`,
+  theirs: (username: string) => `Your username is @${username} already. Share with it?`,
+  title: "Share your board?",
+  titleSeveral: "Share your boards?",
   tooMany: "Too many tries for now, so your board is still hidden. Try again in an hour, in the app.",
+  // No answer came back after "Share".
+  unsure: "No answer from the internet, so your board may be shared already. Try again, or look in the app.",
+  username: "Username",
+  // A habit without a board, which stays in the app next to this board.
+  whatAppHabit: "Private also hides your habit in the app, if you share it.",
+  // The picture shows one board, the answer counts for all.
+  whatPrivate: (several: boolean) => `Private: only people you follow and friends you already share with see ${several ? "them" : "it"}.`,
+  // daysRestored: a board that comes back brings its earlier days, which the picture leaves out.
+  whatShared: (several: boolean, daysRestored: boolean) => {
+    if (several) return `Shared: everyone on AddOne sees all your boards${daysRestored ? " with their days" : ""}, your name and your photo.`;
+    return daysRestored ? "Shared: everyone on AddOne sees this with all its days, and your photo." : "Shared: everyone on AddOne sees this and your photo.";
+  },
 } as const;
 
 export const WIRED_AFTER: { readonly steps: readonly RichText[]; readonly title: string } = {
@@ -127,16 +160,43 @@ export const WIRED_AFTER: { readonly steps: readonly RichText[]; readonly title:
     ["Unplug USB."],
     // Before the supply: people follow the list from the top.
     [
-      "First build? Leave the 5 V supply out and go on with ",
-      { href: "https://justadd.one/#power", text: "Connect the last three wires" },
-      " on the website, or ",
+      "Still building? Leave the 5 V supply out and go on with ",
+      { href: "https://justadd.one/build/#power", text: "Connect the last three wires" },
+      " (or ",
       { href: `${GUIDE_URL}#first-power-on`, text: "First power-on" },
-      " in the full guide. Both measure the supply before the panel's plugs go on.",
+      " in the full guide). You measure the supply there first.",
     ],
     ["Finished board? Plug in its 5 V supply."],
   ],
   title: "What comes next",
 };
+
+// The button and clock of a new board, tested over USB while its case is open.
+const FIX_URL = "https://justadd.one/fix/";
+export const TEST_STEP = {
+  button: "Button",
+  buttonDo: "Press it three times, and let go each time.",
+  buttonHelp: ["Nothing happens? ", { href: `${FIX_URL}#button`, text: "Check the button and its wires" }, "."],
+  buttonHeld: ["The button stays down. It must come back up by itself. ", { href: `${FIX_URL}#button`, text: "What to check" }, "."],
+  buttonOk: "Every press arrived.",
+  clock: "Clock",
+  clockLooking: "Looking for it. This takes a few seconds.",
+  clockMissing: ["The board doesn't find it. Unplug USB, then check wires 10 to 13: SCL on D22, SDA on D21. ", { href: `${FIX_URL}#mark`, text: "More help" }, "."],
+  clockOk: "Found, and it is running.",
+  clockStopped: ["It answers, but it doesn't run. Unplug USB, then check its battery and wires 10 to 13. ", { href: `${FIX_URL}#mark`, text: "More help" }, "."],
+  count: (presses: number, all: number) => `${presses} of ${all}`,
+  intro: "The case is still open, so now is the best time to find a loose wire.",
+  lights: "The lights come last, once the panel has its own power.",
+  restarted: ["The board restarted during the test. Don't press the button again. Unplug USB, then ", { href: `${FIX_URL}#press`, text: "check the button's wires" }, "."],
+  skip: "Skip the test",
+  statusLooking: "Looking",
+  statusMissing: "Not found",
+  statusOk: "Works",
+  statusStop: "Stop here",
+  statusStopped: "Not running",
+  title: "Test the button and clock",
+  unfixed: "You can also go on without it. The board then forgets the time when it has no power.",
+} as const;
 
 // The board needs 9 to 10 seconds. A lost answer on the cable is asked for again after 15.
 export const SCAN = {
@@ -270,6 +330,20 @@ export function failureMessage(
         primary: "start_over",
         title: "This board's storage is damaged",
       };
+    case "board_in_account":
+      return {
+        body: `You chose to use it without one. ${detail === "updated" ? "It got the new software, and its account, habit and days are as before." : "Nothing was changed on it."} To use it without an account, start over and tick "Start fresh", which erases its days. To change its Wi-Fi, start over and choose the app.`,
+        noRetry: true,
+        primary: "start_over",
+        title: "This board is in an account",
+      };
+    case "needs_account":
+      return {
+        body: "Its software is a version that needs one. Start over and choose the app, or install the current AddOne software on this page first.",
+        noRetry: true,
+        primary: "start_over",
+        title: "This board can't run without an account yet",
+      };
     case "no_identity":
       return { body: "Try again. If it keeps happening, unplug the USB cable and plug it back in.", title: "The board has no ID yet" };
     case "version_mismatch":
@@ -291,6 +365,8 @@ export function failureMessage(
       return { body: "Try again. Nothing was sent to the board.", title: "Setup could not start" };
     case "owned_by_other_account":
       return OWNED_ELSEWHERE;
+    case "board_limit":
+      return { body: "One account can have up to 5 boards. Remove one in the AddOne app, in that board's settings, then try again. Nothing was sent to this board.", title: "Your account is full" };
     case "claim_refused":
     case "claim_failed":
     case "session_failed":
@@ -360,11 +436,17 @@ const FLASHER_MISSING: Message = {
 };
 
 const OWNED_ELSEWHERE: Message = {
-  body: "Its owner can remove it in the AddOne app. Or start over and choose to erase the board: it then comes back as a new board.",
+  body: "This board was set up with another email. To protect its owner, we can't show which one. If it's yours, sign in with that email.",
+  more: ["Not yours, or you don't know the email? Its owner can remove it in the AddOne app. Or start over and tick \"Start fresh\": that erases the board, and it comes back as a new one."],
   noRetry: true,
-  primary: "start_over",
+  primary: "other_account",
   title: "This board belongs to another account",
 };
+
+export const OTHER_ACCOUNT = {
+  button: "Use another email",
+  signedInAs: (email: string) => `You are signed in as ${email}.`,
+} as const;
 
 // A refused or unconfirmed claim. The detail is the board's message or the
 // session's last_error: only its class is read (classifySessionRefusal), and
@@ -372,7 +454,7 @@ const OWNED_ELSEWHERE: Message = {
 const REFUSALS: Record<SessionRefusalKind, Message> = {
   // After a restart a refused board looks like one that is set up; an erase clears that.
   account_registration_limit: {
-    body: "This account has added the most new boards it can for now. When you try again later, pick \"Start fresh\" to erase the board first.",
+    body: "This account has 5 boards already, or added too many new ones lately. Remove a board in the AddOne app, or wait a few weeks. When you try again, pick \"Start fresh\" to erase the board first.",
     noRetry: true,
     primary: "start_over",
     title: "Board limit reached",
@@ -385,13 +467,13 @@ const REFUSALS: Record<SessionRefusalKind, Message> = {
   owned_by_other_account: OWNED_ELSEWHERE,
   // Switched off for now: nobody knows for how long, so no day is named.
   registration_closed: {
-    body: "New boards cannot join accounts for now. Your board works without one: sign out, start over, pick \"Start fresh\" to erase the board, then \"Set up without an account\".",
+    body: "New boards cannot join accounts for now. Your board works without an account: start over, choose that on the first page, and tick \"Start fresh\" to erase the board.",
     noRetry: true,
     primary: "start_over",
     title: "New boards are paused",
   },
   registration_limit: {
-    body: "Too many new boards joined today. Try again tomorrow. Until then your board works without one: sign out, start over, pick \"Start fresh\" to erase the board, then \"Set up without an account\".",
+    body: "Too many new boards joined today. Try again tomorrow. Until then your board works without an account: start over, choose that on the first page, and tick \"Start fresh\" to erase the board.",
     noRetry: true,
     primary: "start_over",
     title: "New boards have to wait",
@@ -457,6 +539,9 @@ const BOARD_STORAGE: Message = {
 
 export const AUTH_ERRORS: Record<AuthErrorKind, string> = {
   invalid_email: "Check the email address.",
+  mail_busy: "AddOne can't send more sign-in codes right now, because many people are signing in. Try again in an hour or two. Your board also works without an account.",
+  mail_failed: "The code could not be sent. Try again in a few minutes.",
+  mail_used_up: "All sign-in codes for today are used up. Try again tomorrow. Your board also works without an account.",
   offline: "We could not reach AddOne. Check your internet connection, then try again.",
   other: "Something went wrong. Try again.",
   rate_limited: "Too many tries. Wait a minute, then try again.",
@@ -504,6 +589,8 @@ export function waitedFor(ms: number): string {
 }
 
 export const SIGN_IN_EXPIRED = "Your sign-in expired. Sign in again to carry on. Nothing was sent to the board.";
+// The board has its Wi-Fi: only its habit is left.
+export const SIGN_IN_EXPIRED_LATE = "Your sign-in expired. Your board keeps its Wi-Fi. Sign in again with the same email to finish.";
 
 export const CHOICE_ERRORS: Record<string, string> = {
   downgrade_needs_erase: "Installing an older version needs a full erase. Tick the box to go ahead.",
@@ -545,6 +632,7 @@ export const DAYS_STEP = {
   checking: "This takes a moment.",
   failed: "Your board is connected, but its setup could not be finished. Check the internet connection and try again.",
   restored: "Your board is connected again. Its habit and saved days come back by themselves in about a minute. If they don't, open the AddOne app.",
+  fromApp: "The habit you started in the app is on its way to the board, with all its days. That takes about a minute.",
   title: "Finishing setup",
 } as const;
 
@@ -552,8 +640,8 @@ export const HABIT_STEP = {
   daysLegend: "Days a week",
   daysHint: "You can change it later in the app.",
   finish: "Finish setup",
-  intro: "Your board is ready. Give its habit a name. Simple has no goal: every day you do it counts.",
-  introNoSimple: "Your board is ready. Give its habit a name and pick how many days a week count.",
+  intro: "Give its habit a name. Simple has no goal: every day you do it counts.",
+  introNoSimple: "Give its habit a name and pick how many days a week count.",
   modeLegend: "Mode",
   nameLabel: "Habit name",
   resumedIntro: "This board is in your account, but its setup was not finished. Finish it here. The app shows the board once it is finished.",
@@ -568,12 +656,78 @@ export const HABIT_STEP = {
 // The page foot when the page has no sign-in.
 export const NO_ACCOUNT_ASSURANCE = "Setup happens over the cable. No account and no Wi-Fi needed.";
 
+// The first question, before the cable: it decides how the board is used.
+export const WAY_STEP = {
+  account: "With the AddOne app",
+  accountAction: "Set up with the app",
+  accountHint: "The board joins your free account, and you see it wherever you are.",
+  accountPoints: [
+    "Check in on the board or on your phone",
+    "See your weeks, and fix a day you forgot",
+    "Follow other people, or keep yours hidden",
+    "Choose colors, and art after a check-in",
+  ],
+  accountWhere: "Free. For iPhone, and in the browser for everything else.",
+  another: "Use another email",
+  back: "Back",
+  intro: "Both are free, and the button works the same.",
+  local: "Without an account",
+  localAction: "Set up without an account",
+  localHint: "The board counts your days by itself. Your habit and days stay on it, not on our server.",
+  localPoints: [
+    "A simple page on your home Wi-Fi",
+    "No app, and no other people",
+    "Works without Wi-Fi too",
+  ],
+  localLater: "You can add it to an account later. Your days stay.",
+  picture: "The app on an iPhone: the board and this week",
+  signedInAs: (email: string | null) => (email ? `You are signed in as ${email}. The board joins this account.` : "You are signed in. The board joins this account."),
+  title: "How do you want to use your board?",
+} as const;
+
+// While the page or the board works: something moves, and Start over comes only when it takes long.
+export const WORKING = {
+  long: "This takes longer than usual. You can keep waiting, or start over.",
+  longAfterMs: 30_000,
+  wait: "Please wait",
+} as const;
+
+export const SIGN_IN_TITLE = "Your account";
+export const SIGN_IN_INTRO = "We send a code to your email. No account yet? This makes one. Use the same email in the app.";
+
+// The last screen of a board in an account: where to use it from now on.
+export const APP_PART = {
+  days: "Press the button on the board on each day you do your habit.",
+  phone: (email: string | null) => `Scan this with your iPhone to get the app. Then sign in there with ${email ?? "the same email"}.`,
+  title: "Now get the app",
+  ready: "Your board is ready, in your account",
+  // The computer, Android and everything else.
+  web: "On Android or a computer, use AddOne in the browser.",
+} as const;
+
+// The last screen of a board without an account.
+export const LOCAL_DONE = {
+  add: "Add it to an account",
+  appBody: "Use the board on your iPhone or in any browser, and follow friends. Its habit and days stay.",
+  appTitle: "Want the AddOne app too?",
+  pageTitle: "Your board's own page",
+  how: "You sign in or make an account, then choose the Wi-Fi once more. You can also do it later: connect the board to this page again, choose the app, and don't erase it.",
+  replug: "To add it, connect the board to this page again and choose the app. Don't erase it, and its days stay.",
+  // On a copy of this page without sign-in.
+  elsewhere: [
+    "Connect the board to ",
+    { href: "https://app.justadd.one/setup/", text: "app.justadd.one/setup" },
+    " and choose the app. Don't erase it, and its days stay.",
+  ] as RichText,
+  title: "Your board is ready, without an account",
+} as const;
+
 export const LOCAL_STEP = {
-  account: "Use an account instead",
   daysHint: "You can change it later.",
-  dayResetHint: "Up past midnight? Pick 03:00, and late hours count for the day before.",
+  dayResetHint: (three: string) => `Up past midnight? Pick ${three}, and late hours count for the day before.`,
   dayResetLabel: "Your day starts at",
-  done: "Press the button on the board on each day you do it.",
+  account: "Use the AddOne app instead",
+  done: "Press its button on each day you do your habit. The board counts the days by itself.",
   doneAgain: "To change the habit or set the clock, hold the button for 5 seconds until the light turns blue, and join the Wi-Fi that starts with AddOne on your phone. Its page opens by itself; if not, open http://192.168.4.1. You can add your home Wi-Fi there too.",
   intro: "The board starts counting today.",
   introAgain: "Your board is running. Change its habit here, or just save to set its clock. The days on it stay.",
@@ -592,8 +746,6 @@ export function localClockLine(timezone: string, time: string): string {
 // The home Wi-Fi of a board without an account: a step that can be skipped, and
 // what the last screen says about it.
 export const HOME_STEP = {
-  // Shown only where this page can sign in.
-  wantsApp: "Want the AddOne app too? Set the board up again here and sign in.",
   another: "Change Wi-Fi",
   connecting: "Connecting your board",
   help: "If the page does not open",
@@ -602,7 +754,7 @@ export const HOME_STEP = {
   later: "Add it to your Wi-Fi",
   noAddress: "The board could not get on this Wi-Fi just now. It tries again by itself.",
   open: "Open on this computer",
-  phone: "Scan this with your phone, on the same Wi-Fi. Then add the page to your home screen.",
+  phone: "Scan this with your phone, on the same Wi-Fi, to see your days and change the habit.",
   skip: "Use it without Wi-Fi",
   title: "Choose Wi-Fi",
   trouble: "Guest, office and hotel Wi-Fi often keep devices apart. A home Wi-Fi works.",
@@ -675,7 +827,7 @@ export function habitSaveMessage(code: HabitSaveFailure): string {
 // Under the drawing of the board: whose lights they are, and what they mean.
 // (page-rules.ts boardPicture)
 export const BOARD_CAPTIONS: Record<BoardCaption, string> = {
-  checking: "Reading your board. Its lights can go off for a moment.",
+  checking: "Reading your board. Its lights can go off, that's normal.",
   days: "Your board and its days.",
   empty: "This board is empty, so its lights are off.",
   installing: "Your board doesn't light up during this step. That's normal.",
@@ -688,6 +840,7 @@ export const BOARD_CAPTIONS: Record<BoardCaption, string> = {
   setup: "Blue: your board is ready for setup. Panel not plugged in yet? It stays dark.",
   starting: "Your board is starting. These four lights come on first.",
   stopped: "Setup has stopped.",
+  testing: "Your board is dark during this test. That's normal.",
   time: "The orange mark: your board does not know the time yet.",
   today_done: "Your board sent this. Today is done.",
   unknown: "Your board is connected.",
@@ -713,6 +866,10 @@ export function stepStatusWords(key: string, text: string | null): string {
     case "restarting": return "Restarting";
     case "installed": return "Installed";
     case "up_to_date": return "Up to date";
+    case "testing": return "Button and clock";
+    case "test_passed": return "Both work";
+    case "with_app": return "With the app";
+    case "no_account": return "No account";
     case "your_email": return "Your email";
     case "signed_in": return "Signed in";
     case "linking": return "Linking";
@@ -725,6 +882,7 @@ export function stepStatusWords(key: string, text: string | null): string {
     case "named": return text ?? "Named";
     case "saving": return "Saving";
     case "all_done": return "All done";
+    case "one_question": return "One question";
     case "stopped": return "Stopped";
     default: return "";
   }

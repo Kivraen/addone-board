@@ -35,6 +35,7 @@
 #include "provisioning_store.h"
 #include "realtime_client.h"
 #include "serial_setup.h"
+#include "start_show.h"
 #include "time_service.h"
 
 enum class FirmwareState : uint8_t {
@@ -160,8 +161,7 @@ private:
     String lastEmittedLocalDate{};
     String observedLocalDate{};
     String pendingLocalDate{};
-    unsigned long emitExpiresAtMs = 0;
-    unsigned long stableUntilMs = 0;
+    uint32_t armedAtMs = 0;
     bool observedTodayDone = false;
     bool observationInitialized = false;
     bool pending = false;
@@ -185,6 +185,8 @@ private:
   bool applyCloudCommand_(const CloudClient::DeviceCommand& command, String& failureReason);
   void beginWifiReconnect_();
   bool bootReadyForTracking_() const;
+  // The start animation of a new board, in place of its resting picture (start_show.h).
+  bool renderStartShow_(uint8_t brightness);
   BootHold::Result captureBootHoldWithFeedback_(bool pendingOtaBoot);
   void applyProvisioningOutcome_();
   bool boardSetUp_() const;
@@ -206,6 +208,7 @@ private:
   // never for bench QA or anything remote over the hotspot.
   void performFactoryReset_(const char* reason, bool allowReconnectForCloudReport, bool grantNextBoot);
   void performWipe_(const char* reason, bool allowReconnectForCloudReport);
+  bool clearHabit_();
   bool reportFactoryResetBestEffort_(uint32_t nextResetEpoch, bool allowReconnectForCloudReport);
   static void syncTaskEntry_(void* context);
   bool copyRuntimeSnapshotPayload_(String& boardDaysJson,
@@ -234,7 +237,9 @@ private:
   bool hasPendingAcks_();
   bool wantsWifiRecovery_();
   void restartItself_(const char* why);
-  void restartIfStuck_();
+  void restartForServer_();
+  static void watchTasks_(void* context);
+  bool wifiIsSilent_(bool connected);
   void migrateReadyForTrackingFlag_();
   bool pollCommands_();
   void processFactoryQaCommand_(const String& line);
@@ -345,7 +350,9 @@ private:
   volatile bool runtimeSnapshotDirty_ = true;
   bool lastWifiConnected_ = false;
   ProvisioningService::ReconnectPolicy reconnectPolicy_;
+  BoardHealth::SilentWifi silentWifi_{};
   bool onboardingVisualActive_ = false;
+  StartShow::Player startShow_;
   unsigned long onboardingVisualActivatedAtMs_ = 0;
   bool recoveryVisualActive_ = false;
   RecoveryVisualStage recoveryVisualStage_ = RecoveryVisualStage::PortalReady;
@@ -426,6 +433,8 @@ private:
   public:
     explicit ResetSteps(FirmwareApp& app) : app_(app) {}
     uint32_t resetEpoch() override { return app_.provisioningStore_.resetEpoch(); }
+    bool clearHabit() override { return app_.clearHabit_(); }
+    void waitToRetry() override { delay(200); }
     void raiseResetEpoch() override { app_.provisioningStore_.incrementResetEpoch(); }
     void clearUserState() override {
       app_.provisioningStore_.clearAllUserState();

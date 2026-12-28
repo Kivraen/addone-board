@@ -649,7 +649,9 @@ void Dispatcher::tick() {
   }
   collectNetworks_(result);
   scanner_.release();
-  haveLastScan_ = true;
+  // An empty list is mostly a scan that a join cut short (seen on a real board
+  // in the first seconds after a start): the next request scans again.
+  haveLastScan_ = networkCount_ > 0;
   lastScanAtMs_ = clock_.nowMs();
   writeScanAnswer_();
 }

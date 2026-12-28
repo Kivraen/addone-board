@@ -48,7 +48,10 @@ before(async () => {
     ["@/lib/runtime-board-projection", "./stub-runtime-board-projection.mjs"],
     ["@/types/addone", "./types-addone.mjs"],
   ]);
-  await transpileIntoTemp(path.resolve("lib/device-recovery.ts"), "device-recovery.mjs", [["@/types/addone", "./types-addone.mjs"]]);
+  await transpileIntoTemp(path.resolve("lib/device-recovery.ts"), "device-recovery.mjs", [
+    ["@/lib/owned-boards", "./owned-boards.mjs"],
+    ["@/types/addone", "./types-addone.mjs"],
+  ]);
   const readModelPath = await transpileIntoTemp(path.resolve("lib/owned-device-read-model.ts"), "owned-device-read-model.mjs", [
     ["@/lib/device-history-view", "./device-history-view.mjs"],
     ["@/lib/device-recovery", "./device-recovery.mjs"],
@@ -108,6 +111,7 @@ function makeOverlays(overrides = {}) {
     activeDeviceId: null,
     connectivityIssueByDevice: {},
     hiddenRemovingDeviceIds: {},
+    isSetupOpen: false,
     lastReadyByDevice: {},
     onboardingDeviceId: null,
     onboardingSessionId: null,
@@ -203,17 +207,17 @@ test("no boards: no pages (the empty state is not a pager)", () => {
   assert.deepEqual(boards.buildHomePages([]), []);
 });
 
-test("one board: one page, no add page, no dots (Home is as it was; Profile adds boards)", () => {
+test("one board: one page, no add page, no dots (Home is as it was; the settings add boards)", () => {
   const pages = boards.buildHomePages([A]);
   assert.deepEqual(pages.map((page) => page.kind), ["board"]);
   assert.equal(boards.showsHomePageDots(pages), false);
-  assert.equal(boards.showsProfileAddBoard(1), true);
+  assert.equal(boards.showsAddBoard(1), true);
 });
 
-test("Profile offers Add a board below the cap only", () => {
-  assert.equal(boards.showsProfileAddBoard(0), true);
-  assert.equal(boards.showsProfileAddBoard(4), true);
-  assert.equal(boards.showsProfileAddBoard(5), false);
+test("the settings offer Add a board below the cap only", () => {
+  assert.equal(boards.showsAddBoard(0), true);
+  assert.equal(boards.showsAddBoard(4), true);
+  assert.equal(boards.showsAddBoard(5), false);
 });
 
 test("the dock's action belongs to a board page only, never to the add page", () => {
@@ -303,6 +307,19 @@ test("at the cap there is no add page", () => {
   assert.deepEqual(pages.map((page) => page.kind), ["board", "board", "board", "board", "board"]);
 });
 
+test("a board whose setup isn't finished: the last page says so, whatever else is there", () => {
+  assert.deepEqual(boards.buildHomePages([], true), [], "without a board or habit the empty state says it");
+  for (const ids of [[A], [A, B], [A, B, C, "d", "e"]]) {
+    const pages = boards.buildHomePages(ids, true);
+    assert.deepEqual(pages.at(-1), { finishes: true, key: boards.ADD_BOARD_PAGE_KEY, kind: "add" });
+    assert.equal(pages.length, ids.length + 1);
+    assert.equal(boards.showsHomePageDots(pages), true);
+    assert.equal(boards.homePageIndicatorValue(pages, ids.length), "Finish your setup");
+    assert.equal(boards.homePageIndex(pages, boards.ADD_BOARD_PAGE_KEY, A), ids.length);
+    assert.equal(boards.dockActionDeviceId(pages.at(-1)), null);
+  }
+});
+
 // ---------------------------------------------------------------------------------------------
 // Which page is shown, and the selected board
 // ---------------------------------------------------------------------------------------------
@@ -357,6 +374,10 @@ test("a board being set up stays selected before the list has fetched it", () =>
   // Shown: the existing board, until the new one is listed. Kept: the selection of the new one.
   assert.equal(model.activeDevice.id, A);
   assert.equal(model.activeDeviceIdCorrection, null);
+  // The same as the account's first board, when nothing else is listed.
+  const first = resolve({ fetched: [], overlays: { activeDeviceId: B, onboardingDeviceId: B, onboardingSessionId: "session-1" } });
+  assert.equal(first.activeDevice, null);
+  assert.equal(first.activeDeviceIdCorrection, null);
 });
 
 test("an added board that is listed becomes the selected page once selected", () => {
@@ -434,7 +455,8 @@ test("demo mode shows one board unless asked for more", () => {
   assert.equal(mockData.resolveDemoBoardCount({ env: "3" }), 3);
   assert.equal(mockData.resolveDemoBoardCount({ env: "3", search: "?demoBoards=2" }), 2);
   assert.equal(mockData.resolveDemoBoardCount({ search: "?x=1&demoBoards=9" }), 5);
-  assert.equal(mockData.resolveDemoBoardCount({ env: "0" }), 1);
+  assert.equal(mockData.resolveDemoBoardCount({ env: "0" }), 0);
+  assert.deepEqual(mockData.demoDevicesForCount(0), []);
   assert.equal(mockData.resolveDemoBoardCount({ env: "many" }), 1);
 });
 
@@ -498,4 +520,61 @@ test("a board whose setup was never finished is offered to finish, unless it is 
   assert.deepEqual(findUnfinishedSetup([done, unfinished]), { deviceId: "b", sessionId: "s" });
   assert.equal(findUnfinishedSetup([done]), null);
   assert.equal(findUnfinishedSetup([{ ...unfinished, accountRemovalState: "pending_device_reset" }]), null);
+});
+
+test("the person's own order comes first; other boards follow by claim date", () => {
+  const input = [
+    { boardId: "habit-a", id: "a", ownedSince: "2026-01-01T00:00:00Z" },
+    { boardId: "habit-b", id: "b", ownedSince: "2026-02-01T00:00:00Z" },
+    { boardId: null, id: "c", ownedSince: "2026-03-01T00:00:00Z" },
+    { boardId: "habit-d", id: "d", ownedSince: "2026-04-01T00:00:00Z" },
+  ];
+  const ids = (order) => boards.orderOwnedDevices(input, order).map((device) => device.id);
+  assert.deepEqual(ids([]), ["a", "b", "c", "d"]);
+  assert.deepEqual(ids(["c", "habit-a"]), ["c", "a", "b", "d"]);
+  // A board that is gone leaves no gap.
+  assert.deepEqual(ids(["habit-gone", "habit-d"]), ["d", "a", "b", "c"]);
+});
+
+test("a habit that moves to a new board keeps its place in the order", () => {
+  const order = ["habit-b", "habit-a"];
+  const moved = [
+    { boardId: "habit-a", id: "a", ownedSince: "2026-01-01T00:00:00Z" },
+    { boardId: "habit-b", id: "new", ownedSince: "2026-06-01T00:00:00Z" },
+  ];
+  assert.deepEqual(boards.orderOwnedDevices(moved, order).map((device) => device.id), ["new", "a"]);
+});
+
+test("the read model lists the boards, and picks the first one, in the person's order", () => {
+  const fetched = [
+    makeDevice({ boardId: "habit-a", id: "a", ownedSince: "2026-01-01T00:00:00Z" }),
+    makeDevice({ boardId: "habit-b", id: "b", ownedSince: "2026-02-01T00:00:00Z" }),
+  ];
+  const model = resolve({ fetched, overlays: { boardOrder: ["habit-b", "habit-a"] } });
+  assert.deepEqual(model.devices.map((device) => device.id), ["b", "a"]);
+  assert.equal(model.activeDevice.id, "b");
+  // The board someone was looking at stays, wherever it stands.
+  assert.equal(resolve({ fetched, overlays: { activeDeviceId: "a", boardOrder: ["habit-b", "habit-a"] } }).activeDevice.id, "a");
+});
+
+test("boards with the same habit name are told apart by their place on Home", () => {
+  assert.deepEqual(boards.boardLabels([{ id: "a", name: "Read" }, { id: "b", name: "Run" }]), { a: "Read", b: "Run" });
+  assert.deepEqual(boards.boardLabels([{ id: "a", name: "Read" }, { id: "b", name: "Run" }, { id: "c", name: "read " }]), {
+    a: "Read (board 1)",
+    b: "Run",
+    c: "read (board 3)",
+  });
+});
+
+test("a habit kept in the app alone does not count as a board", () => {
+  const five = Array.from({ length: 5 }, (_, index) => ({ id: `b${index}` }));
+  assert.equal(boards.ownedBoardCount(five), 5);
+  assert.equal(boards.boardCountWithUnfinished([], null), 0);
+  assert.equal(boards.boardCountWithUnfinished([], { deviceId: "a" }), 1);
+  assert.equal(boards.boardCountWithUnfinished([{ id: "a" }], { deviceId: "a" }), 1, "listed while its setup is open");
+  assert.equal(boards.boardCountWithUnfinished([{ id: "b" }], { deviceId: "a" }), 2);
+  assert.equal(boards.ownedBoardCount([...five.slice(1), { id: "app", inApp: true }]), 4);
+  const start = (devices) => boards.boardSetupStart({ devices, onboardingDeviceId: null, onboardingSessionId: null }).kind;
+  assert.equal(start(five), "at_cap");
+  assert.equal(start([...five.slice(1), { id: "app", inApp: true }]), "start_new");
 });

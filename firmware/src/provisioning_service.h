@@ -420,13 +420,17 @@ private:
 };
 
 // The rest of a factory reset after the Wi-Fi erase (FirmwareApp), both in
-// the reset itself and when a boot resumes one: raise the reset counter to
-// the target (never past it), clear the user state, then the cloud keys,
-// then Service::eraseFinished() (the erase mark goes last).
+// the reset itself and when a boot resumes one: clear the days and settings
+// (days are never cleared without the erase mark: a power cut would leave an
+// empty board in its account), raise the reset counter to the target (never
+// past it), clear the user state, then the cloud keys, then
+// Service::eraseFinished() (the erase mark goes last).
 class FactoryResetSteps {
 public:
   virtual ~FactoryResetSteps() {}
   virtual uint32_t resetEpoch() = 0;
+  virtual bool clearHabit() = 0;       // days and settings; false: not stored
+  virtual void waitToRetry() = 0;
   virtual void raiseResetEpoch() = 0;  // by one
   virtual void clearUserState() = 0;   // claim keys, ready flag
   virtual void clearCloudKeys() = 0;   // device token, MQTT credentials

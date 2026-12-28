@@ -36,6 +36,9 @@ test("serve.mjs answers 400 to a malformed path and never leaves dist", async ()
       assert.match(response.headers.get("content-type"), /^text\/javascript/, asset);
     }
     assert.equal((await fetch(`${base}/app/web/setup/src/main.js`)).status, 404, "no unhashed path");
+    const preloads = [...(await (await fetch(`${base}/`)).text()).matchAll(/<link rel="modulepreload" href="\.\/([^"]+)"/g)].map((match) => match[1]);
+    assert.ok(preloads.some((name) => name.endsWith("/lib/setup/machine.js")), "the page's scripts load together");
+    for (const name of preloads) assert.equal((await fetch(`${base}/${name}`)).status, 200, name);
     // S6: the configured Supabase origin, and only it, is added to connect-src
     // in both the header and the meta tag; the config holds the public values only.
     const origin = new URL(JSON.parse(readFileSync(path.join(ROOT, "web/setup/setup-config.json"), "utf8")).supabaseUrl).origin;
@@ -45,7 +48,7 @@ test("serve.mjs answers 400 to a malformed path and never leaves dist", async ()
     const config = await (await fetch(`${base}/config.json`)).json();
     assert.deepEqual(Object.keys(config).sort(), ["supabaseAnonKey", "supabaseUrl"]);
     assert.equal(config.supabaseUrl, origin);
-    assert.equal(JSON.parse(Buffer.from(config.supabaseAnonKey.split(".")[1], "base64url").toString()).role, "anon");
+    assert.match(config.supabaseAnonKey, /^sb_publishable_[A-Za-z0-9_-]{16,}$/);
     assert.equal((await fetch(`${base}/`)).status, 200, "still up after the bad request");
   } finally {
     server.kill();

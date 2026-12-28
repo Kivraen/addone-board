@@ -38,7 +38,7 @@ const CENTRE = { col: 10, row: 4 };
 
 // --- What the board on the page draws -------------------------------------------------
 
-const ALL_STATES = ["choose_path", "unsupported_browser", "connecting", "probing", "plan_ready", "flashing", "reading_board", "local_setup", "sending_local", "checking_home", "home_wifi", "joining_home", "signing_in", "creating_session", "binding", "choosing_wifi", "sending", "waiting_for_board", "checking_claim", "checking_account", "checking_days", "naming", "saving_habit", "finalizing", "done", "failed"];
+const ALL_STATES = ["choose_path", "unsupported_browser", "connecting", "probing", "plan_ready", "flashing", "reading_board", "testing", "local_setup", "sending_local", "checking_home", "home_wifi", "joining_home", "signing_in", "creating_session", "binding", "choosing_wifi", "sending", "waiting_for_board", "checking_claim", "checking_account", "checking_days", "naming", "saving_habit", "finalizing", "done", "failed"];
 const draw = (name, extra) => m.pageRules.boardPicture(name, facts(extra));
 const at = (pixels) => pixels.map(({ col, row }) => `${row},${col}`).sort();
 const MARK = ["3,12", "4,11", "4,9", "5,10"];

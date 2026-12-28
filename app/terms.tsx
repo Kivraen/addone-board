@@ -7,7 +7,7 @@ import { ADDONE_LEGAL_LAST_UPDATED_LABEL } from "@/constants/legal";
 export default function TermsRoute() {
   return (
     <LegalPage
-      fallbackHref="/profile"
+      fallbackHref="/settings"
       intro="These terms govern your use of the AddOne app, the AddOne board, the website, and related services."
       title="Terms of use"
       updated={ADDONE_LEGAL_LAST_UPDATED_LABEL}
@@ -64,7 +64,7 @@ export default function TermsRoute() {
           <LegalBodyCopy>
             All other emails are optional: board progress, habit tips, product news, first steps, and invitations to a
             survey. For a new account they are off until you turn them on. An older account keeps the
-            choice it had. You can change it any time in Profile {` > `}Email preferences, or with the unsubscribe or
+            choice it had. You can change it any time in Settings {` > `}General {` > `}Emails, or with the unsubscribe or
             manage-preferences links in the emails, which Brevo sends for us. Those
             preference links may remain valid long-term because they only manage optional AddOne email settings.
           </LegalBodyCopy>
@@ -218,7 +218,7 @@ export default function TermsRoute() {
             compliance, unpaid commerce obligations, or protection of the service and other users.
           </LegalBodyCopy>
           <LegalBodyCopy>
-            You can start account deletion from Profile {` > `}Support{` > `}Delete account in the app. If you cannot sign
+            You can start account deletion from Profile {` > `}Delete account in the app. If you cannot sign
             in, contact support@justadd.one from the email address tied to your AddOne account.
           </LegalBodyCopy>
           <LegalBodyCopy>

@@ -341,7 +341,7 @@ export interface SessionRefusalCopy {
 
 const SESSION_REFUSAL_FALLBACK: Record<SessionRefusalKind, Omit<SessionRefusalCopy, "kind">> = {
   account_registration_limit: {
-    message: "This account has added the most new boards it can for now.",
+    message: "This account has 5 boards already, or added too many new ones lately. Remove a board in its settings, or wait a few weeks.",
     title: "Board limit reached",
   },
   firmware_required: {
@@ -398,7 +398,8 @@ export function describeSessionRefusal(lastError?: string | null): SessionRefusa
   const serverText = (lastError ?? "").trim();
   return {
     kind,
-    message: serverText || fallback.message,
+    // The server says one thing for two limits; ours names what the person can do about either.
+    message: kind === "account_registration_limit" ? fallback.message : serverText || fallback.message,
     title: fallback.title,
   };
 }

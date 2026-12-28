@@ -22,6 +22,7 @@ export interface DemoBoard {
   anchorDate: string | null;
   dayLog: unknown;
   lastActivityAt: string;
+  isNew?: boolean;
 }
 
 export interface DemoPerson {
@@ -211,6 +212,14 @@ export function createDemoCommunity(options?: { joined?: boolean; status?: Commu
       boards: [simpleBoard(board(now, "board-sam-1", "Guitar practice", "rose", "public", 44, 18, 4, 3), 75)],
     },
     {
+      userId: "demo-maya",
+      handle: "mayabrooks",
+      displayName: "Maya Brooks",
+      avatarUrl: null,
+      status: "active",
+      boards: [{ ...board(now, "board-maya-1", "Walk after lunch", "classic", "public", 12, -1, 3, 0.5), isNew: true }],
+    },
+    {
       userId: "demo-leo",
       handle: "leomartin",
       displayName: "Leo Martin",
@@ -219,6 +228,7 @@ export function createDemoCommunity(options?: { joined?: boolean; status?: Commu
       boards: [
         board(now, "board-leo-1", "Cold shower", "ice", "public", 55, 8, 5, 4),
         board(now, "board-leo-2", "No sugar", "classic", "public", 66, 12, 6, 9),
+        board(now, "board-leo-3", "Read 20 pages", "rose", "public", 67, 15, 3, 10),
       ],
     },
     {

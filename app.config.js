@@ -80,7 +80,7 @@ module.exports = {
     name: variantConfig.name,
     slug: "addone-app",
     scheme: variantConfig.scheme,
-    version: "2.1.1",
+    version: "2.5.0",
     orientation: "default",
     userInterfaceStyle: "dark",
     icon: "./assets/branding/app-icon-rounded.png",
@@ -101,6 +101,8 @@ module.exports = {
       "@react-native-community/datetimepicker",
       "expo-image",
       "expo-updates",
+      // The words and the moment come from the server (send-notifications); nothing wakes the app.
+      ["expo-notifications", { mode: variant === "development" ? "development" : "production" }],
       [
         "expo-widgets",
         {

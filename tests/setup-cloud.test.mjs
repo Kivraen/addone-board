@@ -5,6 +5,7 @@ import test, { after, before } from "node:test";
 
 import { setupCsp, validateSetupConfig } from "../web/setup/config.mjs";
 import { loadWebSetupModules } from "./setup-web-loader.mjs";
+const codes = await import("../supabase/functions/_shared/sign-in-code.ts");
 
 // S6 pieces on their own: the tiny Supabase client (web/setup/src/supabase-lite.ts)
 // against the practice cloud, the cloud adapter (lib/setup/cloud.ts) against a
@@ -63,6 +64,20 @@ test("sign-in: a wrong code is told apart, the right one signs in, and tokens ne
   const rpcCall = requests.at(-1);
   assert.equal(rpcCall.headers.Authorization, "Bearer practice-access-1");
   assert.equal(rpcCall.headers.apikey, m.fakeCloud.PRACTICE_ANON_KEY);
+});
+
+test("sign-in: everybody's limit for code mails is told apart from this person's own tries", () => {
+  const kind = (message, status, code) => m.supabase.authErrorKind(new m.supabase.SupabaseError(message, status, code));
+  assert.equal(kind("email rate limit exceeded", 429, "over_email_send_rate_limit"), "mail_busy");
+  assert.equal(kind("Error sending confirmation email", 500, "unexpected_failure"), "mail_busy");
+  assert.equal(kind("Error sending magic link email", 500, "unexpected_failure"), "mail_busy");
+  assert.equal(kind(codes.USED_UP_TODAY, 429, "unknown"), "mail_used_up");
+  assert.equal(kind(codes.USED_UP_LONGER, 429, "unknown"), "mail_used_up");
+  assert.equal(kind(codes.NOT_SENT, 429, "unknown"), "mail_failed");
+  assert.match(m.supabase.authErrorText(new m.supabase.SupabaseError(codes.USED_UP_TODAY, 429, "unknown")), /used up\. Try again after \d+:00 [AP]M\. Your board/);
+  assert.equal(kind("For security purposes, you can only request this after 58 seconds.", 429, "over_email_send_rate_limit"), "rate_limited");
+  assert.equal(kind("Request rate limit reached", 429, "over_request_rate_limit"), "rate_limited");
+  assert.equal(kind("Internal Server Error", 500, null), "unavailable");
 });
 
 test("the wrong_code scenario refuses the first code whatever it is", async () => {
@@ -211,7 +226,9 @@ test("createSession: a new board gets the browser's zone; a set-up board names i
     claimToken: "a".repeat(36),
     sessionId: SESSION,
   });
-  assert.deepEqual(calls[0], [
+  // First how many boards the account has (the limit), then the session.
+  assert.deepEqual(calls[0], ["select", "devices", { select: "id,hardware_uid" }]);
+  assert.deepEqual(calls[1], [
     "rpc",
     "create_device_onboarding_session",
     { p_bootstrap_day_reset_time: "00:00:00", p_bootstrap_timezone: "America/Chicago", p_expected_device_id: null, p_flow_kind: "onboarding", p_hardware_profile_hint: "addone-v1" },
@@ -357,7 +374,7 @@ test("a set-up board outside the account fails before anything is sent, with not
   assert.equal(state.failure.retryTo, null);
   assert.deepEqual(effects, []);
   const copy = m.copy.failureMessage("owned_by_other_account", null, null);
-  assert.equal(copy.primary, "start_over");
+  assert.equal(copy.primary, "other_account");
 });
 
 test("a refused claim takes its reason from the session once it arrives", () => {
@@ -476,4 +493,130 @@ test("keeping the days fails when the answer about the board is cut off", async 
     url: m.fakeCloud.PRACTICE_URL,
   });
   await assert.rejects(m.cloud.createSetupCloud({ backend }).keepDays(SESSION), (error) => m.supabase.authErrorKind(error) === "offline");
+});
+
+test("createSession: a sixth board is refused before anything is sent; one of the five is not", async () => {
+  const uids = Array.from({ length: 5 }, (_, index) => ({ hardware_uid: `board-${index}`, id: `id-${index}` }));
+  const full = recordingBackend({ create_device_onboarding_session: created, "select:devices": () => uids });
+  const cloud = m.cloud.createSetupCloud({ backend: full.backend });
+  await assert.rejects(cloud.createSession("onboarding", { hardwareUid: UID }), (error) => error.reason === "board_limit");
+  assert.equal(full.calls.some(([kind]) => kind === "rpc"), false, "no session is made");
+  await cloud.createSession("onboarding", { hardwareUid: "board-2" });
+
+  const four = recordingBackend({ create_device_onboarding_session: created, "select:devices": () => uids.slice(1) });
+  await m.cloud.createSetupCloud({ backend: four.backend }).createSession("onboarding", { hardwareUid: UID });
+  // Neither is a habit in the app: it has no board.
+  const app = recordingBackend({ create_device_onboarding_session: created, "select:devices": () => [...uids.slice(1), { hardware_uid: "app-habit:1", id: "id-app" }] });
+  await m.cloud.createSetupCloud({ backend: app.backend }).createSession("onboarding", { hardwareUid: UID });
+
+  // Without an answer the cloud decides, as before.
+  const silent = recordingBackend({
+    create_device_onboarding_session: created,
+    "select:devices": () => {
+      throw Object.assign(new Error("Failed to fetch"), { status: 0 });
+    },
+  });
+  await m.cloud.createSetupCloud({ backend: silent.backend }).createSession("onboarding", { hardwareUid: UID });
+});
+
+test("restoreDays: a new, empty board takes the habit started in the app; one that may have days keeps them", async () => {
+  const boardId = "aaaaaaaa-2222-4333-8444-555555555555";
+  const deviceId = "bbbbbbbb-2222-4333-8444-555555555555";
+  const noDays = Array.from({ length: 21 }, () => Array.from({ length: 7 }, () => false));
+  const joined = "2026-12-26T10:00:00Z";
+  const report = (more = {}) => [{ board_days: noDays, created_at: "2026-12-26T10:00:03Z", day_log: { bits: "0".repeat(42), end: "2026-12-26", n: 168 }, ...more }];
+  const handlers = (habit, reports = report) => ({
+    "select:device_onboarding_sessions": () => [{ claimed_at: joined, device_id: deviceId, status: "claimed" }],
+    "select:device_runtime_snapshots": () => reports(),
+    "select:devices": (query) => (query.in_app ? habit() : [{ id: deviceId, recovery_state: "ready" }]),
+  });
+  const names = (calls) => calls.filter(([kind]) => kind === "rpc").map(([, name]) => name);
+
+  const moved = recordingBackend(handlers(() => [{ board_id: boardId }]));
+  assert.equal(await m.cloud.createSetupCloud({ backend: moved.backend }).restoreDays(SESSION), "app");
+  assert.deepEqual(names(moved.calls), ["move_app_habit_to_board", "complete_device_onboarding_session"]);
+  const { p_request_id: _request, ...args } = moved.calls.find(([, name]) => name === "move_app_habit_to_board")[2];
+  assert.deepEqual(args, { p_replaces_days: false, p_source_board_id: boardId, p_target_device_id: deviceId });
+
+  const asked = recordingBackend(handlers(() => [{ board_id: boardId }]));
+  assert.equal(await m.cloud.createSetupCloud({ backend: asked.backend }).restoreDays(SESSION, { ask: true }), false);
+  assert.deepEqual(names(asked.calls), []);
+
+  // The board says itself whether it holds days. A move would replace them.
+  const oneDay = noDays.map((week, row) => (row === 3 ? [true, ...week.slice(1)] : week));
+  for (const more of [{ board_days: oneDay }, { day_log: { bits: `${"0".repeat(41)}8`, end: "2026-12-26", n: 168 } }, { day_log: "?" }, { board_days: null }]) {
+    const full = recordingBackend(handlers(() => [{ board_id: boardId }], () => report(more)));
+    assert.equal(await m.cloud.createSetupCloud({ backend: full.backend }).restoreDays(SESSION), false);
+    assert.deepEqual(names(full.calls), []);
+  }
+
+  // What it reported before it joined says nothing: wait for the next report, but not forever.
+  let asks = 0;
+  const waits = [];
+  const sleep = async (ms) => void waits.push(ms);
+  const early = () => report({ created_at: "2026-12-26T09:59:59Z" });
+  const late = recordingBackend(handlers(() => [{ board_id: boardId }], () => ((asks += 1) < 4 ? (asks === 1 ? [] : early()) : report())));
+  assert.equal(await m.cloud.createSetupCloud({ backend: late.backend, sleep }).restoreDays(SESSION), "app");
+  assert.equal(waits.length, 3);
+  waits.length = 0;
+  const silent = recordingBackend(handlers(() => [{ board_id: boardId }], early));
+  assert.equal(await m.cloud.createSetupCloud({ backend: silent.backend, sleep }).restoreDays(SESSION), false);
+  assert.equal(waits.reduce((sum, ms) => sum + ms, 0), 20_000);
+  assert.deepEqual(names(silent.calls), []);
+
+  // Nobody started one, or the server doesn't know them yet: the habit step comes as always.
+  for (const habit of [() => [], () => { throw Object.assign(new Error("column devices.in_app does not exist"), { code: "42703", status: 400 }); }]) {
+    const none = recordingBackend(handlers(habit));
+    assert.equal(await m.cloud.createSetupCloud({ backend: none.backend }).restoreDays(SESSION), false);
+    assert.deepEqual(names(none.calls), []);
+  }
+
+  // The server refused, or only its answer got lost: the board itself says which.
+  for (const [carries, answer, sent] of [[boardId, "app", ["move_app_habit_to_board", "complete_device_onboarding_session"]], ["its-own", false, ["move_app_habit_to_board"]]]) {
+    const unsure = recordingBackend({
+      ...handlers(() => [{ board_id: boardId }]),
+      move_app_habit_to_board: () => {
+        throw Object.assign(new Error("Failed to fetch"), { status: 0 });
+      },
+      "select:devices": (query) => (query.in_app ? [{ board_id: boardId }] : query.select === "board_id" ? [{ board_id: carries }] : [{ id: deviceId, recovery_state: "ready" }]),
+    });
+    assert.equal(await m.cloud.createSetupCloud({ backend: unsure.backend }).restoreDays(SESSION), answer);
+    assert.deepEqual(names(unsure.calls), sent);
+  }
+
+  // The connection is gone for a moment: the board is asked again, and never named anew while it carries the habit.
+  for (const [fails, answer] of [[3, "app"], [Infinity, false]]) {
+    let checks = 0;
+    waits.length = 0;
+    const gone = recordingBackend({
+      ...handlers(() => [{ board_id: boardId }]),
+      move_app_habit_to_board: () => {
+        throw Object.assign(new Error("Failed to fetch"), { status: 0 });
+      },
+      "select:devices": (query) => {
+        if (query.in_app) return [{ board_id: boardId }];
+        if (query.select !== "board_id") return [{ id: deviceId, recovery_state: "ready" }];
+        checks += 1;
+        if (checks <= fails) throw Object.assign(new Error("Failed to fetch"), { status: 0 });
+        return [{ board_id: boardId }];
+      },
+    });
+    assert.equal(await m.cloud.createSetupCloud({ backend: gone.backend, sleep }).restoreDays(SESSION), answer);
+    assert.equal(checks, 4);
+    assert.equal(waits.length, 3);
+  }
+
+  // The move went through and the end of setup didn't: trying again doesn't move twice.
+  let ends = 0;
+  const lost = recordingBackend({
+    ...handlers(() => [{ board_id: boardId }]),
+    complete_device_onboarding_session: () => {
+      ends += 1;
+      if (ends === 1) throw Object.assign(new Error("Failed to fetch"), { status: 0 });
+    },
+  });
+  const cloud = m.cloud.createSetupCloud({ backend: lost.backend });
+  await assert.rejects(cloud.restoreDays(SESSION));
+  assert.equal(await cloud.restoreDays(SESSION), "app");
+  assert.equal(names(lost.calls).filter((name) => name === "move_app_habit_to_board").length, 1);
 });

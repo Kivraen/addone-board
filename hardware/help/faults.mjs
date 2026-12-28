@@ -77,7 +77,7 @@ export const TEST = {
   text: "**This is for a board that has been through [First power-on](power).** If you haven't done the checks there, do them first. Unplug the board, wait a few seconds and plug it in again, **with your hands off the button**. Watch the middle of the lights. Every start shows four lights for about a second, one after the other:",
   picture: "start",
   points: [
-    "**They look like this:** the supply, the ESP32, its software, the data wire and the direction of the panel are all fine. If it is dark afterwards, the board only has nothing to show yet.",
+    "**They look like this:** the supply, the ESP32, its software, the data wire and the direction of the panel are all fine. From firmware 2.2.3 on, a board without a marked day shows white lights and the logo for about 6 seconds after them. That is normal. If it is dark afterwards, the board only has nothing to show yet.",
     "**Nothing lights up:** go to [The lights stay dark](see:dark).",
     "**Your days show, but some or all of the four are missing:** go to [Some lights stay dark](see:part).",
     "**They are in another place, order or colour:** go to [The picture is upside down, mirrored or scattered](see:place) or [The colours or the brightness are wrong](see:colors).",
@@ -96,7 +96,7 @@ export const GROUPS = [
         card: "dark",
         say: "First do the [ten-second test](see:test). Watch closely, because a new board is dim.",
         causes: [
-          { cause: "The four start lights appear, and then it is dark: nothing is broken.", check: "The start lights prove that power and data reach the panel. A new board has no days yet, so it has nothing to show.", fix: "Press the button once. Today's light comes on, in the left column in Goal mode.", proof: "seen" },
+          { cause: "The four start lights appear, and then it is dark: nothing is broken.", check: "From firmware 2.2.3 on, a start animation can play in between. The start lights prove that power and data reach the panel. A new board has no days yet, so it has nothing to show.", fix: "Press the button once. Today's light comes on, in the left column in Goal mode.", proof: "seen" },
           { cause: "You are on USB and the plugs of wires 5, 6 and 7 are still off: nothing is broken.", check: "The panel has no power then. It stays dark during the whole setup of a new build.", fix: "Finish the setup, and then follow [First power-on](power).", proof: "worked out" },
           { cause: "You are on USB, and the ESP32 has no light either.", check: "Most ESP32 boards have a small red light that is on while they have power.", fix: "It is probably the cable. Go to [The computer doesn't find the board](see:port).", proof: "source", source: "https://learn.adafruit.com/resistor-fixer-case" },
           { cause: "The software is not on the ESP32 yet.", check: "You never got to the end of the [setup page](setup), where it says that your board is ready.", fix: "Take the supply out of the wall, plug in USB and let the page install it.", proof: "software" },
@@ -163,7 +163,7 @@ export const GROUPS = [
         id: "restarts",
         title: "The board keeps restarting",
         card: "start",
-        say: "The four start lights come back by themselves. Once, after an update or a setup, is normal. It isn't an update by itself: those only start when you tap Install.",
+        say: "The four start lights come back by themselves. Once, after an update or a setup, is normal. An update can also install by itself. It restarts the board once, or twice if the board goes back to its old version.",
         causes: [
           { cause: "It happens when you press the button.", check: "It never happens without a press.", fix: "Go to [Pressing the button restarts the board](see:press).", proof: "worked out" },
           { cause: "It is on USB, and the computer gives too little power.", check: "The computer may warn about it. It happens more when many lights are on.", fix: "Use a USB port of the computer itself, not a hub, and a short cable. If it goes on, take USB out, and then take the panel's three plugs (**5V**, **GND** and **GPIO 5**) off, as [the guide describes](usb). They must touch nothing while they are off.", proof: "worked out" },
@@ -273,7 +273,7 @@ export const GROUPS = [
           { cause: "\"This board is not supported\"", check: "The metal box must say ESP32, without S2, S3, C3 or C6, and it needs 4 MB of memory.", fix: "Get a classic ESP32, such as the one in the parts list.", proof: "software" },
           { cause: "\"We could not read the board\", \"Writing the firmware failed\" or \"The connection is unreliable\"", check: "Something disturbs the connection: a long or bad cable, a hub, or a plug on the pins **RX0** or **TX0**, which USB uses too.", fix: "Use a short cable in the computer's own port. Unplug, and check that nothing sits on RX0 and TX0: they are right beside D21 and D22, where the clock belongs. Trying again is safe.", proof: "worked out" },
           { cause: "\"The board did not answer\"", check: "The software is on it, but it doesn't talk to the page.", fix: "Unplug USB, wait a few seconds, plug it in and try again. Still silent: another cable, then install again.", proof: "software" },
-          { cause: "\"This board belongs to another account\"", check: "Somebody set it up before, or you used another email.", fix: "Sign in with the email it was set up with. If it was somebody else's, [they can remove it in the app](given), or you choose **Start fresh**, which erases it.", proof: "software" },
+          { cause: "\"This board belongs to another account\"", check: "Somebody set it up before, or you used another email.", fix: "Click **Use another email** and sign in with the one it was set up with. If it was somebody else's, [they can remove it in the app](given), or you choose **Start fresh**, which erases it.", proof: "software" },
           { cause: "\"This board's storage is damaged\"", check: "The board can't read its own memory.", fix: "Start over and choose to erase the board.", proof: "software" },
           { cause: "\"The board found no clock chip\"", check: "Is the clock not wired yet? Then this is fine.", fix: "Unplug USB, and check wires 10 to 13 as in [An orange exclamation mark](see:mark).", proof: "simulated" },
           { cause: "\"New boards are paused\" or \"have to wait\"", check: "This comes from our server, not from your board.", fix: "Try again another day. Until then, the board works [without an account](https://justadd.one/setup/).", proof: "software" },

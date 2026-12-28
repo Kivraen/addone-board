@@ -304,7 +304,7 @@ select pg_temp.assert(:'direct_33' not like '%' || :'dev_x' || '%', 'the error r
 
 -- Delivered still counts; applied, failed or cancelled frees the slot.
 update public.device_commands set status = 'delivered', delivered_at = now()
-where id = (select id from public.device_commands where device_id = :'dev_x' order by requested_at limit 1);
+where id = (select id from public.device_commands where device_id = :'dev_x' and status = 'queued' limit 1);
 select pg_temp.owner_insert(:'dev_x', 34) as after_delivered \gset
 select pg_temp.assert(:'after_delivered' like '%too many commands waiting%', 'a delivered command did not count as unfinished');
 update public.device_commands set status = 'applied', applied_at = now()

@@ -1,3 +1,4 @@
+import { boardLabels } from "@/lib/owned-boards";
 import { AddOneDevice, DeviceOnboardingSession } from "@/types/addone";
 
 export function preferredRecoveryRestoreStrategy(params: {
@@ -22,6 +23,8 @@ export interface ReplacementRestoreCandidate {
   boardName: string;
   deviceId: string;
   deviceName: string;
+  /** The habit was kept in the app until now: no old board leaves the account. */
+  inApp: boolean;
 }
 
 export function listReplacementRestoreCandidates(devices: AddOneDevice[], targetDeviceId?: string | null) {
@@ -29,6 +32,8 @@ export function listReplacementRestoreCandidates(devices: AddOneDevice[], target
     return [] as ReplacementRestoreCandidate[];
   }
 
+  // Two boards can have the same habit, and picking the wrong one here loses days.
+  const labels = boardLabels(devices);
   const candidates = new Map<string, ReplacementRestoreCandidate>();
 
   for (const device of devices) {
@@ -42,9 +47,10 @@ export function listReplacementRestoreCandidates(devices: AddOneDevice[], target
 
     candidates.set(device.boardId, {
       boardId: device.boardId,
-      boardName: device.name,
+      boardName: labels[device.id],
       deviceId: device.id,
       deviceName: device.name,
+      inApp: device.inApp === true,
     });
   }
 

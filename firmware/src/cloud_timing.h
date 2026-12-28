@@ -29,6 +29,9 @@ constexpr uint32_t kTlsHandshakeTimeoutS = 10;
 constexpr uint32_t kTaskWatchdogS = 30;
 // One wait for response bytes (HTTPClient::setTimeout).
 constexpr uint32_t kHttpReadTimeoutMs = 8000;
+// A whole call, from the name to the last byte. The framework waits for the
+// rest of an answer as long as the connection stands, which can be hours.
+constexpr uint32_t kHttpsCallLimitMs = 45000;
 // The framework's DNS wait (WiFiGenericClass::hostByName), not settable.
 constexpr uint32_t kDnsWaitMs = 4000;
 // A dirty runtime snapshot is tried again this often while it has not landed.
@@ -43,7 +46,8 @@ constexpr bool roomForTls(uint32_t freeBytes, uint32_t largestBlock) {
   return freeBytes >= kTlsOpenBytes && largestBlock >= kTlsBufferBytes;
 }
 
-// Longest one failing HTTPS call can block the sync task.
+// Longest one HTTPS call without an answer can block the sync task. An answer
+// that begins and then stops ends at kHttpsCallLimitMs.
 constexpr uint32_t worstCaseHttpsCallMs() {
   return kDnsWaitMs + kTcpConnectTimeoutMs + kTlsHandshakeTimeoutS * 1000UL + kHttpReadTimeoutMs;
 }

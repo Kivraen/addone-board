@@ -1,7 +1,8 @@
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { usePreventRemove } from "expo-router/react-navigation";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, Text, useWindowDimensions, View, type GestureResponderEvent } from "react-native";
+import ColorPicker, { HueSlider, Panel1 } from "reanimated-color-picker";
 
 import { StudioAction, StudioBack, StudioHeader } from "@/components/app/studio-controls";
 import { PieceBoard } from "@/components/art/art-board";
@@ -14,7 +15,7 @@ import { useDrawings, useTryOnBoard } from "@/hooks/use-board-art";
 import { useSwipeBackLock } from "@/hooks/use-swipe-back-lock";
 import { useWebUnsavedGuard } from "@/hooks/use-web-unsaved-guard";
 import { TRY_MS } from "@/lib/board-art/after-checkin";
-import { DRAWING_COLOR_NAMES, DRAWING_COLORS, drawingData, drawLine, EMPTY_DRAWING, fillFrom, newDrawingId, type Light } from "@/lib/board-art/drawing";
+import { adjustColor, DRAWING_COLOR_NAMES, DRAWING_COLORS, drawingData, drawLine, EMPTY_DRAWING, fillFrom, newDrawingId, nextDrawingName, sameColors, type Light } from "@/lib/board-art/drawing";
 import { withAlpha } from "@/lib/color";
 import { artPath } from "@/lib/device-routes";
 import { showDialog, showToast } from "@/lib/dialog";
@@ -40,7 +41,7 @@ const GridLight = memo(function GridLight({ color, size }: { color: string; size
 });
 
 /** The lights to draw on, with a finger or a mouse. */
-function Grid({ lights, onEnd, onStart, onTouch, view }: { lights: string; onEnd: () => void; onStart: (light: Light) => void; onTouch: (light: Light) => void; view: (typeof VIEWS)[number] }) {
+function Grid({ colors, lights, onEnd, onStart, onTouch, view }: { colors: readonly string[]; lights: string; onEnd: () => void; onStart: (light: Light) => void; onTouch: (light: Light) => void; view: (typeof VIEWS)[number] }) {
   const [width, setWidth] = useState(0);
   const size = width / view.shown;
   const lightAt = ({ nativeEvent }: GestureResponderEvent): Light => ({
@@ -64,7 +65,7 @@ function Grid({ lights, onEnd, onStart, onTouch, view }: { lights: string; onEnd
         ? Array.from({ length: ROWS }, (_, row) => (
             <View key={row} pointerEvents="none" style={{ flexDirection: "row" }}>
               {Array.from({ length: view.shown }, (_, at) => (
-                <GridLight color={DRAWING_COLORS[Number.parseInt(lights[row * COLS + view.first + at], 16)]} key={at} size={size} />
+                <GridLight color={colors[Number.parseInt(lights[row * COLS + view.first + at], 16)]} key={at} size={size} />
               ))}
             </View>
           ))
@@ -73,10 +74,10 @@ function Grid({ lights, onEnd, onStart, onTouch, view }: { lights: string; onEnd
   );
 }
 
-function Swatch({ index, onPress, selected }: { index: number; onPress: () => void; selected: boolean }) {
+function Swatch({ color, index, onPress, selected }: { color: string; index: number; onPress: () => void; selected: boolean }) {
   return (
     <Pressable
-      accessibilityLabel={index === 0 ? "Eraser" : DRAWING_COLOR_NAMES[index]}
+      accessibilityLabel={index === 0 ? "Eraser" : color === DRAWING_COLORS[index] ? DRAWING_COLOR_NAMES[index] : `Your color ${color}`}
       accessibilityRole="radio"
       accessibilityState={{ checked: selected }}
       aria-checked={selected}
@@ -97,8 +98,10 @@ function Swatch({ index, onPress, selected }: { index: number; onPress: () => vo
         <View
           style={{
             alignItems: "center",
-            backgroundColor: index === 0 ? withAlpha(c.textPrimary, 0.1) : DRAWING_COLORS[index],
+            backgroundColor: index === 0 ? withAlpha(c.textPrimary, 0.1) : color,
+            borderColor: withAlpha(c.textPrimary, 0.16),
             borderRadius: 14,
+            borderWidth: 1,
             height: 28,
             justifyContent: "center",
             width: 28,
@@ -112,6 +115,9 @@ function Swatch({ index, onPress, selected }: { index: number; onPress: () => vo
 }
 
 function Tool({ disabled, label, onPress, selected }: { disabled?: boolean; label: string; onPress: () => void; selected?: boolean }) {
+  const { height, width } = useWindowDimensions();
+  // A browser cuts a word that is too long, where the iPhone app makes it smaller. With little room a longer word gets more of it.
+  const tight = process.env.EXPO_OS === "web" && (width < 350 || (width > height && width < 700) || (isWideWebLayout(width) && width < 1040));
   return (
     <Pressable
       accessibilityLabel={label}
@@ -123,15 +129,38 @@ function Tool({ disabled, label, onPress, selected }: { disabled?: boolean; labe
         alignItems: "center",
         backgroundColor: selected ? c.control : withAlpha(c.textPrimary, 0.09),
         borderRadius: 18,
-        flex: 1,
+        flexBasis: tight ? "auto" : 0,
+        flexGrow: 1,
+        flexShrink: 1,
         justifyContent: "center",
         minHeight: 36,
-        paddingHorizontal: 6,
+        paddingHorizontal: tight ? 2 : 6,
         opacity: disabled ? 0.4 : pressed ? 0.7 : 1,
       })}
     >
-      <Text adjustsFontSizeToFit minimumFontScale={0.6} numberOfLines={1} style={{ color: selected ? c.textInverse : c.textPrimary, fontSize: 15, fontWeight: "500", letterSpacing: -0.2 }}>{label}</Text>
+      <Text adjustsFontSizeToFit minimumFontScale={0.6} numberOfLines={1} style={{ color: selected ? c.textInverse : c.textPrimary, fontSize: tight ? 14 : 15, fontWeight: "500", letterSpacing: -0.2 }}>{label}</Text>
     </Pressable>
+  );
+}
+
+const HUE_BAR = 25;
+/** Makes one of the colors into any other. The board above shows it at once. */
+function Mixer({ height, onChange, onEnd, value }: { height: number; onChange: (hex: string) => void; onEnd: (hex: string) => void; value: string }) {
+  return (
+    <ColorPicker
+      adaptSpectrum
+      boundedThumb
+      onChangeJS={({ hex }) => onChange(hex)}
+      onCompleteJS={({ hex }) => onEnd(hex)}
+      style={{ gap: 14 }}
+      thumbAnimationDuration={0}
+      thumbScaleAnimationDuration={120}
+      thumbSize={26}
+      value={value}
+    >
+      <Panel1 style={{ borderRadius: 18, height: Math.max(130, height - 14 - HUE_BAR), width: "100%" }} />
+      <HueSlider adaptSpectrum={false} sliderThickness={HUE_BAR} style={{ borderRadius: 14, width: "100%" }} />
+    </ColorPicker>
   );
 }
 
@@ -141,11 +170,25 @@ export function DrawScreen() {
   const router = useRouter();
   const { height, width } = useWindowDimensions();
   const wide = isWideWebLayout(width);
+  // The smallest phones have no room for the board and an enlarged half.
+  const small = !wide && height < 740;
+  // A phone held sideways, or a window as low as one: the lights are beside the colors, and there is no second board.
+  const low = width > height && height < (wide ? 480 : 600);
+  const hidesBoard = low || (!wide && height < 600);
+  // This page can't scroll, a finger draws on it. So the lights are never higher than the room they have.
+  const gridRoom = low ? height - 150 : wide ? height - 320 : null;
   const { id } = useLocalSearchParams<{ id?: string }>();
   const { drawings, removeDrawing, saveDrawing } = useDrawings();
   const [saved] = useState(() => drawings.find((drawing) => drawing.id === id) ?? null);
   const [lights, setLights] = useState(saved?.lights ?? EMPTY_DRAWING);
-  const [history, setHistory] = useState<string[]>([]);
+  // A new drawing starts with the colors of the last one: somebody who made a brown wants it again.
+  const [colorsAtStart] = useState<readonly string[]>(() => (saved ? saved.colors : drawings[0]?.colors) ?? DRAWING_COLORS);
+  const [colors, setColors] = useState(colorsAtStart);
+  const [gridHeight, setGridHeight] = useState(0);
+  const [mixing, setMixing] = useState(false);
+  /** Where the mixer stands. It moves by itself under a finger, so it hears of a color only after that. */
+  const [mixed, setMixed] = useState(colorsAtStart[3]);
+  const [history, setHistory] = useState<{ colors: readonly string[]; lights: string }[]>([]);
   const [color, setColor] = useState(3);
   const [filling, setFilling] = useState(false);
   const [view, setView] = useState(0);
@@ -155,6 +198,8 @@ export function DrawScreen() {
 
   // Between two touches of one stroke there may be no new render.
   const now = useRef(lights);
+  const nowColors = useRef(colors);
+  const mixingNow = useRef(false);
   const stroke = useRef<{ color: number; last: Light } | null>(null);
   const show = (next: string) => {
     now.current = next;
@@ -162,8 +207,28 @@ export function DrawScreen() {
   };
   const remember = () => {
     // Read here: React may run the update only after the next light is drawn.
-    const before = now.current;
+    const before = { colors: nowColors.current, lights: now.current };
     setHistory((states) => [...states.slice(-49), before]);
+  };
+
+  const showColors = (next: readonly string[]) => {
+    nowColors.current = next;
+    setColors(next);
+    setMixed(next[color]);
+  };
+  const mix = (hex: string) => {
+    const next = adjustColor(nowColors.current, color, hex);
+    if (next === nowColors.current) return;
+    // One step back for one move of the finger.
+    if (!mixingNow.current) remember();
+    mixingNow.current = true;
+    nowColors.current = next;
+    setColors(next);
+  };
+  const choose = (index: number) => {
+    setColor(index);
+    setMixed(nowColors.current[index]);
+    if (index === 0) setMixing(false);
   };
 
   const start = (light: Light) => {
@@ -183,7 +248,7 @@ export function DrawScreen() {
   };
 
   const empty = lights === EMPTY_DRAWING;
-  const changed = lights !== (saved?.lights ?? EMPTY_DRAWING);
+  const changed = lights !== (saved?.lights ?? EMPTY_DRAWING) || !sameColors(colors, colorsAtStart);
   const goBack = () => (router.canGoBack() ? router.back() : router.replace(artPath(device.id)));
   const latestGoBack = useRef(goBack);
   latestGoBack.current = goBack;
@@ -202,10 +267,7 @@ export function DrawScreen() {
   }, [leaving]);
 
   const save = () => {
-    const taken = new Set(drawings.map(({ name }) => name));
-    let number = 1;
-    while (taken.has(`Drawing ${number}`)) number += 1;
-    saveDrawing({ id: newDrawingId(Date.now()), lights, name: saved?.name ?? `Drawing ${number}` }, saved?.id ?? null);
+    saveDrawing({ ...(sameColors(colors, DRAWING_COLORS) ? {} : { colors }), id: newDrawingId(Date.now()), lights, name: saved?.name ?? nextDrawingName(drawings) }, saved?.id ?? null);
     setLeaving(true);
   };
   const remove = () =>
@@ -220,10 +282,12 @@ export function DrawScreen() {
         text: "Delete",
       },
     ]);
-  const piece = useMemo(() => ({ data: drawingData(lights), id: "my-try", name: "Drawing" }), [lights]);
+  const piece = useMemo(() => ({ data: drawingData(lights, colors), id: "my-try", name: "Drawing" }), [colors, lights]);
+  const shown = useDeferredValue(piece);
   const tryIt = () => {
     if (demo || !reachable) {
-      showToast(demo ? "On a real board this plays for 10 seconds" : "Your board is offline");
+      if (demo) showToast("On a real board this plays for 10 seconds");
+      else showToast("Your board is offline", "error");
       return;
     }
     setTrying(true);
@@ -236,58 +300,117 @@ export function DrawScreen() {
     );
   };
 
-  const board = <PieceBoard moving={false} piece={piece} />;
-  const editor = (
-    <View style={{ gap: 14 }}>
-      <View style={{ flexDirection: "row", gap: 8 }}>
-        {VIEWS.map(({ label }, index) => (
-          <Tool key={label} label={label} onPress={() => setView(index)} selected={view === index} />
-        ))}
-      </View>
-      <Grid
-        lights={lights}
-        onEnd={() => {
-          stroke.current = null;
-        }}
-        onStart={start}
-        onTouch={touch}
-        view={VIEWS[view]}
-      />
+  const board = <PieceBoard moving={false} piece={shown} />;
+  const canvas = (
+    <>
+      {mixing ? (
+        <Mixer
+          // As high as what it stands in for, so that the colors under it stay where they are.
+          height={small && view > 0 && !hidesBoard ? 0 : gridHeight}
+          onChange={mix}
+          onEnd={(hex) => {
+            mix(hex);
+            mixingNow.current = false;
+            setMixed(nowColors.current[color]);
+          }}
+          value={mixed}
+        />
+      ) : (
+        <View onLayout={({ nativeEvent }) => setGridHeight(nativeEvent.layout.height)} style={{ gap: 14 }}>
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            {VIEWS.map(({ label }, index) => (
+              <Tool key={label} label={label} onPress={() => setView(index)} selected={view === index} />
+            ))}
+          </View>
+          <View style={{ alignSelf: "center", maxWidth: gridRoom ? Math.round((gridRoom * VIEWS[view].shown) / ROWS) : undefined, width: "100%" }}>
+            <Grid
+              colors={colors}
+              lights={lights}
+              onEnd={() => {
+                stroke.current = null;
+              }}
+              onStart={start}
+              onTouch={touch}
+              view={VIEWS[view]}
+            />
+          </View>
+        </View>
+      )}
+    </>
+  );
+  const tools = (
+    <>
       <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
-        {DRAWING_COLORS.map((_, index) => (
-          <Swatch index={index} key={index} onPress={() => setColor(index)} selected={color === index} />
+        {colors.map((one, index) => (
+          <Swatch color={one} index={index} key={index} onPress={() => choose(index)} selected={color === index} />
         ))}
       </View>
       <View style={{ flexDirection: "row", gap: 8 }}>
-        <Tool label="Fill" onPress={() => setFilling(!filling)} selected={filling} />
+        <Tool disabled={color === 0} label={mixing ? "Done" : "Adjust"} onPress={() => setMixing(!mixing)} selected={mixing} />
+        {mixing ? (
+          <Tool
+            disabled={colors[color] === DRAWING_COLORS[color]}
+            label="Reset color"
+            onPress={() => {
+              remember();
+              showColors(adjustColor(nowColors.current, color, DRAWING_COLORS[color]));
+            }}
+          />
+        ) : (
+          <Tool label="Fill" onPress={() => setFilling(!filling)} selected={filling} />
+        )}
         <Tool
           disabled={history.length === 0}
           label="Undo"
           onPress={() => {
-            show(history[history.length - 1]);
+            const before = history[history.length - 1];
+            show(before.lights);
+            showColors(before.colors);
             setHistory(history.slice(0, -1));
           }}
         />
-        <Tool
-          disabled={empty}
-          label="Clear"
-          onPress={() => {
-            remember();
-            show(EMPTY_DRAWING);
-          }}
-        />
-        {saved ? <Tool label="Delete" onPress={remove} /> : null}
+        {mixing ? null : (
+          <Tool
+            disabled={empty}
+            label="Clear"
+            onPress={() => {
+              remember();
+              show(EMPTY_DRAWING);
+            }}
+          />
+        )}
+        {saved && !mixing ? <Tool label="Delete" onPress={remove} /> : null}
       </View>
-    </View>
+    </>
   );
   const action = <StudioAction disabled={empty || !changed} label="Save" onPress={save} />;
   const tryButton = <Button disabled={trying || empty} label={trying ? "On your board" : "Try on board"} onPress={tryIt} tone="secondary" />;
+  const heading = (
+    <View style={{ alignItems: "center", flexDirection: "row", gap: 12, minHeight: 44 }}>
+      <StudioBack onPress={goBack} />
+      <Text accessibilityRole="header" style={{ flex: 1, color: c.textPrimary, fontSize: 20, lineHeight: 26, fontWeight: "600", letterSpacing: -0.4 }}>
+        Draw
+      </Text>
+      {action}
+    </View>
+  );
 
   return (
     <>
       <Stack.Screen options={{ headerShown: false }} />
-      <ScreenView bottomInset={0} contentMaxWidth={wide ? 1360 : theme.layout.narrowContentWidth} style={wide ? { paddingHorizontal: 40 - theme.layout.pagePadding, paddingTop: 18 } : undefined}>
-        {wide ? (
+      <ScreenView bottomInset={0} contentMaxWidth={wide || low ? 1360 : theme.layout.narrowContentWidth} style={wide && !low ? { paddingHorizontal: 40 - theme.layout.pagePadding, paddingTop: 18 } : undefined}>
+        {low ? (
+          <View style={{ flex: 1, gap: 10 }}>
+            {heading}
+            <View style={{ flex: 1, flexDirection: "row", gap: 24 }}>
+              <View style={{ flex: 1.2, minWidth: 0 }}>{canvas}</View>
+              <View style={{ flex: 1, gap: 14, minWidth: 0 }}>
+                {tools}
+                {tryButton}
+              </View>
+            </View>
+          </View>
+        ) : wide ? (
           <View style={{ gap: 24 }}>
             <StudioHeader action={action} left={<StudioBack onPress={goBack} />} title="Draw" />
             <View style={{ flexDirection: "row", gap: 48 }}>
@@ -295,21 +418,18 @@ export function DrawScreen() {
                 {board}
                 <View style={{ maxWidth: 220 }}>{tryButton}</View>
               </View>
-              <View style={{ flex: 1, minWidth: 0 }}>{editor}</View>
+              <View style={{ flex: 1, gap: 14, minWidth: 0 }}>
+                {canvas}
+                {tools}
+              </View>
             </View>
           </View>
         ) : (
           <View style={{ flex: 1, gap: 14 }}>
-            <View style={{ alignItems: "center", flexDirection: "row", gap: 12, minHeight: 44 }}>
-              <StudioBack onPress={goBack} />
-              <Text accessibilityRole="header" style={{ flex: 1, color: c.textPrimary, fontSize: 20, lineHeight: 26, fontWeight: "600", letterSpacing: -0.4 }}>
-                Draw
-              </Text>
-              {action}
-            </View>
-            {/* The smallest phones have no room for both: there the enlarged half takes its place. */}
-            {height < 740 && view > 0 ? null : board}
-            {editor}
+            {heading}
+            {hidesBoard || (small && view > 0 && !mixing) ? null : board}
+            {canvas}
+            {tools}
             <View style={{ flex: 1 }} />
             <View style={{ paddingBottom: 12 }}>{tryButton}</View>
           </View>

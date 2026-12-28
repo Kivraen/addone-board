@@ -11,7 +11,9 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AppErrorBoundary } from "@/components/app/app-error-boundary";
 import { BootOverlay, BootScreen } from "@/components/app/boot-screen";
 import { DialogHost } from "@/components/app/dialog-host";
+import { CaseColorSync } from "@/components/app/case-color-sync";
 import { HomeWidgetSync } from "@/components/app/home-widget-sync";
+import { NotificationSync } from "@/components/app/notification-sync";
 import { ScreenTracker } from "@/components/app/screen-tracker";
 import { StackMotion } from "@/components/app/stack-motion";
 import { WebFrame } from "@/components/app/web-frame";
@@ -90,6 +92,8 @@ function RootLayout() {
                     <Stack.Screen name="support" />
                     <Stack.Screen name="report-problem" />
                     <Stack.Screen name="email-preferences" />
+                    <Stack.Screen name="notifications" />
+                    <Stack.Screen name="cheers" />
                     <Stack.Screen name="account-deletion" />
                     <Stack.Screen
                       name="dialog"
@@ -106,7 +110,9 @@ function RootLayout() {
                 </WebFrame>
               </ThemeProvider>
               <ScreenTracker />
+              <CaseColorSync />
               <HomeWidgetSync />
+              <NotificationSync />
               <WebDocumentTitle />
               <DialogHost />
             </AppProviders>

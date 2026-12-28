@@ -32,7 +32,7 @@ export default function LicensesRoute() {
   }, []);
 
   return (
-    <CommunityScreen fallbackHref="/profile" title="Licenses">
+    <CommunityScreen fallbackHref="/settings" title="Licenses">
       <View style={{ gap: 32 }}>
         <LegalBodyCopy>
           {failed ? "The list couldn’t load. Check your connection and open this page again." : "AddOne uses these free fonts and programs. Thanks to everyone who made them."}

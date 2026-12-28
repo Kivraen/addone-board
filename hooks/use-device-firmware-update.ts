@@ -1,9 +1,11 @@
 import Constants from "expo-constants";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { queryOptions, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsFocused } from "expo-router/react-navigation";
+import { useEffect, useState } from "react";
 
 import { useAuth } from "@/hooks/use-auth";
 import { addOneQueryKeys } from "@/lib/addone-query-keys";
+import { isFirmwareUpdateRunning } from "@/lib/firmware-update-view";
 import { analytics } from "@/lib/observability";
 import {
   beginFirmwareUpdate,
@@ -20,23 +22,18 @@ import {
 // against the server's data allowance (Docs/ops/hosting-costs.md).
 const FIRMWARE_UPDATE_RUNNING_POLL_MS = 3_000;
 const FIRMWARE_UPDATE_IDLE_POLL_MS = 60_000;
-const RUNNING_STATES = new Set<string>([
-  "requested",
-  "downloading",
-  "downloaded",
-  "verifying",
-  "staged",
-  "rebooting",
-  "pending_confirm",
-]);
-
-export function isFirmwareUpdateRunning(state: string | null | undefined) {
-  return Boolean(state && RUNNING_STATES.has(state));
-}
+/** Where only the outcome matters, such as Profile: seldom, and never while the page is not in front. */
+const OVERVIEW_FRESH_MS = 10 * 60_000;
 const FIRMWARE_COMMAND_SETTLE_MS = 2_400;
 const FIRMWARE_COMMAND_POLL_MS = 400;
-const DEMO_RELEASE_ID = "fw-beta-20260327-05";
-const DEMO_RELEASE_VERSION = "2.2.0";
+const DEMO_RELEASE_ID = "fw-demo";
+const DEMO_OLD_VERSION = "2.2.1";
+const DEMO_RELEASE_VERSION = "2.2.2";
+// How a real update goes, faster. Each step with the second it ends.
+const DEMO_STEPS = [["requested", 3], ["downloading", 12], ["verifying", 16], ["rebooting", 22], ["pending_confirm", 30]] as const;
+const demoUpdateStartedAt = new Map<string, number>();
+// Several pages watch the same board; each finished update counts once.
+const countedCompletions = new Set<string>();
 
 function appVersion() {
   return Constants.expoConfig?.version?.trim() || null;
@@ -73,6 +70,9 @@ function demoFirmwareSummary(
   scenario?: DeviceFirmwareProofScenario | null,
 ): DeviceFirmwareUpdateSummary {
   const currentTimestamp = nowIso();
+  const startedAt = demoUpdateStartedAt.get(device.id);
+  const demoStep = startedAt === undefined ? undefined : DEMO_STEPS.find(([, end]) => Date.now() - startedAt < end * 1000);
+  if (startedAt !== undefined) scenario = demoStep ? "in-progress" : "succeeded";
   const baseSummary: DeviceFirmwareUpdateSummary = {
     availabilityReason: "up_to_date",
     availableRelease: null,
@@ -105,13 +105,13 @@ function demoFirmwareSummary(
         firmwareVersion: DEMO_RELEASE_VERSION,
         installPolicy: "user_triggered",
         minimumAppVersion: null,
-        minimumConfirmedFirmwareVersion: "2.1.3",
+        minimumConfirmedFirmwareVersion: DEMO_OLD_VERSION,
         releaseId: DEMO_RELEASE_ID,
       },
       canRequestUpdate: true,
-      confirmedReleaseId: "fw-beta-20260326-01",
-      currentFirmwareVersion: "2.1.3",
-      reportedFirmwareVersion: "2.1.3",
+      confirmedReleaseId: "fw-demo-old",
+      currentFirmwareVersion: DEMO_OLD_VERSION,
+      reportedFirmwareVersion: DEMO_OLD_VERSION,
       updateAvailable: true,
     };
   }
@@ -124,15 +124,15 @@ function demoFirmwareSummary(
         firmwareVersion: DEMO_RELEASE_VERSION,
         installPolicy: "user_triggered",
         minimumAppVersion: null,
-        minimumConfirmedFirmwareVersion: "2.1.3",
+        minimumConfirmedFirmwareVersion: DEMO_OLD_VERSION,
         releaseId: DEMO_RELEASE_ID,
       },
-      confirmedReleaseId: "fw-beta-20260326-01",
-      currentFirmwareVersion: "2.1.3",
-      currentState: "verifying",
+      confirmedReleaseId: "fw-demo-old",
+      currentFirmwareVersion: DEMO_OLD_VERSION,
+      currentState: demoStep?.[0] ?? "downloading",
       lastRequestedAt: currentTimestamp,
       otaStartedAt: currentTimestamp,
-      reportedFirmwareVersion: "2.1.3",
+      reportedFirmwareVersion: DEMO_OLD_VERSION,
       targetReleaseId: DEMO_RELEASE_ID,
       updateAvailable: false,
     };
@@ -146,20 +146,20 @@ function demoFirmwareSummary(
         firmwareVersion: DEMO_RELEASE_VERSION,
         installPolicy: "user_triggered",
         minimumAppVersion: null,
-        minimumConfirmedFirmwareVersion: "2.1.3",
+        minimumConfirmedFirmwareVersion: DEMO_OLD_VERSION,
         releaseId: DEMO_RELEASE_ID,
       },
       canRequestUpdate: true,
-      confirmedReleaseId: "fw-beta-20260326-01",
-      currentFirmwareVersion: "2.1.3",
+      confirmedReleaseId: "fw-demo-old",
+      currentFirmwareVersion: DEMO_OLD_VERSION,
       currentState: "failed_download",
       lastFailureCode: "network_timeout",
-      lastFailureDetail: "The board dropped off Wi-Fi before the download finished. Reconnect it, then try again.",
+      lastFailureDetail: "OTA artifact stream closed.",
       lastReportedAt: currentTimestamp,
       lastRequestedAt: currentTimestamp,
       otaCompletedAt: currentTimestamp,
       otaStartedAt: currentTimestamp,
-      reportedFirmwareVersion: "2.1.3",
+      reportedFirmwareVersion: DEMO_OLD_VERSION,
       targetReleaseId: DEMO_RELEASE_ID,
       updateAvailable: true,
     };
@@ -177,37 +177,66 @@ function demoFirmwareSummary(
   };
 }
 
+function firmwareSummaryQuery(device: AddOneDevice, access: { isCloudSignedIn: boolean; isDemo: boolean }, proofScenario: DeviceFirmwareProofScenario | null = null) {
+  const isSample = access.isDemo || proofScenario !== null;
+  return queryOptions({
+    enabled: isSample || access.isCloudSignedIn,
+    queryFn: () => (isSample ? demoFirmwareSummary(device, proofScenario) : fetchDeviceFirmwareUpdateSummary({ appVersion: appVersion(), deviceId: device.id })),
+    queryKey: addOneQueryKeys.deviceFirmwareUpdate(device.id, proofScenario),
+  });
+}
+
+function useFirmwareAccess() {
+  const { mode, status } = useAuth();
+  return { isCloudSignedIn: mode === "cloud" && status === "signedIn", isDemo: mode === "demo" };
+}
+
+/** What each board runs and whether something waits for it. Not a live view: that is useDeviceFirmwareUpdate. */
+export function useFirmwareOverview(boards: AddOneDevice[]) {
+  const access = useFirmwareAccess();
+  const focused = useIsFocused();
+  return useQueries({
+    queries: boards.map((board) => ({ ...firmwareSummaryQuery(board, access), staleTime: OVERVIEW_FRESH_MS })),
+    subscribed: focused,
+  });
+}
+
+/** The time, moving on while `ticking`, so that a page notices when nothing happens. */
+export function useNow(ticking: boolean) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    setNow(Date.now());
+    if (!ticking) return;
+    const timer = setInterval(() => setNow(Date.now()), 10_000);
+    return () => clearInterval(timer);
+  }, [ticking]);
+  return now;
+}
+
 export function useDeviceFirmwareUpdate(
   device: AddOneDevice,
   proofScenario?: DeviceFirmwareProofScenario | null,
 ) {
-  const { mode, status } = useAuth();
+  const access = useFirmwareAccess();
+  const { isCloudSignedIn, isDemo } = access;
   const queryClient = useQueryClient();
-  const trackedFirmwareCompletionKeyRef = useRef<string | null>(null);
-  const isProofScenario = proofScenario != null;
-  const isCloudSignedIn = mode === "cloud" && status === "signedIn";
+  const isSample = isDemo || proofScenario != null;
+  // The settings stay open under the board's update page. Only the page in front asks.
+  const focused = useIsFocused();
 
   const summaryQuery = useQuery({
-    enabled: isProofScenario || mode === "demo" || isCloudSignedIn,
-    queryFn: async () => {
-      if (isProofScenario || mode === "demo") {
-        return demoFirmwareSummary(device, proofScenario);
-      }
-
-      return fetchDeviceFirmwareUpdateSummary({
-        appVersion: appVersion(),
-        deviceId: device.id,
-      });
-    },
-    queryKey: addOneQueryKeys.deviceFirmwareUpdate(device.id, proofScenario ?? null),
+    ...firmwareSummaryQuery(device, access, proofScenario),
     refetchInterval: (query) => {
-      if (isProofScenario || !isCloudSignedIn) return false;
-      return isFirmwareUpdateRunning(query.state.data?.currentState) ? FIRMWARE_UPDATE_RUNNING_POLL_MS : FIRMWARE_UPDATE_IDLE_POLL_MS;
+      const isRunning = isFirmwareUpdateRunning(query.state.data?.currentState);
+      if (isSample) return isRunning ? 1_000 : false;
+      if (!isCloudSignedIn) return false;
+      return isRunning ? FIRMWARE_UPDATE_RUNNING_POLL_MS : FIRMWARE_UPDATE_IDLE_POLL_MS;
     },
     refetchIntervalInBackground: false,
     refetchOnMount: "always",
     refetchOnReconnect: true,
     refetchOnWindowFocus: true,
+    subscribed: focused,
   });
 
   const startUpdateMutation = useMutation({
@@ -220,7 +249,8 @@ export function useDeviceFirmwareUpdate(
         throw new Error("No eligible firmware release is available for this board.");
       }
 
-      if (isProofScenario || mode === "demo") {
+      if (isSample) {
+        demoUpdateStartedAt.set(device.id, Date.now());
         return {
           command_id: "demo-command",
           command_status: "queued",
@@ -254,9 +284,7 @@ export function useDeviceFirmwareUpdate(
     },
   });
 
-  const resolvedSummary =
-    summaryQuery.data ??
-    (isProofScenario || mode === "demo" ? demoFirmwareSummary(device, proofScenario) : null);
+  const resolvedSummary = summaryQuery.data ?? (isSample ? demoFirmwareSummary(device, proofScenario) : null);
 
   useEffect(() => {
     if (!resolvedSummary || resolvedSummary.currentState !== "succeeded") {
@@ -269,11 +297,11 @@ export function useDeviceFirmwareUpdate(
     }
 
     const completionKey = `${resolvedSummary.deviceId}:${releaseId}:${resolvedSummary.otaCompletedAt ?? resolvedSummary.lastReportedAt}`;
-    if (trackedFirmwareCompletionKeyRef.current === completionKey) {
+    if (countedCompletions.has(completionKey)) {
       return;
     }
 
-    trackedFirmwareCompletionKeyRef.current = completionKey;
+    countedCompletions.add(completionKey);
     analytics.trackFirmwareUpdateCompleted({
       completed_at: resolvedSummary.otaCompletedAt ?? resolvedSummary.lastReportedAt,
       device_id: resolvedSummary.deviceId,

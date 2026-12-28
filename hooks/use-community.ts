@@ -18,6 +18,7 @@ import {
   peopleGateState,
   recordOrEmpty,
 } from "@/lib/community/rules";
+import { boardCountWithUnfinished } from "@/lib/owned-boards";
 import { NoAnswerError, withReadLimit } from "@/lib/read-limit";
 import type { SharedBoard } from "@/types/addone";
 import type {
@@ -208,7 +209,7 @@ export function useBoardChoice(enabledByCaller = true) {
   // The list of my boards is newer than what was read here when a board has just been added, also
   // one that joined after its setup was closed. Without it, People would open without the question.
   const { devices, unfinishedSetup } = useDevices();
-  const known = devices.length + (unfinishedSetup ? 1 : 0);
+  const known = boardCountWithUnfinished(devices, unfinishedSetup);
   const read = enabledByCaller ? query.data : undefined;
   const choice = useMemo(() => (read ? { ...read, boards: Math.max(read.boards, known) } : null), [known, read]);
   return {
@@ -447,6 +448,10 @@ export function useCommunityActions() {
       queryClient.setQueryData<BoardChoice>(communityKeys.boardChoice(scope), (current) => current && { ...current, answered: true, shown: input.shown });
     },
   );
+  const showAppHabit = make(
+    (input: { deviceId: string; displayName: string | null }) => backend.showAppHabit(input),
+    ["me", "profile", "visibility"],
+  );
   const updateProfile = make(
     (input: { handle?: string | null; displayName?: string | null }) => backend.updateProfile(input),
     ["me", "profile", "person", "everyone"],
@@ -493,6 +498,7 @@ export function useCommunityActions() {
 
   return {
     setBoardsShown,
+    showAppHabit,
     updateProfile,
     setVisibility,
     removeAllFollowers,

@@ -917,8 +917,15 @@ void Service::eraseFinished(uint32_t resetEpochNow) {
   resetEpoch_ = resetEpochNow;  // a setup in this boot records the new counter
 }
 
+constexpr int kClearHabitAttempts = 5;
+
 void finishFactoryReset(Service& service, FactoryResetSteps& steps, uint32_t targetResetEpoch) {
   if (steps.resetEpoch() < targetResetEpoch) {
+    // Stored before the counter says so, or the old days come back, for the next
+    // owner too. Flash that keeps refusing must not hang the reset.
+    for (int attempt = 1; !steps.clearHabit() && attempt < kClearHabitAttempts; ++attempt) {
+      steps.waitToRetry();
+    }
     steps.raiseResetEpoch();
   }
   steps.clearUserState();

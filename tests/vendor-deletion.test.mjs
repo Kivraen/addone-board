@@ -47,6 +47,7 @@ test("the old key is used until the switch, the new one after it", () => {
   assert.equal(read(both), "old-key");
   assert.equal(read({ ...both, ADDONE_SUPABASE_KEYS: "new" }), "new-key");
   assert.equal(read({ SUPABASE_SECRET_KEYS: both.SUPABASE_SECRET_KEYS }), "new-key");
-  assert.equal(read({ ADDONE_SUPABASE_KEYS: "new", SUPABASE_SECRET_KEYS: "broken", SUPABASE_SERVICE_ROLE_KEY: "old-key" }), "old-key");
+  assert.equal(read({ ADDONE_SUPABASE_KEYS: "new", SUPABASE_SECRET_KEYS: "broken", SUPABASE_SERVICE_ROLE_KEY: "old-key" }), "");
+  assert.equal(read({ ADDONE_SUPABASE_KEYS: "new", SUPABASE_SECRET_KEYS: '{"other":"new-key"}', SUPABASE_SERVICE_ROLE_KEY: "old-key" }), "");
   assert.equal(read({}), "");
 });

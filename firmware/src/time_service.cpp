@@ -10,9 +10,15 @@ namespace {
 // The C library runs in UTC; the local clock is worked out by time_zone.h.
 constexpr const char* kSystemTimezone = "UTC0";
 
-// Set on the network task, read by update().
+// A board without a chip, or one whose chip fails, is not asked at every turn.
+constexpr uint32_t kChipRetryMs = 1000;
+// Another server is asked this long after an answer that was not believed.
+constexpr uint32_t kAskAgainMs = 15000;
+
+// A time server's answer: written on the network task, read by update().
+volatile time_t serverUtc = 0;
+volatile uint32_t serverUtcAtMs = 0;
 volatile bool serverAnswered = false;
-void onServerTime(timeval*) { serverAnswered = true; }
 
 tm toTm(const TimeZone::Moment& moment) {
   const time_t seconds = static_cast<time_t>(moment.day) * 86400 + moment.second;
@@ -21,6 +27,14 @@ tm toTm(const TimeZone::Moment& moment) {
   return result;
 }
 } // namespace
+
+// The ESP-IDF's own version (declared weak) sets the clock at once. Here
+// update() looks at the answer first.
+extern "C" void sntp_sync_time(struct timeval* tv) {
+  serverUtc = tv->tv_sec;
+  serverUtcAtMs = millis() - tv->tv_usec / 1000;
+  serverAnswered = true;
+}
 
 void TimeService::applySettings(const DeviceSettingsState& settings) {
   applyTimezone_(settings.timezone);
@@ -106,7 +120,8 @@ bool TimeService::loadRtcToSystem_() {
     return true;
   }
 
-  if (rtc_.lostPower()) {
+  // A board that still has no time looks for a chip that did not answer at the start.
+  if ((!rtc_.isPresent() && !rtc_.begin()) || rtc_.lostPower()) {
     return false;
   }
 
@@ -115,9 +130,7 @@ bool TimeService::loadRtcToSystem_() {
     return false;
   }
 
-  timeval tv{.tv_sec = rtcUtc, .tv_usec = 0};
-  settimeofday(&tv, nullptr);
-  rtcLoaded_ = true;
+  setSystemUtc_(rtcUtc);
   return true;
 }
 
@@ -156,20 +169,39 @@ bool TimeService::saneUtc_(time_t utc) {
 }
 
 void TimeService::startNtpSync_() {
-  sntp_set_time_sync_notification_cb(onServerTime);
-  configTzTime(kSystemTimezone,
-               Config::kNtpServer,
-               Config::kNtpServer2,
-               Config::kNtpServer3);
+  // The time client then asks by itself every kNtpResyncMs. Only the esp_
+  // functions may be called from here: they pass the call on to lwIP's task.
+  static const char* const kServers[] = {Config::kNtpServer, Config::kNtpServer2, Config::kNtpServer3};
+  esp_sntp_stop();
+  for (uint8_t index = 0; index < 3; ++index) {
+    // Each start begins with another server, so a second answer comes from elsewhere.
+    esp_sntp_setservername(index, kServers[(index + serverTurn_) % 3]);
+  }
+  serverTurn_ = (serverTurn_ + 1) % 3;
+  sntp_set_sync_interval(Config::kNtpResyncMs);
+  esp_sntp_init();
   ntpStarted_ = true;
+  askAgain_ = false;
   lastNtpKickAtMs_ = millis();
 }
 
-void TimeService::keepClocks_() {
-  if (serverAnswered) {
-    serverAnswered = false;
-    keeper_.serverAnswered(millis());
+void TimeService::takeServerTime_() {
+  if (!serverAnswered) {
+    return;
   }
+  serverAnswered = false;
+  const uint32_t nowMs = millis();
+  serverAnsweredAtMs_ = nowMs;
+  const time_t utc = serverUtc + (nowMs - serverUtcAtMs) / 1000;
+  askAgain_ = !saneUtc_(utc) || !keeper_.believes(nowMs, utc, hasValidTime() ? time(nullptr) : 0);
+  if (!askAgain_) {
+    setSystemUtc_(utc);
+    keeper_.serverAnswered(nowMs);
+  }
+  lastNtpKickAtMs_ = nowMs;
+}
+
+void TimeService::keepClocks_() {
   if (!rtc_.isPresent() || !hasValidTime() || !(rtc_.lostPower() || keeper_.due(millis()))) {
     return;
   }
@@ -178,7 +210,11 @@ void TimeService::keepClocks_() {
   const time_t running = time(nullptr);
   switch (keeper_.compare(millis(), running, chipLost, chip)) {
     case ClockKeeper::Step::SetChip:
-      if (rtc_.setUtc(running)) keeper_.chipSet(millis());
+      if (rtc_.setUtc(running)) {
+        keeper_.chipSet(millis());
+      } else {
+        keeper_.chipRefused();
+      }
       break;
     case ClockKeeper::Step::FollowChip:
       setSystemUtc_(chip);
@@ -190,10 +226,10 @@ void TimeService::keepClocks_() {
 
 bool TimeService::setRtcUtc(time_t utc) {
   if (!rtc_.setUtc(utc)) {
+    keeper_.chipRefused();
     return false;
   }
   setSystemUtc_(utc);
-  rtcLoaded_ = true;
   keeper_.chipSet(millis());
   return true;
 }
@@ -212,17 +248,20 @@ bool TimeService::setUtc(time_t utc) {
 void TimeService::setSystemUtc_(time_t utc) {
   timeval tv{.tv_sec = utc, .tv_usec = 0};
   settimeofday(&tv, nullptr);
+  rtcLoaded_ = true;
 }
 
 void TimeService::update(bool wifiConnected) {
-  if (!rtcLoaded_) {
+  if (!rtcLoaded_ && millis() - chipTriedAtMs_ >= kChipRetryMs) {
     loadRtcToSystem_();
+    chipTriedAtMs_ = millis();
   }
 
-  if (wifiConnected) {
-    if (!ntpStarted_ || millis() - lastNtpKickAtMs_ >= Config::kNtpResyncMs) {
-      startNtpSync_();
-    }
+  takeServerTime_();
+  // Started again only when nothing came for two turns.
+  if (wifiConnected &&
+      (!ntpStarted_ || millis() - lastNtpKickAtMs_ >= (askAgain_ ? kAskAgainMs : 2 * Config::kNtpResyncMs))) {
+    startNtpSync_();
   }
 
   keepClocks_();

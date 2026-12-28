@@ -86,6 +86,7 @@ const feedbackWeek17Url = Deno.env.get("ADDONE_FEEDBACK_WEEK_17_URL")?.trim() ??
 const feedbackWeek21Url = Deno.env.get("ADDONE_FEEDBACK_WEEK_21_URL")?.trim() ?? "";
 const reportsEmail = Deno.env.get("ADDONE_REPORTS_EMAIL")?.trim() || "support@justadd.one";
 const statusEmail = Deno.env.get("ADDONE_STATUS_EMAIL")?.trim() || "support@justadd.one";
+const signInMailLimit = parseIntegerEnv(Deno.env.get("ADDONE_SIGN_IN_MAILS_PER_DAY"));
 // name=https://address or name=tcp://host:port, separated by commas.
 const statusProbes = parseCsvEnv(Deno.env.get("ADDONE_STATUS_PROBES"));
 // Sentry's check-in address of the hourly job: https://<ingest host>/api/<project>/cron/<monitor>/<public key>/
@@ -214,9 +215,13 @@ function makeFeedbackSurveyUrl(request: Request, stage: FeedbackSurveyStage, tok
   return url.toString();
 }
 
+// One request that never ends would stop every mail after it, too.
+const BREVO_LIMIT_MS = 20_000;
+
 async function brevoFetch(path: string, init: RequestInit) {
   const response = await fetch(`https://api.brevo.com/v3${path}`, {
     ...init,
+    signal: AbortSignal.timeout(BREVO_LIMIT_MS),
     headers: {
       Accept: "application/json",
       "Content-Type": "application/json",
@@ -249,6 +254,7 @@ async function deleteBrevoContact(email: string) {
       "api-key": brevoApiKey,
     },
     method: "DELETE",
+    signal: AbortSignal.timeout(BREVO_LIMIT_MS),
   });
 
   if (response.ok || response.status === 404) {
@@ -806,6 +812,20 @@ async function emailPendingReports() {
 
   return sendPendingReports(
     {
+      begin: async () => {
+        const { data, error } = await supabase.rpc("report_mails_begin");
+        // Not in this database yet (20261231130000): as before, without it.
+        if (error?.code === "PGRST202") {
+          return true;
+        }
+        if (error) {
+          throw new Error(error.message);
+        }
+        return data === true;
+      },
+      end: async () => {
+        await supabase.rpc("report_mails_end");
+      },
       listPending: async () => {
         const { data, error } = await supabase
           .from("user_reports")
@@ -868,10 +888,17 @@ async function emailProblemReports() {
   return sendProblemReports(
     {
       countTry: async (id, tries) => {
-        const { error } = await supabase.from("problem_reports").update({ tries }).eq("id", id);
+        const { data, error } = await supabase
+          .from("problem_reports")
+          .update({ tries })
+          .eq("id", id)
+          .eq("tries", tries - 1)
+          .eq("notify_state", "pending")
+          .select("id");
         if (error) {
           throw new Error(error.message);
         }
+        return (data ?? []).length > 0;
       },
       emailOf: async (userId) => {
         const { data } = await supabase.auth.admin.getUserById(userId);
@@ -958,6 +985,7 @@ async function runStatus({ backupAt, figures: serverFigures }: ServerReport) {
     now,
     probes,
     server: (state.get("server") as ServerFigures | undefined) ?? null,
+    signInMailLimit,
   });
 
   const mailed: string[] = [];

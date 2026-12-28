@@ -83,8 +83,7 @@ Required semantics:
 - `boot_confirmation.require_cloud_check_in` must remain `false`.
 - the current forward-release baseline is a `45` second confirm window, while devices may accept any contract window from `30` to `120` seconds so controlled rollback installs remain possible.
 
-An example release envelope is tracked in:
-- releases/ota-release.example.json
+An example is `releases/ota-release.example.json`, in the maintainers' copy only.
 
 ## Device Eligibility Rules
 
@@ -99,7 +98,7 @@ A device may only treat a release as installable when all of the following are t
 - the release artifact fits inside one OTA slot
 - the device is not already running the target `release_id`
 - the release is currently eligible for the device’s channel and rollout cohort
-- if `install_policy` is `user_triggered`, the device has received an explicit install request for the same `release_id`
+- the server has authorised it: the owner tapped Install, or the release is `auto_apply` and the board may take it by itself (release steps)
 
 Normal forward updates must reject same-version or older-version installs.
 The only allowed downgrade path is an explicit operator rollback to the declared `previous_stable_release_id`.
@@ -135,13 +134,11 @@ The new image must remain provisional until all of the following succeed:
 
 Frozen launch values:
 - confirmation window: `45` seconds
-- cloud check-in is best effort only and must not be required for confirmation
-- one exception, from 2.2.0: while the server is proven to be there and refuses this image (its key, or any secure connection), the board waits up to `15` minutes and then goes back, because an image that cannot reach the server can never be updated again
+- from 2.2.3, an image that came from the server is confirmed only once the server has accepted a report from it (`pending_confirm`); it has `30` minutes for that, then the board goes back
 
-No Wi-Fi, no internet, a captive portal, a server that is down and a missing clock chip are never that proof. Every case, and how it is told apart: `DEVELOPING.md`, "When the board restarts by itself".
+The old image reached the server minutes earlier on the same Wi-Fi, so a new one that cannot is treated as broken: it could never be updated again. A home whose internet fails in that half hour also gets the old image back. That costs one of the three tries and no days. Every case: `DEVELOPING.md`, "When the board restarts by itself".
 
-The confirm window is local-first because AddOne runtime is offline-first.
-Loss of Wi-Fi after download must not force a healthy image to roll back.
+An image installed without the server (USB, or a file over the board's own Wi-Fi) needs no report.
 
 On success, firmware must call `esp_ota_mark_app_valid_cancel_rollback()` and persist the confirmed release metadata.
 
@@ -203,7 +200,7 @@ The next OTA control-plane and firmware-client work can assume:
 - AddOne field OTA targets only the application image, not the bootloader or partition table
 - `addone-dual-ota-v1` and `addone-dual-ota-v2` are the field-OTA partition layouts
 - release eligibility is decided over authenticated HTTPS, not MQTT
-- user-triggered install is the default launch policy, with optional internal auto-apply only for controlled validation cohorts
-- the device confirms locally after a healthy boot window and does not require cloud reachability to mark a good image valid; it goes back only if the reachable server refuses the image
+- `auto_apply` is the normal policy for a tested release; the owner can turn automatic updates off, and `user_triggered` releases wait for a tap on every board
+- the device confirms an image from the server only after a healthy boot window and a report the server accepted (from 2.2.3); it goes back after 30 minutes without one
 - automatic rollback is mandatory for failed verification, failed staging, failed boot, or failed confirmation
 - operator rollback always points to the prior stable release, not an arbitrary historical build

@@ -62,7 +62,9 @@ insert into always_on values
   ('set_shared_board_celebration_preferences'), ('set_shared_board_celebration_enabled'),
   ('queue_friend_celebration_from_device'), ('upload_device_runtime_snapshot'),
   -- Friend invites (20261222200000 onwards) work without the community.
-  ('accept_friend_invite'), ('preview_friend_invite'), ('list_my_friends'), ('remove_friend');
+  ('accept_friend_invite'), ('preview_friend_invite'), ('list_my_friends'), ('remove_friend'),
+  -- Your own habit in the app (20261226120000).
+  ('start_app_habit'), ('keep_habit_in_app');
 
 update public.community_settings set community_enabled = false where id;
 

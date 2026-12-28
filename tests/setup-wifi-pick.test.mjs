@@ -240,7 +240,7 @@ async function flowFor(scenario) {
     url: m.fakeCloud.PRACTICE_URL,
   });
   const cloud = m.cloud.createSetupCloud({ backend: auth, pollMs: 15, sleep: async () => undefined, timezone: () => "Europe/Amsterdam" });
-  const runner = m.run.createSetupRunner({ browserSupported: true, cloud, device, faultOf: m.usb.usbFaultOf, release: board.release });
+  const runner = m.run.createSetupRunner({ browserSupported: true, cloud, device, faultOf: m.usb.usbFaultOf, release: board.release, setTimer: (fn, ms) => setTimeout(fn, ms === m.run.SCAN_REPEAT_MS || ms === m.run.SCAN_EMPTY_REPEAT_MS ? 20 : ms) });
   auth.onAuthChange((change) => {
     if (change === "signed_in") runner.send({ type: "SIGNED_IN" });
     else runner.send({ expired: change === "expired", type: "SIGNED_OUT" });
@@ -310,8 +310,68 @@ test("flow: a scan that finds nothing leaves an empty list to type past", async 
   assert.equal(wifi.state.ctx.scan, "ready");
   assert.deepEqual(wifi.state.ctx.networks, []);
   assert.equal(wifi.fault, null);
+  assert.equal(flow.board.world.scans, 1 + Math.floor(m.run.SCAN_ASK_FOR_MS / m.run.SCAN_EMPTY_REPEAT_MS), "a board that is joining its Wi-Fi says the same: ask again");
   flow.runner.cancel();
   flow.runner.dispose();
+});
+
+test("flow: a board that joins its saved Wi-Fi first is asked for the list again, by itself", async () => {
+  const flow = await flowFor("scan_late");
+  const wifi = await toWifiScan(flow);
+  assert.equal(wifi.state.ctx.scan, "ready");
+  assert.ok(wifi.state.ctx.networks.length > 0);
+  assert.equal(flow.board.world.commandsReceived.filter((cmd) => cmd === "setup_scan").length, 3);
+  flow.runner.cancel();
+  flow.runner.dispose();
+});
+
+test("flow: a board that never scans is asked for half a minute, then the name is typed and works", async () => {
+  const flow = await flowFor("scan_never");
+  const wifi = await toWifiScan(flow);
+  assert.equal(wifi.state.ctx.scan, "failed");
+  assert.equal(wifi.fault, null);
+  assert.equal(flow.board.world.commandsReceived.filter((cmd) => cmd === "setup_scan").length, 1 + Math.floor(m.run.SCAN_ASK_FOR_MS / m.run.SCAN_REPEAT_MS));
+  flow.runner.send({ password: "correct horse battery", ssid: "Home Wi-Fi", type: "WIFI_ENTERED" });
+  await until(flow.runner, (s) => s.state.name === "naming");
+  flow.runner.cancel();
+  flow.runner.dispose();
+});
+
+test("flow: a network typed while the page waits to scan again ends the scans", async () => {
+  const flow = await flowFor("scan_never");
+  flow.runner.start();
+  await until(flow.runner, (s) => s.state.name === "plan_ready");
+  flow.runner.accept({ erase: false });
+  await until(flow.runner, (s) => s.state.name === "signing_in");
+  await flow.auth.requestCode("you@example.com");
+  await flow.auth.verifyCode("you@example.com", m.fakeCloud.PRACTICE_CODE);
+  await until(flow.runner, (s) => s.state.name === "choosing_wifi");
+  flow.runner.send({ password: "correct horse battery", ssid: "Home Wi-Fi", type: "WIFI_ENTERED" });
+  await until(flow.runner, (s) => s.state.name === "naming");
+  const asked = flow.board.world.commandsReceived.filter((cmd) => cmd === "setup_scan").length;
+  await new Promise((resolve) => setTimeout(resolve, 120));
+  assert.equal(flow.board.world.commandsReceived.filter((cmd) => cmd === "setup_scan").length, asked);
+  assert.ok(asked <= 1);
+  flow.runner.cancel();
+  flow.runner.dispose();
+});
+
+test("flow: closing the runner ends a scan that waits to be asked again", async () => {
+  const flow = await flowFor("scan_never");
+  const asked = () => flow.board.world.commandsReceived.filter((cmd) => cmd === "setup_scan").length;
+  flow.runner.start();
+  await until(flow.runner, (s) => s.state.name === "plan_ready");
+  flow.runner.accept({ erase: false });
+  await until(flow.runner, (s) => s.state.name === "signing_in");
+  await flow.auth.requestCode("you@example.com");
+  await flow.auth.verifyCode("you@example.com", m.fakeCloud.PRACTICE_CODE);
+  await until(flow.runner, (s) => s.state.name === "choosing_wifi");
+  while (asked() === 0) await new Promise((resolve) => setTimeout(resolve, 1));
+  flow.runner.dispose();
+  const before = asked();
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.equal(asked(), before);
+  assert.ok(before < 1 + Math.floor(m.run.SCAN_ASK_FOR_MS / m.run.SCAN_REPEAT_MS));
 });
 
 test("the practice board offers the empty-scan scenario", () => {

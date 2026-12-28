@@ -11,7 +11,7 @@ import { useRoutedDevice } from "@/components/devices/device-route-context";
 import { DeviceSettingsScaffold } from "@/components/settings/device-settings-scaffold";
 import { Button } from "@/components/ui/button";
 import { theme } from "@/constants/theme";
-import { artTitle, pieceFor, useArtNow, useArtRun, useArtScene, useBoardArt } from "@/hooks/use-board-art";
+import { artTitle, pieceFor, useArtNow, useArtRun, useArtScene, useBoardArt, useDrawingFromBoard } from "@/hooks/use-board-art";
 import { animationFor, NO_ANIMATION, startRun, storyAt, SURPRISE, type ArtRun } from "@/lib/board-art/after-checkin";
 import { CHECKIN_ANIMATIONS } from "@/lib/board-art/checkin-animation";
 import { artPath, celebrationPath } from "@/lib/device-routes";
@@ -53,6 +53,7 @@ export function AfterCheckInScreen() {
   const router = useRouter();
   const { settings } = useBoardArt(device);
   const now = useArtNow(device);
+  useDrawingFromBoard(device);
   const celebrates = settings.day !== NO_ANIMATION;
   const automatic = settings.day === SURPRISE;
   const celebration = animationFor(settings, "day", device.logicalToday);

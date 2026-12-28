@@ -6,7 +6,7 @@
 //   node tools/check-links.mjs
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -32,8 +32,16 @@ function anchorsOf(text) {
   return anchors;
 }
 
-const files = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "*.md"], { cwd: ROOT, encoding: "utf8" })
-  .split("\0")
+// A downloaded ZIP has no git: then every Markdown file that is not an installed package.
+function markdownFiles() {
+  try {
+    return execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "*.md"], { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\0");
+  } catch {
+    return readdirSync(ROOT, { recursive: true }).filter((file) => file.endsWith(".md") && !/(^|[\\/])(node_modules|\.pio)[\\/]/.test(file));
+  }
+}
+
+const files = markdownFiles()
   .filter((file) => file && !file.includes("/vendor/") && existsSync(path.join(ROOT, file)));
 const read = (file) => readFileSync(path.join(ROOT, file), "utf8");
 const problems = [];

@@ -2,6 +2,7 @@ import { Redirect, Stack } from "expo-router";
 
 import { BootScreen } from "@/components/app/boot-screen";
 import { StackMotion } from "@/components/app/stack-motion";
+import { BoardCase } from "@/components/board/board-case";
 import { DeviceRouteProvider } from "@/components/devices/device-route-context";
 import { theme } from "@/constants/theme";
 import { AccentProvider } from "@/hooks/use-accent";
@@ -22,19 +23,21 @@ export default function DeviceScopeLayout() {
   return (
     <DeviceRouteProvider device={device}>
       <AccentProvider color={boardAccent(device)}>
-        <StackMotion>
-          <Stack
-            screenOptions={{
-              contentStyle: { backgroundColor: theme.colors.bgBase },
-              headerBackButtonDisplayMode: "minimal",
-              headerShadowVisible: false,
-              headerStyle: { backgroundColor: theme.colors.bgBase },
-              headerTintColor: theme.colors.textPrimary,
-            }}
-          >
-            <Stack.Screen name="settings" options={{ headerShown: false }} />
-          </Stack>
-        </StackMotion>
+        <BoardCase device={device}>
+          <StackMotion>
+            <Stack
+              screenOptions={{
+                contentStyle: { backgroundColor: theme.colors.bgBase },
+                headerBackButtonDisplayMode: "minimal",
+                headerShadowVisible: false,
+                headerStyle: { backgroundColor: theme.colors.bgBase },
+                headerTintColor: theme.colors.textPrimary,
+              }}
+            >
+              <Stack.Screen name="settings" options={{ headerShown: false }} />
+            </Stack>
+          </StackMotion>
+        </BoardCase>
       </AccentProvider>
     </DeviceRouteProvider>
   );

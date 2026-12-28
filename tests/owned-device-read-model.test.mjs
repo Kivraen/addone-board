@@ -46,6 +46,7 @@ before(async () => {
     ["@/types/addone", "./types-addone.mjs"],
   ]);
   await transpileIntoTemp(path.resolve("lib/device-recovery.ts"), "device-recovery.mjs", [
+    ["@/lib/owned-boards", "./owned-boards.mjs"],
     ["@/types/addone", "./types-addone.mjs"],
   ]);
   await transpileIntoTemp(path.resolve("lib/owned-boards.ts"), "owned-boards.mjs");
@@ -114,6 +115,7 @@ function makeOverlays(overrides = {}) {
     activeDeviceId: null,
     connectivityIssueByDevice: {},
     hiddenRemovingDeviceIds: {},
+    isSetupOpen: false,
     lastReadyByDevice: {},
     onboardingDeviceId: null,
     onboardingSessionId: null,
@@ -172,21 +174,28 @@ runTable(
       expected: [],
     },
     {
-      name: "a board finalising onboarding is listed while it is the active onboarding session's board",
+      name: "a board finalising onboarding is listed while the setup page is open for it",
       fetched: [makeDevice({ pendingOnboardingFinalization: true })],
-      overlays: { onboardingDeviceId: A, onboardingSessionId: "session-1" },
+      overlays: { isSetupOpen: true, onboardingDeviceId: A, onboardingSessionId: "session-1" },
       expected: [A],
+    },
+    {
+      // The app was closed during setup and opened again: Home asks to finish it.
+      name: "a board finalising onboarding is not listed without the setup page, also with its session kept",
+      fetched: [makeDevice({ pendingOnboardingFinalization: true }), makeDevice({ id: B })],
+      overlays: { onboardingDeviceId: A, onboardingSessionId: "session-1" },
+      expected: [B],
     },
     {
       name: "a matching onboarding device without a session id does not list it",
       fetched: [makeDevice({ pendingOnboardingFinalization: true })],
-      overlays: { onboardingDeviceId: A, onboardingSessionId: null },
+      overlays: { isSetupOpen: true, onboardingDeviceId: A, onboardingSessionId: null },
       expected: [],
     },
     {
       name: "another board's onboarding session does not list it",
       fetched: [makeDevice({ pendingOnboardingFinalization: true })],
-      overlays: { onboardingDeviceId: B, onboardingSessionId: "session-1" },
+      overlays: { isSetupOpen: true, onboardingDeviceId: B, onboardingSessionId: "session-1" },
       expected: [],
     },
     {
@@ -197,7 +206,7 @@ runTable(
     {
       name: "hidden-while-removing wins over the onboarding exception",
       fetched: [makeDevice({ pendingOnboardingFinalization: true })],
-      overlays: { hiddenRemovingDeviceIds: { [A]: true }, onboardingDeviceId: A, onboardingSessionId: "session-1" },
+      overlays: { hiddenRemovingDeviceIds: { [A]: true }, isSetupOpen: true, onboardingDeviceId: A, onboardingSessionId: "session-1" },
       expected: [],
     },
     {
@@ -653,6 +662,22 @@ runTable(
 );
 
 runTable(
+  "marks of boards being removed",
+  [
+    { name: "kept until the board has left", device: {}, stale: false },
+    { name: "kept while it is being reset", device: { accountRemovalState: "pending_device_reset", pendingOnboardingFinalization: true }, stale: false },
+    // Otherwise Home would neither show the board nor offer to finish its setup, and load forever.
+    { name: "dropped once the board joined again", device: { pendingOnboardingFinalization: true }, stale: true },
+    { name: "kept while there is no answer yet", device: { pendingOnboardingFinalization: true }, loaded: false, stale: false },
+  ],
+  ({ device, loaded, stale }) => {
+    const model = resolve({ fetched: [makeDevice(device)], loaded, overlays: { hiddenRemovingDeviceIds: { [A]: true } } });
+    assert.deepEqual(model.stale.hiddenRemovals, stale ? [A] : []);
+    assert.deepEqual(model.devices, []);
+  },
+);
+
+runTable(
   "stale connectivity issues",
   [
     { name: "kept while nothing moved", device: {}, stale: false },
@@ -767,7 +792,7 @@ test("a toggle session and a pending mirror on one board are judged independentl
 test("nothing is stale and nothing changes for a settled list", () => {
   const model = resolve({ overlays: { activeDeviceId: A } });
 
-  assert.deepEqual(model.stale, { conflictRecoveryMarks: [], connectivityIssues: [], pendingMirrors: [], todayToggleSessions: [] });
+  assert.deepEqual(model.stale, { conflictRecoveryMarks: [], connectivityIssues: [], hiddenRemovals: [], pendingMirrors: [], todayToggleSessions: [] });
   assert.equal(model.activeDeviceIdCorrection, null);
 });
 
@@ -782,10 +807,11 @@ const EVERY_ENTRY_ON_A = {
   recoveryNeededRevisionByDevice: { [A]: 10 },
   todayToggleSessionByDevice: { [A]: session() },
 };
-const NOTHING_STALE = { conflictRecoveryMarks: [], connectivityIssues: [], pendingMirrors: [], todayToggleSessions: [] };
+const NOTHING_STALE = { conflictRecoveryMarks: [], connectivityIssues: [], hiddenRemovals: [], pendingMirrors: [], todayToggleSessions: [] };
 const EVERYTHING_ON_A_STALE = {
   conflictRecoveryMarks: [A],
   connectivityIssues: [A],
+  hiddenRemovals: [],
   pendingMirrors: [A],
   todayToggleSessions: [A],
 };

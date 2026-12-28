@@ -4,11 +4,13 @@ import { useEffect, useState } from "react";
 
 import { useAuth } from "@/hooks/use-auth";
 import { addOneQueryKeys } from "@/lib/addone-query-keys";
+import { withReadLimit } from "@/lib/read-limit";
 import { DEMO_PROFILE_USER_ID, sampleProfile } from "@/lib/sample-profile";
 import {
   fetchProfile,
   isUsernameConflictError,
   removeProfileAvatar,
+  saveFirstUsername,
   saveProfile as saveCloudProfile,
   saveProfileNames,
   uploadProfileAvatar,
@@ -131,13 +133,15 @@ export function useSocialProfile() {
   });
 
   const profileQuery = useQuery({
+    // The sample is on the device and opens without a connection.
+    networkMode: mode === "demo" ? "always" : "online",
     enabled: isAuthenticated && !!resolvedUserId && (mode === "demo" || status === "signedIn"),
     queryFn: async () => {
       if (mode === "demo") {
         return fetchDemoProfile();
       }
 
-      return mapProfileToSocialProfile(await fetchProfile(user!.id), fallbackProfile);
+      return mapProfileToSocialProfile(await withReadLimit(fetchProfile(user!.id)), fallbackProfile);
     },
     queryKey: addOneQueryKeys.profile(resolvedUserId),
   });
@@ -212,6 +216,21 @@ export function useSocialProfile() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: addOneQueryKeys.profile(resolvedUserId) }),
   });
 
+  const saveUsernameMutation = useMutation({
+    networkMode: "always",
+    mutationFn: async (username: string) => {
+      if (!resolvedUserId) throw new Error("You need to sign in before editing your profile.");
+      if (mode !== "demo") return saveFirstUsername({ userId: resolvedUserId, username });
+      if (DEMO_RESERVED_USERNAMES.has(username)) throw new UsernameConflictError();
+      sampleProfile.current = { ...sampleProfile.current, username };
+      return username;
+    },
+    onSuccess: (username) => {
+      queryClient.setQueryData<SocialProfile>(addOneQueryKeys.profile(resolvedUserId), (current) => current && { ...current, username });
+      return queryClient.invalidateQueries({ queryKey: addOneQueryKeys.profile(resolvedUserId) });
+    },
+  });
+
   useEffect(() => {
     let cancelled = false;
 
@@ -269,12 +288,15 @@ export function useSocialProfile() {
     profile: profileQuery.data ?? fallbackProfile,
     /** False while `profile` is only a stand-in: its name must not be shown as the person's own. */
     isProfileKnown: profileQuery.data !== undefined,
+    /** Not read, and nothing is on its way: without a connection or after an error. */
+    isProfileOutOfReach: profileQuery.data === undefined && !profileQuery.isFetching,
     profileError: profileQuery.error,
     isFetchingProfile: profileQuery.isFetching,
     retryProfile: profileQuery.refetch,
     saveError: saveMutation.error,
     saveNames: saveNamesMutation.mutateAsync,
     saveProfile: saveMutation.mutateAsync,
+    saveUsername: saveUsernameMutation.mutateAsync,
     usernameConflict: isUsernameConflictError(saveMutation.error),
   };
 }

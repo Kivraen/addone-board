@@ -9,7 +9,7 @@
 //
 // The habit name is the user's own text: it goes into the page as text nodes only.
 
-import { checkNames, NAME_PROBLEMS } from "@/lib/community/rules";
+import { checkNames, NAME_PROBLEMS, normalizeHandleInput, validateHandle } from "@/lib/community/rules";
 import { examplePort, PORT_WINDOW, portRequest, portWindowTitle } from "./port-window";
 import { createUsbSetup, usbFaultOf } from "../../../lib/setup/adapters/usb";
 import type { SerialPortLike } from "../../../lib/setup/adapters/usb";
@@ -19,7 +19,7 @@ import type { HabitDraft, HabitField, HabitMode } from "../../../lib/setup/habit
 import { canReplaceOwnFirmware } from "../../../lib/setup/firmware-plan";
 import { canSetUpLocally } from "../../../lib/setup/local";
 import type { LocalField } from "../../../lib/setup/local";
-import { boardIsSetUp, suggestedHabit } from "../../../lib/setup/machine";
+import { boardIsSetUp, suggestedHabit, TEST_PRESSES, testPassed } from "../../../lib/setup/machine";
 import { createSetupRunner } from "../../../lib/setup/run";
 import type { RunnerSnapshot, SetupRunner } from "../../../lib/setup/run";
 import type { BoardEvent, FirmwarePart, FirmwareRelease, FlashPlan, HomeInfo } from "../../../lib/setup/types";
@@ -27,9 +27,10 @@ import { checkBrowser, isSupported } from "./browser-support";
 import type { SupportVerdict } from "./browser-support";
 import {
   ANDROID_NOTE,
+  APP_PART,
+  FINISHED_BOARD,
   HELP,
   helpMail,
-  AUTH_ERRORS,
   BACK_TO_APP,
   BAND_HINT,
   BOARD_CAPTIONS,
@@ -52,12 +53,17 @@ import {
   INSTALLING_LINE,
   IPHONE_APP_URL,
   KEEP_WIFI,
+  LOCAL_DONE,
   LOCAL_STEP,
   localClockLine,
   localErrorMessage,
   NO_ACCOUNT_ASSURANCE,
+  OTHER_ACCOUNT,
   RECOVERY_DONE,
   SIGN_IN_EXPIRED,
+  SIGN_IN_EXPIRED_LATE,
+  SIGN_IN_INTRO,
+  SIGN_IN_TITLE,
   START,
   SCAN,
   PRACTICE,
@@ -69,10 +75,13 @@ import {
   stepOfWords,
   STEPS_LABEL,
   stepStatusWords,
+  TEST_STEP,
   TEST_ID_NOTE,
   UNSUPPORTED,
   waitedFor,
   WAITING,
+  WAY_STEP,
+  WORKING,
   waitingHint,
   waitingLine,
   WEB_APP_URL,
@@ -82,18 +91,26 @@ import { createBoardView } from "./board-view";
 import { openRealLoader } from "./flasher-browser";
 import { readLiveBoard } from "./live-board";
 import {
+  accountStep,
   boardPicture,
   checkWifiForm,
   holdsPage,
   networkRows,
   passwordHintFor,
   maySayShowing,
+  asksShowing,
   perSignIn,
   shownOutcome,
   isPracticeCopy,
+  isWorking,
   practiceRequested,
   rescanWaitMs,
   signalWords,
+  readShowing,
+  saysPrivate,
+  sharePressed,
+  showingNote,
+  suggestUsername,
   startNotes,
   stepBar,
   stepPosition,
@@ -104,9 +121,9 @@ import {
 } from "./page-rules";
 import { practicePixels } from "./practice";
 import { qrSquares } from "./qr";
-import type { BoardPixel, NetworkRow, SignalLevel, StepLabel } from "./page-rules";
+import type { BoardPixel, BoardShowing, NetworkRow, SignalLevel, StepLabel } from "./page-rules";
 import { loadRelease } from "./release";
-import { appSignInStore, authErrorKind, createSupabaseLite, memoryStore, type SessionStore, type SharedSignInHost, storageStore } from "./supabase-lite";
+import { appSignInStore, authErrorText, createSupabaseLite, memoryStore, type SessionStore, type SharedSignInHost, storageStore } from "./supabase-lite";
 import type { SupabaseLite } from "./supabase-lite";
 
 // --- Tiny DOM helper -----------------------------------------------------------------
@@ -137,7 +154,7 @@ function button(label: string, onClick: () => void, kind: "primary" | "secondary
 
 // Failures by the names in copy.ts: a board with other firmware could send any word, and that goes out as "other".
 const COUNTED_FAILURES = new Set([
-  "bind_failed", "board_stopped", "claim_failed", "claim_refused", "claim_token_invalid", "cloud_failed", "disconnected",
+  "bind_failed", "board_in_account", "board_limit", "board_stopped", "claim_failed", "claim_refused", "claim_token_invalid", "cloud_failed", "needs_account", "disconnected",
   "flash_failed", "identity_damaged", "invalid_release", "no_answer", "no_identity", "no_info", "no_port", "no_release",
   "no_result", "owned_by_other_account", "port_busy", "probe_incomplete", "provision_failed", "provision_refused", "serial_blocked",
   "session_cancelled", "session_expired", "session_failed", "unreliable_link", "version_mismatch", "wifi_failed",
@@ -162,6 +179,8 @@ interface PageContext {
   fakeScenarios: readonly string[];
   // Practice mode only: the code the practice cloud accepts.
   practiceCode: string | null;
+  // Practice mode only: the pretend board's button, while its parts are tested.
+  pressButton?: () => void;
   runner: SetupRunner;
   verdict: SupportVerdict;
   // Where the done screen sends people to use the board; empty for nowhere.
@@ -186,9 +205,12 @@ interface PageConfig {
 
 // dist/config.json, written by the build from web/setup/setup-config.json.
 async function loadConfig(): Promise<PageConfig | null> {
+  // Every build has this file. A lost connection must not pass for a copy without sign-in:
+  // that one would offer no account. The page then says that it could not start.
+  const response = await fetch(new URL("config.json", location.href).href, { cache: "no-cache", credentials: "omit" });
+  if (response.status >= 500) throw new Error(`HTTP ${response.status}`);
+  if (!response.ok) return null;
   try {
-    const response = await fetch(new URL("config.json", location.href).href, { cache: "no-cache", credentials: "omit" });
-    if (!response.ok) return null;
     const raw = (await response.json()) as Partial<PageConfig>;
     if (typeof raw.supabaseUrl !== "string" || !raw.supabaseUrl.startsWith("https://") || typeof raw.supabaseAnonKey !== "string") return null;
     return { appSignIn: raw.appSignIn === true, supabaseAnonKey: raw.supabaseAnonKey, supabaseUrl: raw.supabaseUrl };
@@ -257,7 +279,7 @@ async function createContext(): Promise<PageContext> {
     const cloud = createSetupCloud({ backend: auth, timezone: browserTimezone });
     const verdict: SupportVerdict = scenario === "unsupported" ? "no_serial" : "ok";
     const runner = createSetupRunner({ accounts: auth !== null, browserSupported: isSupported(verdict), cloud, device, faultOf: usbFaultOf, release: board.release });
-    return { auth, fakeScenario: scenario, fakeScenarios: FAKE_SCENARIOS, practiceCode: PRACTICE_CODE, runner, verdict, webAppUrl: params.has("app") ? "../" : WEB_APP_URL };
+    return { auth, fakeScenario: scenario, fakeScenarios: FAKE_SCENARIOS, practiceCode: PRACTICE_CODE, pressButton: board.pressButton, runner, verdict, webAppUrl: params.has("app") ? "../" : WEB_APP_URL };
   }
 
   const verdict = checkBrowser({
@@ -275,7 +297,8 @@ async function createContext(): Promise<PageContext> {
       const loaded = await loadRelease({
         base: new URL("firmware/", location.href).href,
         async fetchBytes(url) {
-          const response = await fetch(url, { cache: "no-cache", credentials: "omit" });
+          // Without an end, a download that stalls leaves "Installing 0%" with no way out.
+          const response = await fetch(url, { cache: "no-cache", credentials: "omit", signal: AbortSignal.timeout(3 * 60_000) });
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
           return new Uint8Array(await response.arrayBuffer());
         },
@@ -377,6 +400,8 @@ interface Screen {
   body: HTMLElement[];
   key: string;
   title: string;
+  // The whole page: no board and no step list beside it.
+  wide?: boolean;
   // Where focus goes on this screen instead of its heading (a field with an
   // error). The field's description carries the error, so the step title is
   // not announced as well.
@@ -387,8 +412,35 @@ interface Screen {
 // The one polite live region: step changes and a few progress points.
 let announce: (text: string) => void = () => undefined;
 
+// As the browser writes it in a time field: "03:00 AM" or "03:00".
+function clockTime(at: Date): string {
+  return at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
 function para(text: string, cls = "body") {
   return h("p", { class: cls }, text);
+}
+
+function spinner() {
+  return h("span", { "aria-hidden": "true", class: "spinner" });
+}
+
+// A step where the person only waits: something turns, the time runs, and the way
+// out comes only when it takes long, because a press on it starts everything again.
+function workingBody(line: string, cancel?: () => void): HTMLElement[] {
+  const clock = h("span", { "aria-hidden": "true", class: "waited" }, waitedFor(0));
+  const late = cancel ? h("div", { class: "stack", hidden: true }, para(WORKING.long, "note"), h("div", { class: "actions" }, button("Start over", cancel, "quiet"))) : null;
+  const started = Date.now();
+  const timer = setInterval(() => {
+    if (!clock.isConnected) return clearInterval(timer);
+    const waited = Date.now() - started;
+    clock.textContent = waitedFor(waited);
+    if (late?.hidden && waited >= WORKING.longAfterMs) {
+      late.hidden = false;
+      announce(WORKING.long);
+    }
+  }, 1000);
+  return [para(line), h("p", { class: "busy" }, spinner(), h("span", {}, WORKING.wait), clock), late].filter(Boolean) as HTMLElement[];
 }
 
 function rich(parts: RichText): (Node | string)[] {
@@ -426,10 +478,63 @@ function portWindow(): HTMLElement {
   );
 }
 
+// The first question, before the cable: with the app or without an account.
+function wayScreen(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
+  const { runner } = ctx;
+  const { signedIn } = snapshot.state.ctx;
+  const points = (texts: readonly string[]) => h("ul", { class: "way-points" }, ...texts.map((text) => h("li", {}, text)));
+  const useOther = () => {
+    // Signed out here at once; the server hears of it in its own time.
+    void ctx.auth?.signOut();
+    runner.send({ type: "USE_ACCOUNT" });
+  };
+  return {
+    body: [
+      para(WAY_STEP.intro),
+      h(
+        "div",
+        { class: "ways" },
+        h(
+          "section",
+          { "aria-labelledby": "way-account", class: "way way-app" },
+          h(
+            "div",
+            { class: "way-text" },
+            h("h2", { id: "way-account" }, WAY_STEP.account),
+            para(WAY_STEP.accountHint),
+            points(WAY_STEP.accountPoints),
+            para(WAY_STEP.accountWhere, "note"),
+            signedIn ? para(WAY_STEP.signedInAs(ctx.auth?.email() ?? null), "note") : null,
+            h(
+              "div",
+              { class: "actions" },
+              button(WAY_STEP.accountAction, () => runner.send({ type: "USE_ACCOUNT" })),
+              signedIn ? button(WAY_STEP.another, useOther, "quiet") : null,
+            ),
+          ),
+          h("img", { alt: WAY_STEP.picture, class: "way-picture", height: "960", src: "./app-home.webp", width: "520" }),
+        ),
+        h(
+          "section",
+          { "aria-labelledby": "way-local", class: "way" },
+          h("h2", { id: "way-local" }, WAY_STEP.local),
+          para(WAY_STEP.localHint),
+          points(WAY_STEP.localPoints),
+          para(WAY_STEP.localLater, "note"),
+          h("div", { class: "actions" }, button(WAY_STEP.localAction, () => runner.send({ type: "USE_NO_ACCOUNT" }), "secondary")),
+        ),
+      ),
+    ],
+    key: `way:${signedIn}`,
+    title: WAY_STEP.title,
+    wide: true,
+  };
+}
+
 function intro(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
   const { runner } = ctx;
-  const { signedIn, unfinished } = snapshot.state.ctx;
-  if (unfinished && signedIn) {
+  const { signedIn, unfinished, way } = snapshot.state.ctx;
+  if (unfinished && signedIn && way !== "local") {
     // A board of this account was set up, but its habit was never named.
     return {
       body: [
@@ -440,17 +545,27 @@ function intro(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
           "div",
           { class: "actions" },
           button("Name the habit", () => runner.send({ type: "RESUME_NAMING" })),
-          button("Set up a board instead", () => runner.start(), "secondary"),
+          button(
+            "Set up a board instead",
+            () => {
+              // Signed in, so with the account.
+              if (ctx.auth) runner.send({ type: "USE_ACCOUNT" });
+              runner.start();
+            },
+            "secondary",
+          ),
         ),
       ],
       key: "intro:unfinished",
       title: "Finish setting up your board",
     };
   }
+  if (ctx.auth && way === null) return wayScreen(ctx, snapshot);
+  const back = ctx.auth ? button(WAY_STEP.back, () => runner.send({ type: "CHOOSE_AGAIN" }), "quiet") : null;
   if (isPracticeCopy(document)) {
     Object.assign(practiceDays, { history: false, pressed: false });
     return {
-      body: [para(PRACTICE.intro), para(PRACTICE.real, "note"), h("div", { class: "actions" }, button("Connect board", () => runner.start()))],
+      body: [para(PRACTICE.intro), para(PRACTICE.real, "note"), h("div", { class: "actions" }, button("Connect board", () => runner.start()), back)],
       key: "intro:practice",
       title: "Set up your AddOne",
     };
@@ -461,15 +576,16 @@ function intro(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
       ...notes.map((note) =>
         note === "cancelled" ? para(CANCELLED_NOTE, "note") : note === "android" ? para(ANDROID_NOTE, "note") : para(START.narrowNote, "note narrow-only"),
       ),
+      h("p", { class: "note narrow-only" }, ...rich(FINISHED_BOARD)),
       // Before the cable: people do what they read first.
       para(START.supply, "note warn"),
       para(START.plugIn),
       para(START.building, "note"),
       portWindow(),
-      h("div", { class: "actions" }, button("Connect board", () => runner.start())),
+      h("div", { class: "actions" }, button("Connect board", () => runner.start()), back),
     ].filter(Boolean) as HTMLElement[],
     key: `intro:${cancelledShown}`,
-    title: "Set up your AddOne",
+    title: "Connect your board",
   };
 }
 
@@ -665,6 +781,61 @@ function flashingScreen(snapshot: RunnerSnapshot): Screen {
   };
 }
 
+function testingScreen(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
+  const { runner } = ctx;
+  const row = (name: string) => {
+    const status = h("span", { class: "test-status" });
+    const said = h("p", { class: "test-said" });
+    return { element: h("li", {}, h("span", { class: "test-name" }, name), status, said), said, status };
+  };
+  const pressed = row(TEST_STEP.button);
+  const clock = row(TEST_STEP.clock);
+  const note = para("", "note");
+  const next = button("Continue", () => runner.send({ type: "LEAVE_TEST" }));
+  const skip = button(TEST_STEP.skip, () => runner.send({ type: "LEAVE_TEST" }), "secondary");
+  const pretend = ctx.pressButton ? button(PRACTICE.pressTest, ctx.pressButton, "quiet") : null;
+  let drawn = "";
+  let heard = "";
+  const set = (at: ReturnType<typeof row>, state: "" | "ok" | "warn", status: string, said: RichText | string) => {
+    at.element.className = state;
+    at.status.textContent = status;
+    at.said.replaceChildren(...(typeof said === "string" ? [said] : rich(said)));
+  };
+  const update = ({ state }: RunnerSnapshot) => {
+    const { test } = state.ctx;
+    if (!test) return;
+    next.disabled = skip.disabled = test.leaving;
+    // Only what changed, so that a link keeps its focus.
+    const now = JSON.stringify([test.clock, test.held, test.presses, test.restarted]);
+    if (now === drawn) return;
+    drawn = now;
+    const passed = testPassed(test);
+    const count = TEST_STEP.count(test.presses, TEST_PRESSES);
+    if (test.restarted) set(pressed, "warn", TEST_STEP.statusStop, TEST_STEP.restarted);
+    else if (test.held) set(pressed, "warn", count, TEST_STEP.buttonHeld);
+    else if (test.presses >= TEST_PRESSES) set(pressed, "ok", TEST_STEP.statusOk, TEST_STEP.buttonOk);
+    else set(pressed, "", count, [`${TEST_STEP.buttonDo} `, ...TEST_STEP.buttonHelp]);
+    if (test.clock === null) set(clock, "", TEST_STEP.statusLooking, TEST_STEP.clockLooking);
+    else if (test.clock === "working") set(clock, "ok", TEST_STEP.statusOk, TEST_STEP.clockOk);
+    else if (test.clock === "missing") set(clock, "warn", TEST_STEP.statusMissing, TEST_STEP.clockMissing);
+    else set(clock, "warn", TEST_STEP.statusStopped, TEST_STEP.clockStopped);
+    note.textContent = test.clock === "missing" || test.clock === "stopped" ? TEST_STEP.unfixed : TEST_STEP.lights;
+    next.hidden = !passed;
+    skip.hidden = passed;
+    if (pretend) pretend.hidden = test.restarted || test.presses >= TEST_PRESSES;
+    const words = `${TEST_STEP.button}: ${pressed.status.textContent}.${test.restarted ? ` ${pressed.said.textContent}` : ""} ${TEST_STEP.clock}: ${clock.status.textContent}.`;
+    if (heard && words !== heard) announce(words);
+    heard = words;
+  };
+  update(snapshot);
+  return {
+    body: [para(TEST_STEP.intro), h("ul", { class: "tests" }, pressed.element, clock.element), note, h("div", { class: "actions" }, next, skip, pretend, button("Start over", () => runner.cancel(), "quiet"))],
+    key: "testing",
+    title: TEST_STEP.title,
+    update,
+  };
+}
+
 // View memory for the Wi-Fi step: the network name only (never the password).
 let lastSsid = "";
 let lastEmail = "";
@@ -686,13 +857,17 @@ function alertText(text: string) {
 
 function signInScreen(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
   const { auth, runner } = ctx;
-  const { authNotice, flashed, info } = snapshot.state.ctx;
+  const { authNotice, flashed, info, provisionSent } = snapshot.state.ctx;
   // Set up already: signing in is only for another Wi-Fi.
   const setUp = info !== null && boardIsSetUp(info);
-  const noAccount = info && canSetUpLocally(info) ? button(LOCAL_STEP.noAccount, () => runner.send({ type: "USE_NO_ACCOUNT" }), "quiet") : null;
-  const startOver = h("div", { class: "actions" }, noAccount, button("Start over", () => runner.cancel(), "quiet"));
+  const { localAck, way } = snapshot.state.ctx;
+  // Part of the first question, or of the last screen's "Add it to an account": back there.
+  const canGoBack = (way !== null && !info) || localAck !== null;
+  // Not once the board has the Wi-Fi details: it is in the account by now, or about to be.
+  const noAccount = !canGoBack && !provisionSent && info && canSetUpLocally(info) ? button(LOCAL_STEP.noAccount, () => runner.send({ type: "USE_NO_ACCOUNT" }), "quiet") : null;
+  const startOver = h("div", { class: "actions" }, noAccount, canGoBack ? button(WAY_STEP.back, () => runner.send({ type: "CHOOSE_AGAIN" }), "quiet") : button("Start over", () => runner.cancel(), "quiet"));
   // No board: signing in only to finish a board's habit (a browser without USB).
-  const noBoard = !info;
+  const noBoard = !info && way === null;
   const facts = noBoard ? null : h("dl", { class: "facts" }, h("dt", {}, "Board ID"), h("dd", { class: "mono" }, info?.hardware_uid ?? ""));
   if (!auth) {
     return {
@@ -706,7 +881,10 @@ function signInScreen(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
   const area = h("div", { class: "stack" });
   let busy = false;
 
+  // Said once: with the code field on the page it is old news.
+  const why = para(setUp ? "Use the email of the account this board is in." : noBoard ? "Sign in with the email your board's account uses. If a board there still needs its habit, you can name it here." : SIGN_IN_INTRO);
   const showEmail = (error?: string) => {
+    why.hidden = false;
     area.textContent = "";
     const input = h("input", { autocomplete: "email", id: "email", inputmode: "email", name: "email", required: true, spellcheck: "false", type: "email" });
     input.value = lastEmail;
@@ -728,7 +906,7 @@ function signInScreen(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
         .catch((reason: unknown) => {
           // What was typed stays, so it can be seen and fixed.
           lastEmail = input.value;
-          showEmail(AUTH_ERRORS[authErrorKind(reason)]);
+          showEmail(authErrorText(reason));
           area.querySelector<HTMLInputElement>("#email")?.focus();
         })
         .finally(() => {
@@ -739,6 +917,7 @@ function signInScreen(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
   };
 
   const showCode = (moveFocus: boolean, error?: string) => {
+    why.hidden = true;
     area.textContent = "";
     const heading = h("h2", { class: "sub", id: "code-title", tabindex: "-1" }, "Enter the code");
     const input = h("input", {
@@ -770,7 +949,7 @@ function signInScreen(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
           auth
             .requestCode(lastEmail)
             .then(() => showCode(false))
-            .catch((reason: unknown) => showCode(false, AUTH_ERRORS[authErrorKind(reason)]))
+            .catch((reason: unknown) => showCode(false, authErrorText(reason)))
             .finally(() => {
               busy = false;
               area.querySelector<HTMLInputElement>("#code")?.focus();
@@ -789,7 +968,7 @@ function signInScreen(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
       auth
         .verifyCode(lastEmail, code)
         .catch((reason: unknown) => {
-          showCode(false, AUTH_ERRORS[authErrorKind(reason)]);
+          showCode(false, authErrorText(reason));
           area.querySelector<HTMLInputElement>("#code")?.focus();
         })
         .finally(() => {
@@ -805,20 +984,14 @@ function signInScreen(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
   showEmail();
   return {
     body: [
-      ...(setUp ? keepWifiPart(ctx, snapshot, KEEP_WIFI.signIn) : [noBoard ? null : para(boardSummary(snapshot)), facts]),
-      authNotice === "expired" ? alertText(SIGN_IN_EXPIRED) : null,
-      para(
-        setUp
-          ? "Use the email of the account this board is in."
-          : noBoard
-          ? "Sign in with the email your board's account uses. If a board there still needs its habit, you can name it here."
-          : "Sign in with your email to add the board to your AddOne account. No account yet? This makes one.",
-      ),
+      ...(setUp ? keepWifiPart(ctx, snapshot, KEEP_WIFI.signIn) : canGoBack ? [] : [noBoard ? null : para(boardSummary(snapshot)), facts]),
+      authNotice === "expired" ? alertText(provisionSent ? SIGN_IN_EXPIRED_LATE : SIGN_IN_EXPIRED) : null,
+      why,
       area,
       startOver,
     ].filter(Boolean) as HTMLElement[],
-    key: `signin:${authNotice ?? ""}:${noBoard}`,
-    title: setUp ? (flashed ? KEEP_WIFI.titleUpdated : KEEP_WIFI.title) : "Sign in",
+    key: `signin:${authNotice ?? ""}:${noBoard}:${canGoBack}`,
+    title: setUp ? (flashed ? KEEP_WIFI.titleUpdated : KEEP_WIFI.title) : canGoBack ? SIGN_IN_TITLE : "Sign in",
   };
 }
 
@@ -1288,8 +1461,8 @@ function habitFields(daysHint: string, onMode: () => void) {
     "fieldset",
     { class: "mode-set" },
     h("legend", { class: "field-label" }, HABIT_STEP.modeLegend),
-    modeOption("simple"),
     modeOption("goal"),
+    modeOption("simple"),
   );
 
   // Days a week (Goal only): seven radios, so arrow keys move between them.
@@ -1386,8 +1559,8 @@ function localScreen(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
     fields.nameField,
     fields.modeSet,
     fields.daysSet,
-    field("day-reset", LOCAL_STEP.dayResetLabel, dayReset, LOCAL_STEP.dayResetHint),
-    timezone ? para(localClockLine(timezone, new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })), "note") : null,
+    field("day-reset", LOCAL_STEP.dayResetLabel, dayReset, LOCAL_STEP.dayResetHint(clockTime(new Date(2026, 0, 1, 3)))),
+    timezone ? para(localClockLine(timezone, clockTime(new Date())), "note") : null,
     errorArea,
     h("div", { class: "actions" }, submit, account, button("Start over", () => runner.cancel(), "quiet")),
   );
@@ -1455,7 +1628,7 @@ function namingScreen(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
   const { daysSet, focusField, markField, modeRadios, modeSet, name, nameField, radios, showForm } = fields;
   showIntro();
 
-  const names = showingPart(ctx, snapshot.state.ctx.daysChoice !== null, snapshot.state.name !== "naming");
+  const shownBefore = shownBeforeNote(ctx, snapshot.state.name !== "naming");
   const submit = h("button", { class: "btn btn-primary", type: "submit" }, HABIT_STEP.finish);
   // This board's own step: finish with the suggested habit.
   const skip = resumed
@@ -1463,7 +1636,7 @@ function namingScreen(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
     : button(
         HABIT_STEP.skip,
         () => {
-          if (snapshot.state.name !== "naming" || !names.ready()) return;
+          if (snapshot.state.name !== "naming") return;
           // The form shows what is sent, so a Try again sends the same.
           fillHabitForm(suggestedHabit(snapshot.state.ctx));
           if (snapshot.state.ctx.simpleUnsupported) habitForm.mode = "goal";
@@ -1487,7 +1660,7 @@ function namingScreen(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
     nameField,
     modeSet,
     daysSet,
-    names.element,
+    shownBefore.element,
     saveArea,
     busyLine,
     h("div", { class: "actions" }, submit, skip, notNow, goOn),
@@ -1504,7 +1677,7 @@ function namingScreen(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    if (snapshot.state.name !== "naming" || !names.ready()) return;
+    if (snapshot.state.name !== "naming") return;
     habitForm.name = name.value;
     runner.send({
       habit: { mode: habitForm.mode, name: habitForm.name, weeklyTarget: habitForm.mode === "goal" ? habitForm.weeklyTarget : null },
@@ -1522,7 +1695,7 @@ function namingScreen(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
     showIntro();
     for (const element of [name, modeRadios.simple, modeRadios.goal, ...radios]) element.disabled = busy || final;
     if (next.state.ctx.simpleUnsupported) modeRadios.simple.disabled = true;
-    names.setBusy(busy || final);
+    shownBefore.setBusy(busy || final);
     submit.disabled = busy;
     submit.hidden = final;
     goOn.hidden = !final;
@@ -1600,8 +1773,39 @@ function qrPicture(text: string, label: string): SVGElement | null {
   return svg;
 }
 
-// The board on the home Wi-Fi: a code for the phone, the two addresses, and
-// the way to another Wi-Fi. The link carries a key made for it, so the page
+// The app for a board in an account: a code that opens the App Store, and the browser.
+function appPart(ctx: PageContext): HTMLElement[] {
+  const web = ctx.webAppUrl ? link("Open the web app", ctx.webAppUrl, IPHONE_APP_URL ? "secondary" : "primary") : null;
+  if (!IPHONE_APP_URL) return web ? [h("div", { class: "actions" }, web)] : [];
+  const email = ctx.auth?.isSignedIn() ? ctx.auth.email() : null;
+  return [
+    h("h2", { class: "sub" }, APP_PART.title),
+    h(
+      "div",
+      { class: "home" },
+      qrPicture(IPHONE_APP_URL, "QR code that opens the AddOne app in the App Store"),
+      h("div", { class: "stack" }, para(APP_PART.phone(email)), web ? para(APP_PART.web, "note") : null, web ? h("div", { class: "actions" }, web) : null),
+    ),
+    h("p", { class: "note" }, h("a", { href: IPHONE_APP_URL, rel: "noopener noreferrer", target: "_blank" }, "Open the App Store page")),
+  ];
+}
+
+// "Want the AddOne app too?" on the last screen of a board without an account.
+function addToApp(ctx: PageContext, linkLost: boolean): HTMLElement {
+  if (!ctx.auth) return h("section", { class: "offer" }, h("h2", { class: "sub" }, LOCAL_DONE.appTitle), para(LOCAL_DONE.appBody), h("p", { class: "note" }, ...rich(LOCAL_DONE.elsewhere)));
+  const email = ctx.auth.isSignedIn() ? ctx.auth.email() : null;
+  return h(
+    "section",
+    { class: "offer" },
+    h("h2", { class: "sub" }, LOCAL_DONE.appTitle),
+    para(LOCAL_DONE.appBody),
+    !linkLost ? para(email ? WAY_STEP.signedInAs(email) : LOCAL_DONE.how, "note") : null,
+    linkLost ? para(LOCAL_DONE.replug, "note") : h("div", { class: "actions" }, button(LOCAL_DONE.add, () => ctx.runner.send({ type: "USE_ACCOUNT" }), "secondary")),
+  );
+}
+
+// The board on the home Wi-Fi: a code for the phone, and under "does not open" the
+// two addresses and the way to another Wi-Fi. The link carries a key made for it, so the page
 // opens without the code on the lights.
 function homePart(ctx: PageContext, home: HomeInfo, linkLost: boolean): HTMLElement[] {
   const change = (label: string) => (linkLost ? null : button(label, () => ctx.runner.send({ type: "CHANGE_HOME_WIFI" }), "quiet"));
@@ -1610,185 +1814,320 @@ function homePart(ctx: PageContext, home: HomeInfo, linkLost: boolean): HTMLElem
   }
   const address = `http://${home.address}/${home.key ? `#k=${home.key}` : ""}`;
   const picture = qrPicture(address, "QR code that opens your board on a phone");
+  const facts = h("dl", { class: "facts" }, h("dt", {}, "Wi-Fi"), h("dd", {}, home.network), h("dt", {}, "Address"), h("dd", {}, home.name ? `http://${home.name}` : "", home.name ? h("br") : null, `http://${home.address}`));
   return [
-    h(
-      "div",
-      { class: "home" },
-      picture,
-      h("div", { class: "stack" }, para(HOME_STEP.phone), h("div", { class: "actions" }, link(HOME_STEP.open, address), change(HOME_STEP.another))),
-    ),
-    ctx.auth ? para(HOME_STEP.wantsApp) : null,
-    h("dl", { class: "facts" }, h("dt", {}, "Wi-Fi"), h("dd", {}, home.network), h("dt", {}, "Address"), h("dd", {}, home.name ? `http://${home.name}` : "", home.name ? h("br") : null, `http://${home.address}`)),
-    h("details", { class: "note" }, h("summary", {}, HOME_STEP.help), para(HOME_STEP.trouble), para(HOME_STEP.wifiChanged)),
-  ].filter(Boolean) as HTMLElement[];
+    h("h2", { class: "sub" }, LOCAL_DONE.pageTitle),
+    h("div", { class: "home" }, picture, h("div", { class: "stack" }, para(HOME_STEP.phone), h("div", { class: "actions" }, link(HOME_STEP.open, address)))),
+    h("details", { class: "note" }, h("summary", {}, HOME_STEP.help), facts, para(HOME_STEP.trouble), para(HOME_STEP.wifiChanged), h("div", { class: "actions" }, change(HOME_STEP.another))),
+  ];
 }
 
-// Who will see the new board (newBoardVisibility in lib/community/rules.ts). Someone who
-// answered before gets the same again. A new person's first board is shown, under their
-// first and last name. Everyone else is asked in the app. "none" too when the call fails or
-// the community is off: the page then says nothing.
-interface BoardShowing {
-  first: string;
-  kind: "none" | "shown" | "show" | "show_with_name";
-  last: string;
-  // The name others see now.
-  name: string;
-  // The habit step showed the name. Nothing is made visible before that.
-  seen: boolean;
-}
+// Who sees the board. Someone who answered before gets the same again, and the habit step
+// says so (the last screen, after a "Keep private"). Everyone else is asked once, after the habit is saved and before the last screen;
+// until they answer, the board stays hidden. "none" too when the call fails or the community
+// is off: the page then says nothing, and the app asks.
 const showing = perSignIn<BoardShowing>();
-
-async function readShowing(ctx: PageContext, hadEarlierBoard: boolean): Promise<BoardShowing> {
-  const none: BoardShowing = { first: "", kind: "none", last: "", name: "", seen: false };
-  const choice = (await ctx.auth?.rpc("get_my_board_choice", {}).catch(() => null)) as
-    | { answered?: unknown; first_board?: unknown; needs_name?: unknown; shown?: unknown }
-    | null
-    | undefined;
-  if (typeof choice !== "object" || choice === null) return none;
-  const answered = choice.answered === true;
-  if (answered && choice.shown !== true) return none;
-  if (!answered && (hadEarlierBoard || choice.first_board !== true)) return none;
-  const own = (await ctx.auth?.ownName().catch(() => null)) ?? { first: "", last: "", shown: "" };
-  if (answered) return { ...none, kind: "shown", name: own.shown };
-  if (choice.needs_name === true) return { ...none, first: own.first, kind: "show_with_name", last: own.last };
-  // Without the name on screen the board is not shown: the app asks later.
-  return own.shown ? { ...none, kind: "show", name: own.shown } : none;
-}
-
-// First and last name. They write to `now`, so they survive a new drawing of the step.
-function nameFields(now: BoardShowing) {
-  const make = (id: string, value: string, autocomplete: string, onInput: (value: string) => void) => {
-    const input = h("input", { "aria-describedby": "names-hint", autocomplete, id, maxlength: "40", name: id, type: "text" });
-    input.value = value;
-    input.addEventListener("input", () => onInput(input.value));
-    return input;
-  };
-  const first = make("first-name", now.first, "given-name", (value) => (now.first = value));
-  const last = make("last-name", now.last, "family-name", (value) => (now.last = value));
-  const error = h("div", {});
-  const mark = (target: HTMLInputElement | null, text: string | null) => {
-    for (const input of [first, last]) {
-      if (input === target) input.setAttribute("aria-invalid", "true");
-      else input.removeAttribute("aria-invalid");
-    }
-    error.replaceChildren(...(text ? [alertText(text)] : []));
-    target?.focus();
-  };
-  return {
-    // The names as typed, or null after saying what is missing.
-    check() {
-      const names = checkNames(now.first, now.last);
-      mark(names.ok ? null : names.field === "first" ? first : last, names.ok ? null : NAME_PROBLEMS[names.problem]);
-      return names.ok ? names : null;
-    },
-    element: h(
-      "div",
-      { class: "names" },
-      h("div", { class: "name-row" }, field("first-name", SHOWING.first, first), field("last-name", SHOWING.last, last)),
-      error,
-      h("p", { class: "hint", id: "names-hint" }, SHOWING.hint),
-    ),
-    mark,
-    setBusy(busy: boolean) {
-      first.disabled = busy;
-      last.disabled = busy;
-    },
-  };
-}
-
-// On the habit step: under which name the board is shown. ready() is false after
-// it said what is missing.
-function showingPart(ctx: PageContext, hadEarlierBoard: boolean, busy: boolean) {
+// Someone else may be signed in since: the question is not for them.
+let questionDropped = false;
+// Draws the screen again: the question is the page's own step, the machine is done.
+let redraw: () => void = () => undefined;
+// On the habit step, for someone who answered "Show" before.
+function shownBeforeNote(ctx: PageContext, busy: boolean) {
   const element = h("div", {});
-  let fields: ReturnType<typeof nameFields> | null = null;
   const fill = () => {
     const now = showing.get();
     if (!now || !maySayShowing(now, { busy, said: element.childElementCount > 0 })) return;
     now.seen = true;
-    if (now.kind !== "show_with_name") return element.replaceChildren(para(newBoardShown(now.name), "note"));
-    fields = nameFields(now);
-    fields.setBusy(busy);
-    element.replaceChildren(fields.element);
+    element.replaceChildren(para(newBoardShown(now.name), "note"));
   };
   // Too late once the habit is saved and this step is gone.
-  void showing.read(() => readShowing(ctx, hadEarlierBoard)).then(() => element.isConnected && fill());
+  void showing.read(() => readShowing(ctx.auth)).then(() => element.isConnected && fill());
   fill();
   return {
     element,
-    ready: () => fields === null || fields.check() !== null,
     setBusy(next: boolean) {
       busy = next;
-      fields?.setBusy(next);
       fill();
     },
   };
 }
 
-// On the last screen: does it, then says so. A name that is refused can be changed here.
-function shownNote(ctx: PageContext): HTMLElement {
-  const area = h("div", { class: "stack", "data-shown-note": "" });
-  area.hidden = true;
+// First and last name, and the @username: each only where the person has none yet. They write
+// to `now`, so they survive a new drawing of the step.
+function nameFields(now: BoardShowing, onChange: () => void) {
+  const make = (id: string, value: string, extra: Record<string, string>, onInput: (value: string) => void) => {
+    const input = h("input", { id, name: id, type: "text", ...extra });
+    input.value = value;
+    input.addEventListener("input", () => {
+      onInput(input.value);
+      onChange();
+    });
+    return input;
+  };
+  const suggest = () => {
+    if (now.usernameSaved || now.usernameTyped) return;
+    now.username = suggestUsername(now.first, now.last);
+    username.value = now.username ? `@${now.username}` : "";
+  };
+  const first = make("first-name", now.first, { autocomplete: "given-name", maxlength: "40" }, (value) => {
+    now.first = value;
+    suggest();
+  });
+  const last = make("last-name", now.last, { autocomplete: "family-name", maxlength: "40" }, (value) => {
+    now.last = value;
+    suggest();
+  });
+  const username = make("username", now.username ? `@${now.username}` : "", { autocapitalize: "none", autocomplete: "off", maxlength: "30", spellcheck: "false" }, (value) => {
+    now.username = normalizeHandleInput(value);
+    now.usernameTyped = now.username !== "";
+  });
+  const all = [first, last, username];
+  const error = h("div", { id: "names-error" });
+  const mark = (target: HTMLInputElement | null, text: string | null) => {
+    for (const input of all) {
+      if (input === target) {
+        input.setAttribute("aria-invalid", "true");
+        input.setAttribute("aria-describedby", "names-error");
+      } else {
+        input.removeAttribute("aria-invalid");
+        input.removeAttribute("aria-describedby");
+      }
+    }
+    error.replaceChildren(...(text ? [alertText(text)] : []));
+    target?.focus();
+  };
+  const askUsername = !now.usernameSaved;
+  return {
+    // What was typed (names: null when they have one already), or null after saying what is missing.
+    check(): { names: { first: string; last: string; shown: string } | null } | null {
+      const names = checkNames(now.first, now.last);
+      if (now.needsName && (!names.ok || names.shown === null)) {
+        mark(names.ok || names.field === "first" ? first : last, names.ok || names.problem !== "tooLong" ? SHOWING.missing : NAME_PROBLEMS.tooLong);
+        return null;
+      }
+      const problem = now.usernameSaved ? null : validateHandle(now.username);
+      if (problem) {
+        mark(username, problem);
+        return null;
+      }
+      mark(null, null);
+      return { names: now.needsName && names.ok && names.shown !== null ? { first: names.first, last: names.last, shown: names.shown } : null };
+    },
+    element: h(
+      "div",
+      { class: "names" },
+      now.needsName ? h("div", { class: "name-row" }, field("first-name", SHOWING.first, first), field("last-name", SHOWING.last, last)) : null,
+      askUsername ? field("username", SHOWING.username, username) : null,
+      error,
+    ),
+    refused: () => mark(first, SHOWING.refused),
+    setBusy(busy: boolean) {
+      for (const input of all) input.disabled = busy || (input === username && now.usernameSaved);
+    },
+    // They have one already, chosen elsewhere: it stays, and nothing is shared before their yes.
+    theirs() {
+      username.value = `@${now.username}`;
+      username.disabled = true;
+      error.replaceChildren(alertText(SHOWING.theirs(now.username)));
+      onChange();
+    },
+    // Somebody has it: the next idea goes into the field, for a yes or another one.
+    taken() {
+      const was = now.username;
+      const next = now.usernameIdeaUsed ? "" : suggestUsername(was, "", 10 + Math.floor(Math.random() * 90));
+      now.usernameIdeaUsed = next !== "";
+      if (next) {
+        now.username = next;
+        username.value = `@${next}`;
+      }
+      mark(username, SHOWING.taken(was, next));
+      onChange();
+    },
+  };
+}
+
+// What others will see: the person's board after its first day, with the name and the username
+// as they are typed.
+function sharingPicture(now: BoardShowing, habit: string | null) {
+  const weekday = (new Date().getDay() + 6) % 7;
+  const lights = (pixels: readonly BoardPixel[], todayAt: number) => {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("class", "mini-board");
+    svg.setAttribute("viewBox", "0 0 214 84");
+    const lit = new Map(pixels.map((pixel) => [`${pixel.col}:${pixel.row}`, pixel.color]));
+    for (let col = 0; col < 21; col += 1) {
+      for (let row = 0; row < 8; row += 1) {
+        const color = lit.get(`${col}:${row}`);
+        const rect = document.createElementNS(ns, "rect");
+        rect.setAttribute("x", String(col * 10 + 3));
+        rect.setAttribute("y", String(row * 10 + 3));
+        rect.setAttribute("width", "8");
+        rect.setAttribute("height", "8");
+        rect.setAttribute("rx", "2");
+        rect.setAttribute("fill", color ?? "#1d1e21");
+        if (color && col === 0 && row === todayAt) rect.setAttribute("class", "today");
+        svg.append(rect);
+      }
+    }
+    return svg;
+  };
+  const ownName = h("span", {});
+  const ownUsername = h("span", { class: "person-username" });
+  const ownFace = h("span", { "aria-hidden": "true", class: "face" });
+  const update = () => {
+    const name = now.needsName ? `${now.first} ${now.last}`.replace(/\s+/g, " ").trim() : now.name;
+    ownName.textContent = name || SHOWING.exampleName;
+    ownFace.textContent = [...(name || SHOWING.exampleName)][0]?.toUpperCase() ?? "";
+    ownUsername.textContent = now.username ? `@${now.username}` : "";
+  };
+  update();
+  const element = h(
+    "div",
+    { class: "person" },
+    ownFace,
+    h("div", { class: "person-who" }, h("p", { class: "person-name" }, ownName, ownUsername), h("p", { class: "person-habit" }, habit ?? SHOWING.exampleHabit)),
+    lights(practicePixels({ history: false, pressed: true, weekday, weeklyTarget: 7 }), weekday),
+  );
+  return { element, update };
+}
+
+// The question before the last screen, or null when there is nothing (more) to ask. While
+// the account is being asked whether it was answered, a short wait.
+const SHOWING_WAIT_MS = 5_000;
+let showingWait: ReturnType<typeof setTimeout> | null = null;
+
+function forgetShowing(dropQuestion: boolean) {
+  showing.clear();
+  questionDropped = dropQuestion;
+  if (showingWait) clearTimeout(showingWait);
+  showingWait = null;
+}
+
+function showingScreen(ctx: PageContext, habit: string | null, daysRestored: boolean): Screen | null {
+  if (questionDropped || !ctx.auth?.isSignedIn()) return null;
   const now = showing.get();
-  if (!now || now.kind === "none" || !now.seen) return area;
+  if (!now) {
+    void showing.read(() => readShowing(ctx.auth)).then(() => redraw());
+    // No answer in time: the board stays hidden, and the app asks.
+    showingWait ??= setTimeout(() => {
+      showingWait = null;
+      if (!showing.get()) questionDropped = true;
+      redraw();
+    }, SHOWING_WAIT_MS);
+    return { body: workingBody(DAYS_STEP.checking), key: "showing:wait", title: DAYS_STEP.title };
+  }
+  if (showingWait) clearTimeout(showingWait);
+  showingWait = null;
+  if (now.kind !== "ask") return null;
+
   // After a sign-out or another sign-in, also in another tab, it must not act for the next person.
   const isTheirs = () => showing.get() === now;
-  const say = (...content: HTMLElement[]) => {
+  const leave = (kind: "none" | "shown" | "private") => {
     if (!isTheirs()) return;
-    area.replaceChildren(...content);
-    area.hidden = false;
+    now.kind = kind;
+    now.seen = kind !== "none";
+    now.answeredNow = kind !== "none";
+    redraw();
   };
-  if (now.kind === "shown") {
-    say(para(newBoardShown(now.name)));
-    return area;
-  }
-  const show = async (names: { first: string; last: string; shown: string | null } | null) => {
-    if (!isTheirs()) return "failed";
+  const several = now.boards > 1;
+  const picture = sharingPicture(now, habit);
+  const names = now.needsName || !now.usernameSaved ? nameFields(now, () => picture.update()) : null;
+  if (now.refused) names?.refused();
+  const errorArea = h("div", {});
+  const show = button(several ? SHOWING.showSeveral : SHOWING.show, () => void onShow());
+  const keep = button(SHOWING.keep, () => void onKeep(), "secondary");
+  // Only after neither answer could be saved: the way on.
+  const goOn = button("Continue", () => leave("none"), "quiet");
+  goOn.hidden = true;
+  const setBusy = (busy: boolean) => {
+    names?.setBusy(busy);
+    for (const element of [show, keep, goOn]) element.disabled = busy;
+    if (busy) errorArea.replaceChildren();
+  };
+  const say = (text: string) => {
+    setBusy(false);
+    errorArea.replaceChildren(alertText(text));
+  };
+  const onShow = async () => {
+    const typed = names ? names.check() : null;
+    if (names && !typed) return;
+    setBusy(true);
+    let outcome: ReturnType<typeof shownOutcome> = "failed";
     try {
-      if (names) await ctx.auth?.saveOwnName(names.first, names.last);
-      if (!isTheirs()) return "failed";
-      const outcome = shownOutcome(await ctx.auth?.rpc("set_my_boards_shown", { p_display_name: names?.shown ?? null, p_shown: true }));
-      if (outcome !== "shown") return outcome;
-      now.kind = "shown";
-      now.name = names?.shown ?? now.name;
-      say(para(newBoardShown(now.name)));
-      return outcome;
+      if (typed?.names) await ctx.auth?.saveOwnName(typed.names.first, typed.names.last);
+      if (!isTheirs()) return;
+      // Before the board shows: without one the server would make one up.
+      if (!now.usernameSaved) {
+        const saved = (await ctx.auth?.saveOwnUsername(now.username)) ?? null;
+        if (!isTheirs()) return;
+        if (saved === null) {
+          setBusy(false);
+          return names?.taken();
+        }
+        // Another one, if they chose it in the app in the meantime: they see it before sharing.
+        const same = saved === now.username;
+        now.username = saved;
+        now.usernameSaved = true;
+        if (!same) {
+          setBusy(false);
+          return names?.theirs();
+        }
+      }
+      outcome = await sharePressed(ctx.auth, now, typed?.names?.shown ?? null, isTheirs);
     } catch {
-      return "failed";
+      // The name or username was not saved, so nothing is shared yet.
     }
+    if (!isTheirs()) return;
+    if (outcome === "shown") {
+      now.name = typed?.names?.shown ?? now.name;
+      return leave("shown");
+    }
+    if (outcome === "refused") {
+      setBusy(false);
+      if (names && now.needsName) return names.refused();
+      // The name they had can't be shown: ask for another.
+      now.needsName = true;
+      now.refused = true;
+      return redraw();
+    }
+    say(outcome === "tooMany" ? SHOWING.tooMany : now.unsure ? SHOWING.unsure : SHOWING.failed);
+    show.focus();
   };
-  // Under the name others already see. If it fails, the app asks later.
-  if (now.kind === "show") {
-    void show(null);
-    return area;
-  }
-  const typed = checkNames(now.first, now.last);
-  if (!typed.ok || !typed.shown) return area;
+  const onKeep = async () => {
+    setBusy(true);
+    const saved = await Promise.resolve(ctx.auth?.rpc("set_my_boards_shown", { p_display_name: null, p_shown: false }))
+      .then((answer) => shownOutcome(answer) === "shown")
+      .catch(() => false);
+    if (!isTheirs()) return;
+    if (saysPrivate(saved, now)) return leave("private");
+    say(SHOWING.keepFailed);
+    goOn.hidden = false;
+    keep.focus();
+  };
+  return {
+    body: [
+      para(SHOWING.intro),
+      picture.element,
+      names ? names.element : null,
+      errorArea,
+      h("div", { class: "actions" }, show, keep, goOn),
+      h("p", { class: "note" }, SHOWING.whatShared(several, daysRestored), h("br"), SHOWING.whatPrivate(several), now.appHabit ? h("br") : null, now.appHabit ? SHOWING.whatAppHabit : null),
+    ].filter(Boolean) as HTMLElement[],
+    key: `showing:ask:${now.needsName}`,
+    title: several ? SHOWING.titleSeveral : SHOWING.title,
+  };
+}
 
-  const fields = nameFields(now);
-  const submit = h("button", { class: "btn btn-secondary", type: "submit" }, SHOWING.save);
-  const form = h("form", { class: "choice", novalidate: true }, fields.element, h("div", { class: "actions" }, submit));
-  const send = async (names: { first: string; last: string; shown: string | null }) => {
-    fields.setBusy(true);
-    submit.disabled = true;
-    const outcome = await show(names);
-    if (outcome === "shown") return;
-    if (outcome === "tooMany") return say(para(SHOWING.tooMany));
-    fields.setBusy(false);
-    submit.disabled = false;
-    if (area.hidden) say(form);
-    fields.mark(null, SHOWING[outcome]);
-  };
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    if (submit.disabled) return;
-    const names = fields.check();
-    if (!names) return;
-    // Both empty: it stays hidden.
-    if (names.shown === null) area.hidden = true;
-    else void send(names);
-  });
-  void send(typed);
-  return area;
+// On the last screen: what was answered, now or before.
+function shownNote(daysRestored: boolean): HTMLElement | null {
+  const now = showing.get();
+  const kind = showingNote(now, daysRestored);
+  if (!kind) return null;
+  const note = para(kind === "shown" ? newBoardShown(now?.name ?? "") : SHOWING.private);
+  note.dataset.shownNote = "";
+  return note;
 }
 
 function wiredAfter(): HTMLElement {
@@ -1821,8 +2160,11 @@ function practiceDoneScreen(ctx: PageContext): Screen {
 }
 
 function doneScreen(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
-  if (isPracticeCopy(document)) return practiceDoneScreen(ctx);
   const { flow, habit } = snapshot.state.ctx;
+  // Its habit is saved, or its days are on their way: one question is left.
+  const question = asksShowing(snapshot.state) ? showingScreen(ctx, habit?.name ?? null, snapshot.state.ctx.daysRestored) : null;
+  if (question) return question;
+  if (isPracticeCopy(document)) return practiceDoneScreen(ctx);
   const { local, localAck } = snapshot.state.ctx;
   if (local && localAck) {
     const { home, linkLost } = snapshot.state.ctx;
@@ -1834,6 +2176,7 @@ function doneScreen(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
         // On the Wi-Fi it asks for the time by itself.
         network ? null : localAck.keepsTime ? para(LOCAL_STEP.keepsTime) : para(LOCAL_STEP.losesTime, "note"),
         network ? null : para(LOCAL_STEP.doneAgain),
+        addToApp(ctx, linkLost),
         wiredAfter(),
         h(
           "div",
@@ -1842,8 +2185,8 @@ function doneScreen(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
           button("Set up another board", () => ctx.runner.cancel(), network ? "quiet" : "secondary"),
         ),
       ].filter(Boolean) as HTMLElement[],
-      key: `done:local:${linkLost}`,
-      title: "Your board is ready",
+      key: `done:local:${linkLost}:${ctx.auth?.email() ?? ""}`,
+      title: LOCAL_DONE.title,
     };
   }
   if (snapshot.state.ctx.keptWifi) {
@@ -1863,31 +2206,21 @@ function doneScreen(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
     return {
       body: [
         h("dl", { class: "facts" }, h("dt", {}, "Habit"), h("dd", {}, habit.name), h("dt", {}, "Mode"), h("dd", {}, habitModeLine((snapshot.state.ctx.savedMode ?? habit).weeklyTarget))),
-        para("Press the button on the board on each day you do it."),
-        shownNote(ctx),
-        para(
-          ctx.webAppUrl
-            ? "To see your weeks, change the habit or add friends, use AddOne on the web or the iPhone app."
-            : "To see your weeks, change the habit or add friends, use the AddOne app on iPhone. A web app is coming later.",
-        ),
-        h(
-          "div",
-          { class: "actions" },
-          ctx.webAppUrl ? link("Open the web app", ctx.webAppUrl) : null,
-          IPHONE_APP_URL ? link("Get the iPhone app", IPHONE_APP_URL, ctx.webAppUrl ? "secondary" : "primary") : null,
-          another,
-        ),
+        para(APP_PART.days),
+        shownNote(false),
+        ...appPart(ctx),
         wiredAfter(),
+        h("div", { class: "actions" }, another),
       ].filter(Boolean) as HTMLElement[],
       key: "done:habit",
-      title: "Your board is ready",
+      title: APP_PART.ready,
     };
   }
   if (snapshot.state.ctx.daysRestored) {
     return {
-      body: [para(DAYS_STEP.restored), h("div", { class: "actions" }, ctx.webAppUrl ? link("Open the web app", ctx.webAppUrl) : null, another), wiredAfter()].filter(Boolean) as HTMLElement[],
+      body: [para(snapshot.state.ctx.daysFromApp ? DAYS_STEP.fromApp : DAYS_STEP.restored), shownNote(true), ...appPart(ctx), wiredAfter(), h("div", { class: "actions" }, another)].filter(Boolean) as HTMLElement[],
       key: "done:days",
-      title: "Your board is ready",
+      title: APP_PART.ready,
     };
   }
   const recovery = flow === "recovery";
@@ -1953,7 +2286,7 @@ function screenFor(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
               h("div", { class: "actions" }, button("Sign in to finish a board", () => runner.send({ type: "SIGN_IN_TO_FINISH" }), "secondary")),
             );
       return {
-        body: [para(message.body), finishPart].filter(Boolean) as HTMLElement[],
+        body: [para(message.body), ctx.verdict === "ios" ? h("p", { class: "body" }, ...rich(FINISHED_BOARD)) : null, finishPart].filter(Boolean) as HTMLElement[],
         key: `unsupported:${signedIn}:${accountChecked}`,
         title: message.title,
       };
@@ -1966,7 +2299,7 @@ function screenFor(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
       };
     case "probing":
       return {
-        body: [para("This takes a few seconds. Nothing is changed yet."), h("div", { class: "actions" }, startOver())],
+        body: workingBody("The page goes on by itself. Nothing is changed on your board yet.", () => runner.cancel()),
         key: "probing",
         title: "Checking your board",
       };
@@ -1975,23 +2308,25 @@ function screenFor(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
         ? state.ctx.eraseStep === "asking"
           ? eraseOwnScreen(ctx, state.ctx.plan, state.ctx.owner === "mine")
           : state.ctx.eraseStep === "waiting"
-            ? { body: [para("This takes a moment."), h("div", { class: "actions" }, startOver())], key: "erase-own:waiting", title: ERASE_OWN.waiting }
+            ? { body: workingBody("This takes a moment.", () => runner.cancel()), key: "erase-own:waiting", title: ERASE_OWN.waiting }
             : planScreen(ctx, state.ctx.plan, state.ctx.choiceError)
         : { body: [h("div", { class: "actions" }, startOver())], key: "plan-missing", title: "Something went wrong" };
     case "flashing":
       return flashingScreen(snapshot);
     case "reading_board":
-      return { body: [para("Waiting for it to answer. Keep it plugged in.")], key: "reading", title: "Starting your board" };
+      return { body: workingBody("Waiting for it to answer. Keep it plugged in."), key: "reading", title: "Starting your board" };
+    case "testing":
+      return testingScreen(ctx, snapshot);
     case "local_setup":
     case "sending_local":
       return localScreen(ctx, snapshot);
     case "checking_home":
-      return { body: [para("This takes a few seconds.")], key: "home:checking", title: "Asking your board" };
+      return { body: workingBody("This takes a few seconds."), key: "home:checking", title: "Asking your board" };
     case "home_wifi":
       return wifiScreen(ctx, snapshot);
     case "joining_home":
       return {
-        body: [para(`Joining ${lastSsid}. This takes up to a minute. Keep it plugged in.`), h("div", { class: "actions" }, button("Stop", () => runner.send({ type: "SKIP_HOME_WIFI" }), "quiet"))],
+        body: [...workingBody(`Joining ${lastSsid}. This takes up to a minute. Keep it plugged in.`), h("div", { class: "actions" }, button("Stop", () => runner.send({ type: "SKIP_HOME_WIFI" }), "quiet"))],
         key: "home:joining",
         title: HOME_STEP.connecting,
       };
@@ -2000,23 +2335,20 @@ function screenFor(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
     case "creating_session":
     case "binding":
       return {
-        body: [
-          para("This takes a moment. Nothing is sent to the board yet."),
-          h("div", { class: "actions" }, startOver()),
-        ],
+        body: workingBody("This takes a moment. Nothing is sent to the board yet.", () => runner.cancel()),
         key: "linking",
         title: "Adding the board to your account",
       };
     case "choosing_wifi":
       return wifiScreen(ctx, snapshot);
     case "sending":
-      return { body: [para("Keep the board plugged in.")], key: "sending", title: "Sending the Wi-Fi details" };
+      return { body: workingBody("Keep the board plugged in."), key: "sending", title: "Sending the Wi-Fi details" };
     case "waiting_for_board":
       return waitingScreen(ctx, snapshot);
     case "checking_claim":
-      return { body: [para("This takes a moment.")], key: "checking-claim", title: "Asking whether your board has joined" };
+      return { body: workingBody("This takes a moment."), key: "checking-claim", title: "Asking whether your board has joined" };
     case "checking_account":
-      return { body: [para("This takes a moment.")], key: "checking", title: "Checking your account" };
+      return { body: workingBody("This takes a moment."), key: "checking", title: "Checking your account" };
     case "checking_days": {
       const failed = state.ctx.habitError !== null;
       if (state.ctx.daysChoice === "ask") {
@@ -2038,7 +2370,7 @@ function screenFor(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
       return {
         body: failed
           ? [alertText(DAYS_STEP.failed), h("div", { class: "actions" }, button("Try again", () => ctx.runner.send({ type: "RETRY" })))]
-          : [para(DAYS_STEP.checking)],
+          : workingBody(DAYS_STEP.checking),
         key: `days:${failed}`,
         title: DAYS_STEP.title,
       };
@@ -2064,14 +2396,22 @@ function screenFor(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
       // The primary button is the step the message recommends.
       const canRetry = Boolean(failure?.retryTo) && !message.noRetry;
       const retryFirst = canRetry && message.primary !== "start_over";
+      const otherAccount = message.primary === "other_account" && ctx.auth !== null && state.ctx.info !== null;
+      const email = otherAccount ? ctx.auth?.email() : null;
+      const useOther = () => {
+        // Signed out here at once; the server hears of it in its own time.
+        void ctx.auth?.signOut();
+        runner.send({ type: "OTHER_ACCOUNT" });
+      };
       return {
         body: [
-          h("p", { class: "body", role: "alert" }, message.body),
+          h("p", { class: "body", role: "alert" }, `${email ? `${OTHER_ACCOUNT.signedInAs(email)} ` : ""}${message.body}`),
           message.more ? h("p", { class: "body" }, ...rich(message.more)) : null,
           h(
             "div",
             { class: "actions" },
             retryFirst ? button("Try again", () => runner.retry()) : null,
+            otherAccount ? button(OTHER_ACCOUNT.button, useOther) : null,
             // The way around the filtered list (a hidden USB chip).
             snapshot.fault === "no_port" && canRetry && !everyPort
               ? button(PORT_WINDOW.everyPort, () => {
@@ -2079,12 +2419,12 @@ function screenFor(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
                   runner.retry();
                 }, "secondary")
               : null,
-            button("Start over", () => runner.cancel(), retryFirst ? "quiet" : "primary"),
+            button("Start over", () => runner.cancel(), retryFirst || otherAccount ? "quiet" : "primary"),
             !retryFirst && canRetry ? button("Try again", () => runner.retry(), "quiet") : null,
           ),
           h("p", { class: "note" }, HELP.before, h("a", { class: "link", href: helpMail(message.title) }, HELP.email), HELP.after),
         ].filter(Boolean) as HTMLElement[],
-        key: `failed:${code}:${snapshot.fault ?? ""}:${failures.get(code) ?? 0}`,
+        key: `failed:${ctx.auth?.email() ?? ""}:${code}:${snapshot.fault ?? ""}:${failures.get(code) ?? 0}`,
         title: message.title,
       };
     }
@@ -2145,7 +2485,7 @@ function mount(ctx: PageContext) {
   ctx.auth?.onAuthChange((change) => {
     showAccount();
     // The next person may be someone else.
-    showing.clear();
+    forgetShowing(ctx.runner.snapshot().state.name === "done");
     // The one on the page: a redraw of the same screen builds a note that is never put there.
     document.querySelector<HTMLElement>("[data-shown-note]")?.remove();
     if (change !== "signed_in") clearHabitForm();
@@ -2264,7 +2604,7 @@ function mount(ctx: PageContext) {
   habitPicked = drawBoard;
   practiceChanged = drawBoard;
 
-  ctx.runner.subscribe((snapshot) => {
+  const draw = (snapshot: RunnerSnapshot) => {
     const { name } = snapshot.state;
     latest = snapshot;
     if (!ctx.fakeScenario && name !== measured) {
@@ -2275,7 +2615,7 @@ function mount(ctx: PageContext) {
     if (HABIT_FORM_CLEARED_IN.has(name)) {
       clearHabitForm();
       // The last screen still needs the answer.
-      if (name !== "done") showing.clear();
+      if (name !== "done") forgetShowing(false);
     }
     if (holdsPage(name) !== holding) {
       holding = holdsPage(name);
@@ -2290,12 +2630,16 @@ function mount(ctx: PageContext) {
     if (name !== "waiting_for_board") cancelledNote = false;
     const { ctx: stateCtx } = snapshot.state;
     const wifiSent = stateCtx.provisionSent;
+    const account = accountStep(name, { connected: stateCtx.path !== null, hasSignIn: ctx.auth !== null, usbUnavailable: stateCtx.usbUnavailable, way: stateCtx.way });
     const bar = stepBar(
       name,
       { flow: stateCtx.flow, habit: stateCtx.habit, usbUnavailable: stateCtx.usbUnavailable,
-        noBoard: stateCtx.path === null && name !== "choose_path",
+        account,
+        noBoard: stateCtx.path === null && name !== "choose_path" && account === null,
         signInStep: stateCtx.signInStep,
-        withoutAccount: withoutAccount(name, { hasSignIn: ctx.auth !== null, localDone: stateCtx.localAck !== null, signedIn: stateCtx.signedIn }),
+        // Expected until the board turns out to be set up, or to have no test.
+        test: stateCtx.test !== null || (stateCtx.info === null && stateCtx.path !== "demo" && (stateCtx.plan === null || stateCtx.plan.erasePreTicked)),
+        withoutAccount: withoutAccount(name, { hasSignIn: ctx.auth !== null, localDone: stateCtx.localAck !== null, signedIn: stateCtx.signedIn, way: stateCtx.way }),
       },
       { labels: lastLabels, step: lastStep },
     );
@@ -2306,13 +2650,17 @@ function mount(ctx: PageContext) {
     // The steps: each with what the board (or the person) confirmed.
     // Network and habit names are the user's text: text nodes only.
     const ssid = wifiSent && lastSsid ? lastSsid : null;
+    const screen = screenFor(ctx, snapshot);
     const statusFacts = {
+      asking: screen.key.startsWith("showing:"),
       flashed: stateCtx.flashed,
       foundVersion: stateCtx.plan?.boardVersion ?? null,
       habitName: stateCtx.habit?.name ?? (stateCtx.localAck ? (stateCtx.local?.habit.name ?? null) : null),
       linkLost: stateCtx.linkLost,
       plan: stateCtx.plan,
+      testPassed: stateCtx.test ? testPassed(stateCtx.test) : null,
       ssid: stateCtx.home?.network || ssid,
+      way: stateCtx.way,
       wifiSkipped: stateCtx.localAck !== null && !stateCtx.home?.network,
     };
     steps.textContent = "";
@@ -2326,19 +2674,23 @@ function mount(ctx: PageContext) {
         said ? h("span", { class: "step-status" }, stepStatusWords(said.key, said.text)) : null,
       );
       if (entry.mark === "current") item.setAttribute("aria-current", "step");
+      if (entry.mark === "current" && isWorking(name)) item.dataset.working = "true";
       if (entry.mark === "current" && name === "failed") item.dataset.failed = "true";
       steps.append(item);
     }
     steps.hidden = bar.items.length === 0;
     const position = stepPosition(bar.items);
-    phoneStep.textContent = position ? stepOfWords(position.index, position.count) : "";
-    const screen = screenFor(ctx, snapshot);
+    phoneStep.textContent = position && account !== "open" ? stepOfWords(position.index, position.count) : "";
     // After the screen, which may have put a saved habit on the form.
     drawBoard();
     if (screen.key === currentKey && current) {
       current.update?.(snapshot);
       return;
     }
+    root.dataset.wide = String(screen.wide === true);
+    // The cable and the Wi-Fi are done by then.
+    const foot = document.querySelector<HTMLElement>(".foot");
+    if (foot) foot.hidden = screen.key.startsWith("showing:");
     // Same plan with a new choice error: keep the user in the form.
     const samePlan = currentKey.split(":").slice(0, 2).join(":") === screen.key.split(":").slice(0, 2).join(":") && screen.key.startsWith("plan:");
     currentKey = screen.key;
@@ -2359,7 +2711,12 @@ function mount(ctx: PageContext) {
     } else if (focusWasInPanel || document.activeElement !== document.body || name !== "choose_path") {
       heading.focus({ preventScroll: false });
     }
-  });
+  };
+  redraw = () => {
+    const snapshot = ctx.runner.snapshot();
+    if (snapshot.state.name === "done") draw(snapshot);
+  };
+  ctx.runner.subscribe(draw);
 
   if (!isSupported(ctx.verdict)) ctx.runner.start();
   // A sign-in kept from earlier in this tab.

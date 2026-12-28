@@ -154,7 +154,7 @@ export function startNotes(options: { android: boolean; cancelled: boolean }): S
 
 // --- The step bar --------------------------------------------------------------------
 
-export type StepLabel = "Connect" | "Check" | "Install" | "Sign in" | "Wi-Fi" | "Habit" | "Done";
+export type StepLabel = "Connect" | "Check" | "Install" | "Test" | "Account" | "Sign in" | "Wi-Fi" | "Habit" | "Done";
 
 export interface StepFacts {
   flow: "onboarding" | "recovery";
@@ -163,7 +163,11 @@ export interface StepFacts {
   noBoard?: boolean;
   // Signing in is a step of this visit (not for a person who came signed in).
   signInStep?: boolean;
+  // A new board tests its button and clock.
+  test?: boolean;
   usbUnavailable: boolean;
+  // With an account or without, the first step: "open" until that is settled. Null: not asked here.
+  account?: "open" | "settled" | null;
   // Setup without an account: no sign-in, and a Wi-Fi step that can be skipped.
   withoutAccount?: boolean;
 }
@@ -174,10 +178,10 @@ const ACCOUNT_STATES: ReadonlySet<string> = new Set(["signing_in", "checking_acc
 
 const LOCAL_STATES: ReadonlySet<string> = new Set(["local_setup", "sending_local", "checking_home", "home_wifi", "joining_home"]);
 
-export function withoutAccount(stateName: string, facts: { hasSignIn: boolean; localDone: boolean; signedIn: boolean }): boolean {
+export function withoutAccount(stateName: string, facts: { hasSignIn: boolean; localDone: boolean; signedIn: boolean; way?: "account" | "local" | null }): boolean {
   if (ACCOUNT_STATES.has(stateName)) return false;
   if (stateName === "done") return facts.localDone;
-  return !facts.hasSignIn || LOCAL_STATES.has(stateName);
+  return !facts.hasSignIn || facts.way === "local" || LOCAL_STATES.has(stateName);
 }
 
 const NAMING_STEP_STATES: ReadonlySet<string> = new Set(["checking_days", "naming", "saving_habit", "finalizing"]);
@@ -185,14 +189,33 @@ const NAMING_STEP_STATES: ReadonlySet<string> = new Set(["checking_days", "namin
 // (a board of another account fails before this and is set up as new).
 const ACCOUNT_TOOK_BOARD: ReadonlySet<string> = new Set(["binding", "choosing_wifi", "sending", "waiting_for_board", "checking_claim", "done"]);
 
+// Where the question "with the app or without" stands. Signing in belongs to it, as long
+// as no board is connected.
+export function accountStep(stateName: string, facts: { connected: boolean; hasSignIn: boolean; usbUnavailable: boolean; way: "account" | "local" | null }): "open" | "settled" | null {
+  if (!facts.hasSignIn || facts.usbUnavailable) return null;
+  if (facts.way === null) return stateName === "choose_path" ? "open" : null;
+  if (facts.connected || stateName === "choose_path") return "settled";
+  // Naming the habit of a board that waits in the account is a visit of its own.
+  return stateName === "signing_in" || stateName === "checking_account" ? "open" : null;
+}
+
+// States where the page or the board works and the person only waits.
+const WORKING: ReadonlySet<string> = new Set(["probing", "flashing", "reading_board", "sending_local", "checking_home", "joining_home", "creating_session", "binding", "sending", "waiting_for_board", "checking_claim", "checking_account", "saving_habit", "finalizing"]);
+
+export function isWorking(stateName: string): boolean {
+  return WORKING.has(stateName);
+}
+
 // A new board has a habit step; a Wi-Fi change of a board in the account does not.
 export function stepsFor(stateName: string, facts: StepFacts): StepLabel[] {
   const naming = NAMING_STEP_STATES.has(stateName) || facts.habit !== null;
+  const test: StepLabel[] = facts.test ? ["Test"] : [];
   const signIn: StepLabel[] = facts.signInStep === false ? [] : ["Sign in"];
   // Without a board only the habit of one already claimed can be done.
   if (facts.usbUnavailable || facts.noBoard) return [...signIn, "Habit", "Done"];
-  if (facts.withoutAccount) return ["Connect", "Check", "Install", "Habit", "Wi-Fi", "Done"];
-  const steps: StepLabel[] = ["Connect", "Check", "Install", ...signIn, "Wi-Fi"];
+  const account: StepLabel[] = facts.account ? ["Account"] : [];
+  if (facts.withoutAccount) return [...account, "Connect", "Check", "Install", ...test, "Habit", "Wi-Fi", "Done"];
+  const steps: StepLabel[] = [...account, "Connect", "Check", "Install", ...test, ...(facts.account === "open" ? [] : signIn), "Wi-Fi"];
   const wifiChange = facts.flow === "recovery" && ACCOUNT_TOOK_BOARD.has(stateName);
   if (!wifiChange || naming) steps.push("Habit");
   steps.push("Done");
@@ -210,6 +233,8 @@ export function stepLabel(stateName: string): StepLabel {
     case "flashing":
     case "reading_board":
       return "Install";
+    case "testing":
+      return "Test";
     case "signing_in":
     case "checking_account":
       return "Sign in";
@@ -253,7 +278,7 @@ export function stepBar(stateName: string, facts: StepFacts, previous: { labels:
   if (stateName === "unsupported_browser") return { items: [], labels: previous.labels ?? [], step: null };
   const failed = stateName === "failed";
   const labels = failed && previous.labels ? previous.labels : stepsFor(stateName, facts);
-  const own = stepLabel(stateName);
+  const own = facts.account === "open" ? "Account" : stepLabel(stateName);
   // Checking the account of a person who came signed in is part of adding the board.
   const step = failed ? previous.step : own === "Sign in" && facts.signInStep === false ? "Wi-Fi" : own;
   const active = labels.indexOf(step);
@@ -320,6 +345,7 @@ export type BoardCaption =
   | "empty"
   | "installing"
   | "starting"
+  | "testing"
   | "setup"
   | "joining"
   | "joined"
@@ -462,6 +488,8 @@ export function boardPicture(stateName: string, facts: BoardFacts): BoardPicture
       return { by: "page", caption: "installing", pixels: [] };
     case "reading_board":
       return { by: "board", caption: "starting", motion: "start", pixels: mark(["start_1", "start_2", "start_3", "start_4"]) };
+    case "testing":
+      return { by: "board", caption: "testing", pixels: [] };
     case "signing_in":
     case "checking_account":
     case "creating_session":
@@ -513,12 +541,17 @@ export function boardPicture(stateName: string, facts: BoardFacts): BoardPicture
 export interface StepStatusFacts {
   // The board's version as the probe found it (null: not AddOne or unknown).
   foundVersion: string | null;
+  // The page still asks who sees the board.
+  asking?: boolean;
   flashed: boolean;
   habitName: string | null;
   linkLost: boolean;
   plan: { addOneSeen: boolean; erasePreTicked: boolean; kind: string } | null;
   // The network the board was given in this visit (the user's text).
   ssid: string | null;
+  // The button and clock both passed. Null: not tested.
+  testPassed?: boolean | null;
+  way?: "account" | "local" | null;
   // Setup without an account that ended on no Wi-Fi.
   wifiSkipped?: boolean;
 }
@@ -537,6 +570,10 @@ export type StepStatusKey =
   | "restarting"
   | "installed"
   | "up_to_date"
+  | "testing"
+  | "test_passed"
+  | "with_app"
+  | "no_account"
   | "your_email"
   | "signed_in"
   | "linking"
@@ -549,6 +586,7 @@ export type StepStatusKey =
   | "named"
   | "saving"
   | "all_done"
+  | "one_question"
   | "stopped";
 
 // What the step list says next to a step: a short key (words in copy.ts) and,
@@ -573,6 +611,12 @@ export function stepStatus(label: StepLabel, mark: StepItem["mark"], stateName: 
     case "Install":
       if (mark === "current") return { key: stateName === "reading_board" ? "restarting" : "writing", text: null };
       return { key: facts.flashed ? "installed" : "up_to_date", text: null };
+    case "Test":
+      if (mark === "current") return { key: "testing", text: null };
+      return { key: facts.testPassed ? "test_passed" : "skipped", text: null };
+    case "Account":
+      if (mark === "current") return { key: stateName === "signing_in" ? "your_email" : stateName === "checking_account" ? "checking" : "picking", text: null };
+      return { key: facts.way === "local" ? "no_account" : "with_app", text: null };
     case "Sign in":
       if (mark === "current") return { key: stateName === "checking_account" ? "checking" : "your_email", text: null };
       return { key: "signed_in", text: null };
@@ -591,7 +635,7 @@ export function stepStatus(label: StepLabel, mark: StepItem["mark"], stateName: 
       if (mark === "current") return { key: stateName === "naming" || stateName === "local_setup" ? "naming" : "saving", text: null };
       return { key: "named", text: facts.habitName };
     case "Done":
-      return { key: "all_done", text: null };
+      return { key: facts.asking ? "one_question" : "all_done", text: null };
   }
 }
 
@@ -610,10 +654,114 @@ export function shownOutcome(answer: unknown): "failed" | "refused" | "shown" | 
   return status === "rate_limited" ? "tooMany" : "failed";
 }
 
+// Who sees the board is asked once a new habit is saved or the board's days are on their way
+// back. Not after a Wi-Fi change, without an account, or when the setup ended on a refusal.
+export function asksShowing({ ctx, name }: { ctx: { daysRestored: boolean; habit: unknown; keptWifi: boolean; localAck: unknown }; name: string }): boolean {
+  return name === "done" && !ctx.localAck && !ctx.keptWifi && (Boolean(ctx.habit) || ctx.daysRestored);
+}
+
+// A first idea for the @username, from the name: "Zoë de Vries" is zoedevries. Empty when the
+// name has no letters a username can hold. taken: the number to add when the plain one is.
+export function suggestUsername(first: string, last: string, taken: number | null = null): string {
+  const plain = `${first}${last}`
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+  const number = taken === null ? "" : String(taken);
+  const name = plain.slice(0, 20 - number.length);
+  return name.length + number.length < 3 || !name ? "" : `${name}${number}`;
+}
+
 // Whether the habit step may now say under which name the board is shown. Not while the habit is
 // being saved: what arrives then is not read by anyone, and must not count as seen.
 export function maySayShowing(now: { kind: string } | null, step: { busy: boolean; said: boolean }) {
-  return now !== null && now.kind !== "none" && !step.busy && !step.said;
+  return now !== null && now.kind === "shown" && !step.busy && !step.said;
+}
+
+export interface BoardShowing {
+  // A habit stays in the app beside the board; the count of boards leaves it out.
+  appHabit: boolean;
+  // Answered on this page, just now.
+  answeredNow: boolean;
+  // Boards in the account, this one included.
+  boards: number;
+  first: string;
+  kind: "none" | "shown" | "ask" | "private";
+  last: string;
+  // The name others see, or would see.
+  name: string;
+  // No name yet that can be shown: the question asks for both.
+  needsName: boolean;
+  // The name they had was refused.
+  refused: boolean;
+  // The person was told on this page, or answered on it.
+  seen: boolean;
+  // The @username they have (saved), or the one they are choosing.
+  username: string;
+  usernameSaved: boolean;
+  // One idea with a number was refused too: the next has to be the person's own.
+  usernameIdeaUsed: boolean;
+  // They typed one, so it no longer follows the name.
+  usernameTyped: boolean;
+  // A "Show" may have reached the server, although no answer came back.
+  unsure: boolean;
+}
+
+const NOT_SHOWING: BoardShowing = { answeredNow: false, appHabit: false, boards: 1, first: "", kind: "none", last: "", name: "", needsName: false, refused: false, seen: false, unsure: false, username: "", usernameIdeaUsed: false, usernameSaved: false, usernameTyped: false };
+
+interface ShowingAccount {
+  ownName(): Promise<{ first: string; last: string; shown: string; username: string } | null>;
+  rpc(name: string, args: Record<string, unknown>): Promise<unknown>;
+  select(table: string, query: Record<string, string>): Promise<unknown[]>;
+}
+
+// Never throws: "none" when the account could not be read.
+export async function readShowing(auth: ShowingAccount | null | undefined): Promise<BoardShowing> {
+  const none = { ...NOT_SHOWING };
+  if (!auth) return none;
+  const choice = (await auth.rpc("get_my_board_choice", {}).catch(() => null)) as { answered?: unknown; boards?: unknown; needs_name?: unknown; shown?: unknown } | null;
+  if (typeof choice !== "object" || choice === null || typeof choice.answered !== "boolean") return none;
+  // They chose private before: the last screen says that this board is private too.
+  if (choice.answered && choice.shown !== true) return { ...none, kind: "private", seen: true };
+  const own = await auth.ownName().catch(() => null);
+  if (choice.answered) return { ...none, kind: "shown", name: own?.shown ?? "" };
+  // Unread is not the same as empty: asking now could replace the name and username they have.
+  if (!own) return none;
+  const boards = typeof choice.boards === "number" ? choice.boards : 1;
+  // Not read: the line about a habit in the app is shown to be safe.
+  const appHabit = await auth.select("devices", { in_app: "is.true", limit: "1", select: "board_id" }).then((rows) => rows.length > 0, () => true);
+  // Without a name to say, both are asked for.
+  const needsName = choice.needs_name === true || !own.shown;
+  const username = own.username || (needsName ? suggestUsername(own.first, own.last) : suggestUsername(own.shown, ""));
+  return { ...none, appHabit, boards, first: own.first, kind: "ask", last: own.last, name: own.shown, needsName, username, usernameSaved: own.username !== "" };
+}
+
+// Sends "Share". unsure stays true until a definite answer: it may have reached the server.
+export async function sharePressed(auth: ShowingAccount | null | undefined, now: Pick<BoardShowing, "unsure">, displayName: string | null, isTheirs: () => boolean): Promise<ReturnType<typeof shownOutcome>> {
+  now.unsure = true;
+  const answer = await Promise.resolve(auth?.rpc("set_my_boards_shown", { p_display_name: displayName, p_shown: true })).catch(() => null);
+  const outcome = shownOutcome(answer);
+  if (outcome !== "failed") {
+    now.unsure = false;
+    return outcome;
+  }
+  if (!isTheirs()) return "failed";
+  const after = await readShowing(auth);
+  if (after.kind !== "none") now.unsure = false;
+  return after.kind === "shown" ? "shown" : "failed";
+}
+
+// After "Keep private". Not saved: a new board is hidden all the same, and the app asks. Unless a
+// "Share" may have arrived before, or a habit in the app may be shared now.
+export function saysPrivate(saved: boolean, now: Pick<BoardShowing, "appHabit" | "unsure">): boolean {
+  return saved || !(now.unsure || now.appHabit);
+}
+
+// What the last screen says about who sees the board. A board whose days came back keeps its own
+// setting, so an answer from before says nothing about it.
+export function showingNote(now: Pick<BoardShowing, "answeredNow" | "kind" | "seen"> | null, daysRestored: boolean): "shown" | "private" | null {
+  if (!now?.seen || (daysRestored && !now.answeredNow)) return null;
+  return now.kind === "shown" || now.kind === "private" ? now.kind : null;
 }
 
 // Something read for the signed-in person. clear() on every sign-in and
@@ -621,17 +769,26 @@ export function maySayShowing(now: { kind: string } | null, step: { busy: boolea
 export function perSignIn<T>() {
   let value: T | null = null;
   let visit = 0;
+  let pending: Promise<void> | null = null;
   return {
     clear() {
       value = null;
+      pending = null;
       visit += 1;
     },
     get: () => value,
-    async read(load: () => Promise<T>): Promise<void> {
-      if (value !== null) return;
+    // Two steps that ask at the same time wait for the same answer.
+    read(load: () => Promise<T>): Promise<void> {
+      if (value !== null) return Promise.resolve();
       const asked = visit;
-      const answer = await load();
-      if (asked === visit) value ??= answer;
+      pending ??= load()
+        .then((answer) => {
+          if (asked === visit) value ??= answer;
+        })
+        .finally(() => {
+          if (asked === visit) pending = null;
+        });
+      return pending;
     },
   };
 }

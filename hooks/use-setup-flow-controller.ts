@@ -212,7 +212,8 @@ export function useSetupFlowController({
     sessionReconnectStartedAtMs !== null && localReconnectStartedAtMs !== null
       ? Math.max(sessionReconnectStartedAtMs, localReconnectStartedAtMs)
       : sessionReconnectStartedAtMs ?? localReconnectStartedAtMs;
-  const effectiveSessionStatus = localSessionStatusOverride ?? session?.status ?? null;
+  // Once the board is in the account, no timeout that ran out while the app was away counts any more.
+  const effectiveSessionStatus = session?.status === "claimed" ? "claimed" : (localSessionStatusOverride ?? session?.status ?? null);
   const shouldRetryCredentials = retryFromReconnect && effectiveSessionStatus === "awaiting_ap";
   const stage: SetupFlowStage = useMemo(() => {
     if (terminalFailure) {
@@ -738,9 +739,9 @@ async function startWifiScan(options?: { openPickerOnSuccess?: boolean }) {
     }
   }
 
-  function updateWifiSsid(nextValue: string) {
+  function updateWifiSsid(nextValue: string, isPicked = false) {
     setOverlay(null);
-    setWifiSsid(nextValue);
+    setWifiSsid(nextValue, isPicked);
     if (nextValue !== draft.wifiSsid) {
       setWifiPassword("");
     }
@@ -752,7 +753,7 @@ async function startWifiScan(options?: { openPickerOnSuccess?: boolean }) {
   }
 
   function selectWifiNetwork(ssid: string) {
-    updateWifiSsid(ssid);
+    updateWifiSsid(ssid, true);
     setManualWifiEntry(false);
     setPickerVisible(false);
   }

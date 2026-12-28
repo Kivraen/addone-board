@@ -46,7 +46,7 @@ export default function ResetHistoryRoute() {
 
     const sure = await askFirst({
       title: `Start ${normalizedHabitName}?`,
-      body: `This clears the board and starts counting from zero. ${device.name} is kept in your archive.`,
+      body: `This clears ${device.inApp ? "all lights" : "the board"} and starts counting from zero. ${device.name} is kept in your archive.`,
       confirm: "Start new habit",
       visual: <OwnBoard device={device} />,
     });
@@ -68,7 +68,7 @@ export default function ResetHistoryRoute() {
     } catch (error) {
       showProblem(
         "The new habit didn’t start",
-        plainProblem(error, "Check that the board is online and try again."),
+        plainProblem(error, device.inApp ? "Check your internet connection and try again." : "Check that the board is online and try again."),
         error,
       );
     }

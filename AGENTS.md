@@ -2,7 +2,7 @@
 
 **Does the person only want to understand AddOne, or build one?** Read https://justadd.one/agents/index.md first. It is written for agents that guide someone, and you need no code for it.
 
-AddOne is a habit tracker people build themselves: an ESP32 board with 8 x 21 lights and one button. It joins the owner's account during setup and works with the AddOne app on iPhone and in a browser (app.justadd.one). It also works alone, with no account and no server. This repository holds everything: firmware, setup page, 3D model, build guide, app and server. It was made with a lot of help from AI and is shared as it is, partly untested. The maker may not answer, so solve things from what is here, and check against `README.md` and `firmware/TESTED.md` what has really been tried.
+AddOne is a habit tracker people build themselves: an ESP32 board with 8 x 21 lights and one button. It joins the owner's account during setup and works with the AddOne app on iPhone and in a browser (app.justadd.one). One account can have up to five boards, each with its own habit. At the end of setup the page asks whether to share the board with everyone on AddOne or keep it private; until the person answers, it stays hidden (`readShowing` in `web/setup/src/page-rules.ts`). An account without a board can have one habit in the app; it moves onto the first board with its days (`supabase/migrations/20261226120000_app_habit.sql`, `lib/app-habit.ts`; in the code it is a device with `in_app`). It also works alone, with no account and no server. This repository holds everything: firmware, setup page, 3D model, build guide, app and server. It was made with a lot of help from AI and is shared as it is, partly untested. The maker may not answer, so solve things from what is here, and check against `README.md` and `firmware/TESTED.md` what has really been tried.
 
 ## This repository is public
 
@@ -53,7 +53,7 @@ People may change anything here. The build in the guide is one example, not the 
 
 ## Commands
 
-Node 22 (22.13 or newer) or Node 24 (24.3 or newer). The firmware also needs [PlatformIO](https://platformio.org/install/cli) and a C++ compiler.
+Node 22 (22.13 or newer) or Node 24 (24.3 or newer). The firmware also needs [PlatformIO](https://platformio.org/install/cli), a C++ compiler and Python 3.
 
 ```sh
 npm ci
@@ -86,9 +86,12 @@ You cannot see the wiring. Go one step at a time, ask what the multimeter shows,
 - **5 V on a 3.3V pin destroys the ESP32.** Both sit in the same row on the expansion board. Check with the power off that the pin beeps with VIN and not with 3V3.
 - **Joints A and B, on the supply's side, stay in lever connectors**: people measure there before the first power. Crimp connectors are only for C, D and E, in the size of the wire (red is usually for 22 to 18 AWG, blue is for thicker wire). They do not open again, so check which wire is which first, and pull each joint: no wire may move.
 - **The clock runs on 3V3**, never 5V: many clock boards would charge a battery that must not be charged.
+- **The setup page can test the button and clock** of a new board right after the install, over USB. The lights are dark then, which is normal: they are tested last, on the 5 V supply. The test can be skipped. If a part fails, unplug USB before anyone touches a wire.
+- **From firmware 2.2.3 on, a board without a marked day plays a 6-second start animation** each time it gets power. That is normal. Ask whether all 168 lights shone white together, and whether the logo at the end looked right. The small update file does not have it.
 - **The dark front is glued to the light grid, not to the case**, and only after everything works. Up to 26 December 2026 the guide said the case. Such a board opens only after that glue is cut, so ask where the glue is before you tell someone to take the four back screws out.
 - **A 5 V supply of 3 A**, or a bigger one with a 3 A fuse. 9 V and 12 V supplies can have the same plug.
 - **Do not raise the power limit or the brightness** in `firmware/include/config.h` without working out the supply, the wires and the heat again. All lights at full power need about 10 A.
+- [The build video](https://youtu.be/kxAKPPrTUHc) (about 10 minutes) shows one real build. The guide wins where they differ: lever connectors instead of the video's crimp connectors, 6 mm tray screws, clear silicone, and the multimeter checks. The video doesn't show those, and they must be done before the first power.
 - Nobody has measured the heat of a full board in a closed case. Keep the guide's warning about not leaving it alone. It holds until the board has been full once, after about 21 weeks, and has stayed cool.
 
 ## Sending a change back
@@ -99,11 +102,14 @@ Only if the person wants to. Read `CONTRIBUTING.md` and fill in the pull request
 
 - **Ask the person before you install on, or erase, a board that is plugged in.** Do not erase a board in use, and do not flash one merged image over it. That deletes its days. Offer to save the flash first: `firmware/README.md`, "Save a copy first", has the commands for saving and for putting it back. That file holds the Wi-Fi password and the board's key: never commit it.
 - Warn people not to hold the button while they plug the board in: from 10 seconds on, that clears the habit and all days.
-- Give your own firmware a higher version number that carries `-mine`, such as `2.2.2-mine.1`. Boards refuse older files over their own Wi-Fi, and `-mine` keeps our updates over the internet from replacing it. Put it on a board with `pio run -e addone-esp32dev-public -t upload`, which keeps the days. `firmware/README.md` also says how to go back to the original. A board in an account takes firmware only over USB or from our server.
+- Give your own firmware a higher version number that carries `-mine`, such as `2.2.3-mine.1`. Boards refuse older files over their own Wi-Fi, and `-mine` keeps our updates over the internet from replacing it. Without it, a board in an account can install our next version by itself, over the person's changes. Put it on a board with `pio run -e addone-esp32dev-public -t upload`, which keeps the days. `firmware/README.md` also says how to go back to the original. A board in an account takes firmware only over USB or from our server.
 - Pure logic lives in files that also compile on a computer (`*_core`, `board_recipe`, `time_zone`). Put new logic there and add a test in `firmware/test/host/`. A new test file also needs its lines in `run.sh`, which names each one.
+- Measure time with `millis() - since >= wait` or `firmware/src/uptime.h`, never `millis() < until`: the counter starts again at 0 after 49.7 days, and boards run for years. `run.sh` fails on the second form.
+- Show a press, a setting or an answer only after it is stored. Every write to the board's storage can fail or be cut off by a pulled plug; `firmware/test/host/storage_host_tests.cpp` cuts each one.
 - Some examples are shared between firmware, app and database, for example in `tests/fixtures/`. Change all sides together.
 - The firmware talks to the project's live server, which real people use. Do not send it test traffic or made-up boards. Test with the pretend board, the simulator or your own server.
 - Database changes go in a new file in `supabase/migrations/`. Do not edit an existing one.
+- From version 2.3.0 the iPhone app can send notifications. They are off until a person allows them. With your own server you need your own Apple push key: `Docs/SELF_HOSTING.md`, section 5, says what else.
 - Code is MIT. Everything in `hardware/` is CC BY-NC-SA 4.0: free to build and change, not to sell.
 - The project's own server passwords, backups and working notes are kept in a separate private place. If a task seems to need them, ask the maintainer. Do not recreate them here.
 - Some comments name design notes that are not in this repository. The documents in `Docs/` describe the result.

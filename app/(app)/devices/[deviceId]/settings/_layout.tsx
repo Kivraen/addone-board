@@ -48,7 +48,7 @@ export default function DeviceSettingsLayout() {
   const [leavingForHome, setLeavingForHome] = useState(false);
   const holdsPage = hasUnsent && draftDeviceId === device.id;
   usePreventRemove(holdsPage, ({ repeat }) => {
-    showDialog("Discard changes?", "The board doesn’t have your changes yet. Stay and tap Apply to send them.", [
+    showDialog("Discard changes?", device.inApp ? "Your changes aren’t saved yet. Stay and tap Apply to save them." : "The board doesn’t have your changes yet. Stay and tap Apply to send them.", [
       { style: "cancel", text: "Stay" },
       {
         style: "destructive",

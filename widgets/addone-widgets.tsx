@@ -57,6 +57,11 @@ function AddOneWidget(props: AddOneWidgetProps, environment: WidgetEnvironment<A
         return Math.round(channel + (255 - channel) * share).toString(16).padStart(2, "0");
       })
       .join("");
+  const darker = (hex: string, share: number) =>
+    "#" +
+    [1, 3, 5]
+      .map((at) => Math.round(parseInt(hex.slice(at, at + 2), 16) * share).toString(16).padStart(2, "0"))
+      .join("");
 
   const light = (mark: string, key: string, radius: number, glow: number, large = false) => {
     const [day, goal, missed] = board?.colors ?? [white, white, white];
@@ -143,7 +148,9 @@ function AddOneWidget(props: AddOneWidgetProps, environment: WidgetEnvironment<A
       style: { lineWidth: 1 },
     }),
   ];
-  const graphite = props.graphite === true;
+  // The case catches the light at the top left.
+  const printed = board?.caseColor;
+  const caseShades = printed ? [lighter(printed, 0.1), darker(printed, 0.86), darker(printed, 0.66)] : ["#E8E5E0", "#C9C6C1", "#A5A29D"];
   // The Board style has the case around the glass.
   const cased = props.style === "board";
   const body = (inside: React.ReactElement) =>
@@ -154,7 +161,7 @@ function AddOneWidget(props: AddOneWidgetProps, environment: WidgetEnvironment<A
         modifiers={[
           containerBackground(
             {
-              colors: graphite ? ["#5B5E63", "#383A3E", "#26282B"] : ["#E8E5E0", "#C9C6C1", "#A5A29D"],
+              colors: caseShades,
               endPoint: { x: 0.75, y: 1 },
               startPoint: { x: 0.2, y: 0 },
               type: "linearGradient",

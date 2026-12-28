@@ -27,15 +27,12 @@ export default function SupportRoute() {
   const router = useRouter();
 
   return (
-    <CommunityScreen fallbackHref="/profile" title="Support">
+    <CommunityScreen fallbackHref="/settings" title="Support">
       <Body>Say which board it is, what you saw and what you expected. We answer as soon as we can, without a promised time. This isn’t for emergencies.</Body>
       <SettingsGroup>
         <SettingsRow onPress={() => router.push("/report-problem" as Href)} title="Report a problem" />
         <SettingsRow onPress={() => writeMail(buildSupportMailto())} title="Get help by email" />
         <SettingsRow onPress={() => writeMail(buildFeedbackMailto())} title="Send feedback" />
-      </SettingsGroup>
-      <SettingsGroup footer="Your profile and boards go at once, the account after 7 days.">
-        <SettingsRow destructive onPress={() => router.push("/account-deletion")} title="Delete account" />
       </SettingsGroup>
     </CommunityScreen>
   );

@@ -220,7 +220,7 @@ async function withPage(run) {
       page.activeElement = this;
     }
     matches(selector) {
-      return selector.includes(`[role=${this.role}]`) || selector.split(", ").includes(this.tagName.toLowerCase());
+      return selector.split(", ").some((part) => part === `[role=${this.role}]` || (part === `[role=${this.role}]:not(a)` && this.tagName !== "A")) || selector.split(", ").includes(this.tagName.toLowerCase());
     }
   }
   const page = { addEventListener: (type, listener) => ((page[type] = listener), (page.press = page.keydown)), removeEventListener: () => {}, body: new Element("BODY"), coarse: false };
@@ -234,7 +234,7 @@ async function withPage(run) {
   }
 }
 
-test("the space bar presses a switch once, and leaves buttons and text to the browser", async () => {
+test("the space bar presses a switch once, Enter opens a link once, and the browser keeps buttons and text", async () => {
   await withPage(async (page, Element) => {
     await load("lib/web-space-key.web.ts");
     const press = (target, more = {}) => {
@@ -252,6 +252,14 @@ test("the space bar presses a switch once, and leaves buttons and text to the br
       assert.equal(press(other), false);
       assert.equal(other.clicks, 0);
     }
+    // Enter on a link: react-native-web leaves it to the browser, which opens only an <a>.
+    const [link, real] = [new Element("DIV", "link"), new Element("A", "link")];
+    press(link, { key: "Enter" });
+    press(link, { key: "Enter", repeat: true });
+    press(link);
+    assert.equal(link.clicks, 1);
+    press(real, { key: "Enter" });
+    assert.equal(real.clicks, 0);
   });
 });
 

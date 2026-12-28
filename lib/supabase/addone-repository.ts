@@ -22,6 +22,7 @@ import {
   RestoreCandidate,
   SharedBoard,
 } from "@/types/addone";
+import { appHabitMoveProblem } from "@/lib/app-habit";
 import { normalizeDeviceOnboardingFlowKind } from "@/lib/device-onboarding-session";
 import { Database, Json, Tables, TablesInsert, TablesUpdate } from "@/lib/supabase/database.types";
 import {
@@ -454,6 +455,28 @@ export async function saveProfileNames(params: { firstName: string; lastName: st
   await withTransientNetworkRetry(async () => {
     const { error } = await supabase.from("profiles").update({ first_name: params.firstName, last_name: params.lastName }).eq("user_id", params.userId);
     if (error) throw new Error(error.message);
+  });
+}
+
+/**
+ * The first @username, before others see it: the server makes one up for whoever has none.
+ * Never replaces one. The answer is the username the person has now.
+ */
+export async function saveFirstUsername(params: { userId: string; username: string }): Promise<string> {
+  const supabase = ensureSupabase();
+  return withTransientNetworkRetry(async () => {
+    const { data, error } = await supabase
+      .from("profiles")
+      .update({ username: normalizeUsername(params.username) })
+      .eq("user_id", params.userId)
+      .is("username", null)
+      .select("username");
+    if (error?.code === "23505") throw new UsernameConflictError();
+    if (error) throw new Error(error.message);
+    // Nothing changed: there is one already, from another device or from a save whose answer got lost.
+    const saved = data[0]?.username ?? (await fetchProfile(params.userId))?.username;
+    if (!saved) throw new Error("Your username could not be saved. Try again.");
+    return saved;
   });
 }
 
@@ -1196,6 +1219,24 @@ export async function sendBoardArtFromApp(deviceId: string, choice: Record<strin
   return assertData(error, data as { command_id: string; status: string }, "Failed to send this to the board.");
 }
 
+/** This drawing as this person sent it to the board, or without a name their last one. Null: the server keeps commands for about a week. */
+export async function fetchSentDrawing(deviceId: string, userId: string, piece: string | null): Promise<{ data: string; piece: string } | null> {
+  const sent = ensureSupabase()
+    .from("device_commands")
+    .select("data:payload->>data, piece:payload->>piece")
+    .eq("device_id", deviceId)
+    .eq("kind", "apply_board_art")
+    .eq("requested_by_user_id", userId)
+    .not("payload->>data", "is", null);
+  // "my-try" is a drawing that was only tried while it was drawn.
+  const { data, error } = await (piece ? sent.eq("payload->>piece", piece) : sent.like("payload->>piece", "my-%").neq("payload->>piece", "my-try"))
+    .order("requested_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw new Error(error.message || "Failed to load this board's drawing.");
+  return data?.data && data.piece ? { data: data.data, piece: data.piece } : null;
+}
+
 export async function enterWifiRecoveryFromApp(params: {
   deviceId: string;
   requestId: string;
@@ -1568,6 +1609,63 @@ export async function restoreOwnedBoardToDeviceFromApp(params: {
   );
 }
 
+/** Moves the habit from the app onto a board. Unless it may replace days, a board that has some refuses. */
+export async function moveAppHabitToBoardFromApp(params: {
+  replacesDays: boolean;
+  requestId: string;
+  sourceBoardId: string;
+  targetDeviceId: string;
+}) {
+  const supabase = ensureSupabase();
+  const { data, error } = await supabase.rpc("move_app_habit_to_board", {
+    p_replaces_days: params.replacesDays,
+    p_request_id: params.requestId,
+    p_source_board_id: params.sourceBoardId,
+    p_target_device_id: params.targetDeviceId,
+  });
+  if (error) {
+    throw appHabitMoveProblem(error.message) ?? new Error(error.message);
+  }
+
+  return data as { board_id: string; command_id: string; status: string };
+}
+
+export type AppHabitStatus = "ok" | "has_board" | "too_many" | "full" | "closed";
+
+function readAppHabitAnswer(data: unknown): { deviceId: string | null; status: AppHabitStatus } {
+  const answer = data as { device_id?: string; status: AppHabitStatus };
+  return { deviceId: answer.device_id ?? null, status: answer.status };
+}
+
+/** Starts a habit without a board. Answers with the one there is, if there is one already. */
+export async function startAppHabit(params: {
+  dailyMinimum: string;
+  habitName: string;
+  timezone: string;
+  /** 1..7 for Goal; null for Simple. */
+  weeklyTarget: number | null;
+}) {
+  const supabase = ensureSupabase();
+  const { data, error } = await callTimedDeviceAppRpc(
+    supabase.rpc("start_app_habit", nullableRpcArgs("start_app_habit", {
+      p_daily_minimum: params.dailyMinimum,
+      p_name: params.habitName,
+      p_timezone: params.timezone,
+      p_weekly_target: params.weeklyTarget,
+    })),
+  );
+
+  return readAppHabitAnswer(assertData(error, data, "Failed to start the habit."));
+}
+
+/** The only board leaves the account, and its habit goes on in the app with all its days. */
+export async function keepHabitInApp(deviceId: string) {
+  const supabase = ensureSupabase();
+  const { data, error } = await callTimedDeviceAppRpc(supabase.rpc("keep_habit_in_app", { p_device_id: deviceId }));
+
+  return readAppHabitAnswer(assertData(error, data, "Failed to keep the habit in the app."));
+}
+
 export async function fetchDeviceCommandStatus(commandId: string) {
   const supabase = ensureSupabase();
   const { data, error } = await supabase
@@ -1631,6 +1729,27 @@ export async function beginFirmwareUpdate(params: {
   return row;
 }
 
+/** Whether this board installs new firmware by itself, for its owner. Null on a server that doesn’t offer it yet. */
+export async function fetchAutomaticUpdates(deviceId: string) {
+  const supabase = ensureSupabase();
+  const { data, error } = await supabase.rpc("get_automatic_updates", { p_device_id: deviceId });
+  if (error?.code === "PGRST202") return null;
+  return assertData(error, data, "Failed to load how this board updates.");
+}
+
+export async function saveAutomaticUpdates(deviceId: string, enabled: boolean) {
+  const supabase = ensureSupabase();
+  const { data, error } = await supabase.rpc("set_automatic_updates", { p_device_id: deviceId, p_enabled: enabled });
+  return assertData(error, data, "Failed to change how this board updates.");
+}
+
+export async function saveCaseColor(deviceId: string, color: string | null) {
+  const supabase = ensureSupabase();
+  // The generated types don't know that an argument may be null.
+  const { error } = await supabase.rpc("set_case_color", { p_color: color as string, p_device_id: deviceId });
+  if (error) throw error;
+}
+
 export async function requestAccountDeletion(params?: {
   note?: string | null;
   source?: string | null;
@@ -1651,40 +1770,39 @@ export async function requestAccountDeletion(params?: {
     // The server-side cleanup still runs.
   }
 
-  return withTransientNetworkRetry(async () => {
-    const { data, error } = await supabase.rpc("request_account_deletion", nullableRpcArgs("request_account_deletion", {
-      p_note: normalizeOptionalText(params?.note),
-      p_source: normalizeOptionalText(params?.source) ?? "in_app",
-    }));
+  // Sent once only: deleting can't be undone, and a repeat could go out after somebody else signed in.
+  const { data, error } = await supabase.rpc("request_account_deletion", nullableRpcArgs("request_account_deletion", {
+    p_note: normalizeOptionalText(params?.note),
+    p_source: normalizeOptionalText(params?.source) ?? "in_app",
+  }));
 
-    const result = assertData(
-      error,
-      data as
-        | {
-            already_open?: boolean;
-            last_requested_at?: string;
-            request_id?: string;
-            requested_at?: string;
-            requested_email?: string | null;
-            status?: string;
-          }
-        | null,
-      "Failed to start the account deletion request.",
-    );
+  const result = assertData(
+    error,
+    data as
+      | {
+          already_open?: boolean;
+          last_requested_at?: string;
+          request_id?: string;
+          requested_at?: string;
+          requested_email?: string | null;
+          status?: string;
+        }
+      | null,
+    "Failed to start the account deletion request.",
+  );
 
-    if (!result?.request_id || !result.requested_at || !result.last_requested_at || !result.status) {
-      throw new Error("The account deletion request did not return a usable confirmation.");
-    }
+  if (!result?.request_id || !result.requested_at || !result.last_requested_at || !result.status) {
+    throw new Error("The account deletion request did not return a usable confirmation.");
+  }
 
-    return {
-      alreadyOpen: Boolean(result.already_open),
-      lastRequestedAt: result.last_requested_at,
-      requestId: result.request_id,
-      requestedAt: result.requested_at,
-      requestedEmail: result.requested_email ?? null,
-      status: result.status,
-    } satisfies AccountDeletionRequestResult;
-  });
+  return {
+    alreadyOpen: Boolean(result.already_open),
+    lastRequestedAt: result.last_requested_at,
+    requestId: result.request_id,
+    requestedAt: result.requested_at,
+    requestedEmail: result.requested_email ?? null,
+    status: result.status,
+  } satisfies AccountDeletionRequestResult;
 }
 
 export interface EmailPendingDeletionStatus {

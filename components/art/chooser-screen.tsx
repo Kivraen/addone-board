@@ -96,8 +96,8 @@ export function ChooserScreen({
   inUse,
   onTry,
   onUse,
+  opensAtTop = false,
   pick = null,
-  reveal = true,
   sections,
   start,
   title,
@@ -110,10 +110,10 @@ export function ChooserScreen({
   inUse: string | null;
   onTry: (id: string) => Promise<unknown>;
   onUse: (id: string) => void;
+  /** Opens with the first group in sight; the large board shows what is picked. Else it scrolls to the picked one. */
+  opensAtTop?: boolean;
   /** Picks this one when it changes, for example a new drawing. */
   pick?: string | null;
-  /** Opens with the picked one in sight, however far down it is. */
-  reveal?: boolean;
   sections: ChoiceSection[];
   /** The one that is picked when the page opens; else what is in use. */
   start?: string;
@@ -122,8 +122,10 @@ export function ChooserScreen({
 }) {
   const router = useRouter();
   const reduced = useReducedMotion();
-  const { width: windowWidth } = useWindowDimensions();
+  const { height: windowHeight, width: windowWidth } = useWindowDimensions();
   const wide = isWideWebLayout(windowWidth);
+  // A phone held sideways: the board above the choices would leave them no room.
+  const beside = wide || (windowWidth > windowHeight && windowHeight < 600);
   const { width, ...measured } = useMeasuredWidth();
   const moving = TILES_MOVE && !reduced;
   const lists = sections.map((section) => ({ ...section, list: section.choices(moving) }));
@@ -138,7 +140,7 @@ export function ChooserScreen({
   const list = useRef<ScrollViewInstance>(null);
   const [firstId] = useState(pickedId);
   // Where the first picked one is, from three places; they are measured in any order.
-  const spot = useRef<{ row?: number; section?: number; tile?: number } | null>(reveal ? {} : null);
+  const spot = useRef<{ row?: number; section?: number; tile?: number } | null>(opensAtTop ? null : {});
   const wanted = useRef<number | null>(null);
   const place = (part: "row" | "section" | "tile") => (event: LayoutChangeEvent) => {
     if (!spot.current) return;
@@ -164,7 +166,8 @@ export function ChooserScreen({
   const back = () => (router.canGoBack() ? router.back() : router.replace(afterCheckInPath(deviceId)));
   const tryIt = () => {
     if (tryState !== "ready") {
-      showToast(tryState === "sample" ? "On a real board this plays for 10 seconds" : "Your board is offline");
+      if (tryState === "sample") showToast("On a real board this plays for 10 seconds");
+      else showToast("Your board is offline", "error");
       return;
     }
     setTrying(true);
@@ -256,17 +259,28 @@ export function ChooserScreen({
       </View>
     </ScrollView>
   );
+  const heading = (
+    <View style={{ alignItems: "center", flexDirection: "row", gap: 12, minHeight: 44 }}>
+      <StudioBack onPress={back} />
+      <Text accessibilityRole="header" numberOfLines={1} style={{ flex: 1, color: c.textPrimary, fontSize: 20, lineHeight: 26, fontWeight: "600", letterSpacing: -0.4 }}>
+        {title}
+      </Text>
+    </View>
+  );
 
   return (
     <>
       <Stack.Screen options={{ headerShown: false }} />
-      <ScreenView bottomInset={0} contentMaxWidth={wide ? 1360 : theme.layout.narrowContentWidth} style={wide ? { paddingHorizontal: 40 - theme.layout.pagePadding, paddingTop: 18 } : undefined}>
-        {wide ? (
-          <View style={{ flex: 1, gap: 24 }}>
-            <StudioHeader left={<StudioBack onPress={back} />} title={title} />
-            <View style={{ flex: 1, flexDirection: "row", gap: 48 }}>
-              <View style={{ flex: 1, gap: 24, minWidth: 0 }}>
-                {stage}
+      <ScreenView bottomInset={0} contentMaxWidth={beside ? 1360 : theme.layout.narrowContentWidth} style={wide ? { paddingHorizontal: 40 - theme.layout.pagePadding, paddingTop: 18 } : undefined}>
+        {beside ? (
+          <View style={{ flex: 1, gap: wide ? 24 : 10 }}>
+            {wide ? <StudioHeader left={<StudioBack onPress={back} />} title={title} /> : heading}
+            <View style={{ flex: 1, flexDirection: "row", gap: wide ? 48 : 24 }}>
+              <View style={{ flex: 1, gap: wide ? 24 : 10, minWidth: 0, paddingBottom: 12 }}>
+                {/* In a low window it scrolls, so that the buttons stay in sight. */}
+                <ScrollView showsVerticalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 1 }}>
+                  {stage}
+                </ScrollView>
                 <View style={{ maxWidth: 440 }}>{buttons}</View>
               </View>
               <View style={{ flex: 1, gap: 14, minWidth: 0 }}>
@@ -276,12 +290,7 @@ export function ChooserScreen({
           </View>
         ) : (
           <View style={{ flex: 1, gap: 12 }}>
-            <View style={{ alignItems: "center", flexDirection: "row", gap: 12, minHeight: 44 }}>
-              <StudioBack onPress={back} />
-              <Text accessibilityRole="header" numberOfLines={1} style={{ flex: 1, color: c.textPrimary, fontSize: 20, lineHeight: 26, fontWeight: "600", letterSpacing: -0.4 }}>
-                {title}
-              </Text>
-            </View>
+            {heading}
             {stage}
             {gallery}
             <View style={{ paddingBottom: 12, paddingTop: 4 }}>{buttons}</View>

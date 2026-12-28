@@ -84,7 +84,7 @@ export function CommunityPersonScreen() {
         <Button
           label={`Report ${blocked.name}`}
           onPress={() => router.push(openReportFor({ userId: blocked.userId, displayName: blocked.name, handle: blocked.handle }) as Href)}
-          tone="destructive"
+          tone="secondary"
         />
       </CommunityScreen>
     );
@@ -206,7 +206,7 @@ export function CommunityPersonScreen() {
   const theirBoards = boards.length > 0 ? (
     <View style={{ gap: 56 }}>
       {boards.map((board) => (
-        <CommunityBoardCard board={board} key={board.boardId} onPersonPage />
+        <CommunityBoardCard board={board} isFollowed={relation === "following"} key={board.boardId} onPersonPage />
       ))}
     </View>
   ) : relation !== "following" && !isMe ? (

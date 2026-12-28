@@ -14,7 +14,7 @@ await writeFile(
   path.join(dir, "today.mjs"),
   ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 } }).outputText,
 );
-const { byCheckIn, checkedInToday, matchesPerson, onePerOwner, shortName, toMeet } = await import(pathToFileURL(path.join(dir, "today.mjs")).href);
+const { boardsOnCard, byCheckIn, checkedInToday, matchesPerson, onePerOwner, shortName, toMeet } = await import(pathToFileURL(path.join(dir, "today.mjs")).href);
 test.after(() => rm(dir, { force: true, recursive: true }));
 
 const now = new Date(2026, 11, 23, 8, 0);
@@ -54,6 +54,31 @@ test("someone with two boards counts once, as checked in when one of them is", (
     board(false, { id: "unknown-2" }),
   ];
   assert.deepEqual(onePerOwner(byCheckIn(list, now)).map((item) => item.id), ["sam-2", "jo", "unknown-1", "unknown-2"]);
+});
+
+test("Everyone shows a person once, in place", () => {
+  const list = [
+    { boardId: "sam-1", ownerUserId: "sam", isFollowing: false },
+    { boardId: "jo-1", ownerUserId: "jo", isFollowing: false },
+    { boardId: "sam-2", ownerUserId: "sam", isFollowing: false },
+  ];
+  const ids = (boards) => boards.map((item) => item.boardId);
+  assert.deepEqual(ids(onePerOwner(toMeet(list, []))), ["sam-1", "jo-1"]);
+  // Sam's other board is used next: the card under the reader stays the one it was.
+  const later = [list[2], list[0], list[1]];
+  assert.deepEqual(ids(onePerOwner(toMeet(later, ["sam-1", "jo-1"]))), ["sam-1", "jo-1"]);
+});
+
+test("a person's card holds all their boards, and none changes place while it is read", () => {
+  const item = (boardId) => ({ boardId, ownerUserId: boardId.split("-")[0] });
+  const card = (first, list, before) => boardsOnCard(item(first), list.map(item), before).map((board) => board.boardId);
+  assert.deepEqual(card("jo-1", ["sam-1", "jo-1", "sam-2"], []), ["jo-1"]);
+  assert.deepEqual(card("sam-1", ["sam-1", "jo-1", "sam-2"], []), ["sam-1", "sam-2"]);
+  // The second board is used, and a third one is read further down the list.
+  assert.deepEqual(card("sam-1", ["sam-3", "sam-2", "sam-1"], ["sam-1", "sam-2"]), ["sam-1", "sam-2", "sam-3"]);
+  // One was hidden since then, also when it was the first one.
+  assert.deepEqual(card("sam-1", ["sam-3", "sam-1"], ["sam-1", "sam-2", "sam-3"]), ["sam-1", "sam-3"]);
+  assert.deepEqual(card("sam-3", ["sam-3", "sam-2"], ["sam-1", "sam-2", "sam-3"]), ["sam-3", "sam-2"]);
 });
 
 test("Everyone leaves out who I follow, and keeps someone followed there in place", () => {

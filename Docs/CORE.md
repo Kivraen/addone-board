@@ -40,7 +40,7 @@ The same command can arrive twice, and must then count once. A command the board
 
 **Settings.** The board reports only names and values the contract knows. Keep your own extra settings on the board, under your own storage name, and don't send them. A colour set of your own: report `palette_preset` as one of `classic`, `amber`, `ice`, `rose`, and send your colours in `palette_custom` (`dayOn`, `weekSuccess`, `weekFail`).
 
-**Version.** Name a changed firmware `2.2.2-mine.1` (`ADDONE_FIRMWARE_VERSION` in `platformio.ini`): a board with `-mine` in its version never takes our updates over the internet, and the setup page leaves it as it is unless you choose to replace it. Never go below 2.0.0; `2.0.0-mine.1` counts as below.
+**Version.** Name a changed firmware `2.2.3-mine.1` (`ADDONE_FIRMWARE_VERSION` in `platformio.ini`): a board with `-mine` in its version never takes our updates over the internet, and the setup page leaves it as it is unless you choose to replace it. Never go below 2.0.0; `2.0.0-mine.1` counts as below.
 
 ## Which files that is
 
@@ -97,7 +97,7 @@ Then run the three checks, build, and install over USB. Your days stay.
 
 ## Known gaps
 
-- **Official updates.** Without `-mine` in its version, a joined board can be sent our updates, and one would replace your changed firmware.
+- **Official updates.** Without `-mine` in its version, a joined board can install our next update by itself, and that replaces your changed firmware.
 
 ## For maintainers
 

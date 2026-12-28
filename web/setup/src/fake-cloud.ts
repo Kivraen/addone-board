@@ -74,9 +74,9 @@ export interface PracticeCloud {
     // Board commands queued by the habit save (kinds and payload keys only).
     commands: { deviceId: string; keys: string[] }[];
     // This account's own profiles row.
-    profile: { display_name: string; first_name: string | null; last_name: string | null };
-    // The name the board is shown to everyone under; null: not shown.
-    shownAs: string | null;
+    profile: { display_name: string; first_name: string | null; last_name: string | null; username: string | null };
+    // The answer to "Show your board to everyone?"; null: not asked yet.
+    boardsShown: boolean | null;
     sessions: PracticeSession[];
   };
 }
@@ -114,7 +114,9 @@ interface PracticeSession {
   status: "awaiting_ap" | "awaiting_cloud" | "claimed" | "failed" | "cancelled" | "expired";
 }
 
-const SET_UP_SCENARIOS = new Set(["update", "same", "newer", "own_firmware", "wrong_password_saved", "unfinished", "unfinished_days", "started_over"]);
+const SET_UP_SCENARIOS = new Set(["update", "same", "newer", "own_firmware", "wrong_password_saved", "unfinished", "unfinished_days", "started_over", "no_account_back"]);
+// People who have a name others can see already.
+const NAMED_SCENARIOS = new Set(["shown_before", "two_boards"]);
 const PRACTICE_DEVICE_ID = "d0000000-0000-4000-8000-000000000001";
 const SESSION_MINUTES = 15;
 const PRESSED_AFTER_MS = 7_000;
@@ -150,12 +152,16 @@ export function createPracticeCloud(options: { hardwareUid: string; latencyMs?: 
     cancelled: 0,
     codesSent: 0,
     commands: [] as { deviceId: string; keys: string[] }[],
-    profile: { display_name: "AddOne User", first_name: null as string | null, last_name: null as string | null },
-    shownAs: null as string | null,
+    profile: (NAMED_SCENARIOS.has(scenario)
+      ? { display_name: "Alex Rivers", first_name: "Alex", last_name: "Rivers", username: scenario === "shown_before" ? "alexrivers" : null }
+      : { display_name: "AddOne User", first_name: null, last_name: null, username: null }) as { display_name: string; first_name: string | null; last_name: string | null; username: string | null },
+    boardsShown: (scenario === "shown_before" ? true : scenario === "private_before" ? false : null) as boolean | null,
     // A board set up before modes runs Weekly goal (Contract v1, board defaults).
     devices: SET_UP_SCENARIOS.has(scenario)
       ? [{ hardwareUid: options.hardwareUid, id: PRACTICE_DEVICE_ID, recipeEngine: 1, recipeId: "weekly_goal", weeklyTarget: DEVICE_WEEKLY_TARGET_DEFAULT } as PracticeDevice]
       : [],
+    // A habit started in the app, until a board takes it.
+    appHabit: scenario === "app_habit",
     daysKept: false,
     emailLifecycle: [] as Record<string, unknown>[],
     habits: {} as Record<string, PracticeHabit>,
@@ -382,17 +388,24 @@ export function createPracticeCloud(options: { hardwareUid: string; latencyMs?: 
           })),
         );
       case "get_my_board_choice":
-        return json(200, { answered: world.shownAs !== null, boards: 1, first_board: true, needs_name: world.profile.display_name === "AddOne User", shown: world.shownAs !== null });
+        return json(200, { answered: world.boardsShown !== null, boards: scenario === "two_boards" ? 2 : 1, first_board: scenario !== "two_boards", needs_name: world.profile.display_name === "AddOne User", shown: world.boardsShown === true });
       case "set_my_boards_shown":
         if (scenario === "name_refused" && once("name")) return json(200, { status: "display_name_unavailable" });
+        if ((scenario === "show_fails" || scenario === "habit_stays_fails") && once("show")) return pgError(500, "Something went wrong.", "XX000");
         if (typeof args.p_display_name === "string") world.profile.display_name = args.p_display_name;
-        world.shownAs = world.profile.display_name;
+        world.boardsShown = args.p_shown === true;
+        if (scenario === "show_lost" && once("answer")) return pgError(503, "The answer got lost.", "XX000");
         return json(200, { status: "ok" });
       case "keep_board_days_from_app":
         world.daysKept = true;
         return json(200, {});
       case "restore_current_board_to_device_from_app":
         world.commands.push({ deviceId: String(args.p_device_id), keys: ["restore"] });
+        return json(200, { status: "queued" });
+      case "move_app_habit_to_board":
+        if (scenario.startsWith("habit_stays")) return pgError(400, "This board has days of its own.");
+        world.appHabit = false;
+        world.commands.push({ deviceId: String(args.p_target_device_id), keys: ["restore"] });
         return json(200, { status: "queued" });
       case "mark_first_habit_created_for_email_lifecycle":
         world.emailLifecycle.push({ ...args });
@@ -451,12 +464,16 @@ export function createPracticeCloud(options: { hardwareUid: string; latencyMs?: 
       const own = url.searchParams.get("user_id") === `eq.${PRACTICE_USER_ID}`;
       if (init.method === "PATCH") {
         if (!own) return pgError(403, "new row violates row-level security policy", "42501");
-        Object.assign(world.profile, body);
+        if ("username" in (body as object) && (scenario === "username_refused" || (scenario === "username_taken" && once("username")))) return pgError(409, "This username is not available.", "23505");
+        if ("username" in (body as object) && scenario === "username_elsewhere") world.profile.username = "alex_r";
+        // username=is.null: no row changes for someone who has one.
+        if (url.searchParams.get("username") !== "is.null" || !world.profile.username) Object.assign(world.profile, body);
         return new Response(null, { status: 204 });
       }
       return json(200, own ? [world.profile] : [{ display_name: "A friend", first_name: "A", last_name: "Friend" }, world.profile]);
     }
     if (path.startsWith("/rest/v1/rpc/")) return rpc(decodeURIComponent(path.slice("/rest/v1/rpc/".length)), body);
+    if (path === "/rest/v1/devices" && url.searchParams.has("in_app")) return json(200, world.appHabit || scenario.startsWith("habit_stays") ? [{ board_id: uuid(700) }] : []);
     if (path === "/rest/v1/devices") {
       // Owner-only RLS: only this account's boards. hardware_uid=eq.<uid> or id=in.(<ids>).
       const uid = url.searchParams.get("hardware_uid");
@@ -475,7 +492,7 @@ export function createPracticeCloud(options: { hardwareUid: string; latencyMs?: 
             palette_preset: "classic",
             recipe_engine: d.recipeEngine,
             recipe_id: d.recipeId,
-            recovery_state: (scenario === "started_over" || scenario === "unfinished_days") && !world.daysKept ? "recovering" : "ready",
+            recovery_state: (scenario === "started_over" || scenario === "unfinished_days" || scenario === "no_account_back") && !world.daysKept ? "recovering" : "ready",
             timezone: "Europe/Amsterdam",
             week_start: "monday",
             weekly_target: d.weeklyTarget,
@@ -518,7 +535,7 @@ export function createPracticeCloud(options: { hardwareUid: string; latencyMs?: 
       };
       if (scenario === "registration_closed") return refuse("registration_closed", "New boards cannot be added right now.");
       if (scenario === "claim_refused") return refuse("registration_limit", "Too many new boards are being added right now. Try again tomorrow.");
-      if (scenario === "owned_elsewhere") {
+      if (scenario === "owned_elsewhere" || (scenario === "no_account_back" && email === "other@example.com")) {
         return refuse("owned_by_other_account", "This board belongs to another account. The owner can remove it in the app, or you can wipe the board to start fresh.");
       }
       if (s.flowKind === "recovery") {

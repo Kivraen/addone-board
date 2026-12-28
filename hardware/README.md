@@ -665,7 +665,7 @@ The case is open, and the front half lies beside it.
 1. **Take the 5 V supply out of the wall.** Never connect USB and the supply at the same time.
 2. **Check that wires 5, 6 and 7 are off** the expansion board, and that their plugs touch nothing. The panel must not get any power now.
 3. Plug a USB **data** cable into the **ESP32's own USB port**, not into one on the expansion board, and into the computer. The set in the parts list has a **USB-C** socket. Other ESP32 boards often have micro-USB. Some cables only charge, and then the computer does not see the board.
-4. Open [the setup page](https://app.justadd.one/setup/) in Chrome or Edge. The lights stay dark while you do this.
+4. Open [the setup page](https://app.justadd.one/setup/) in Chrome or Edge. It first asks how you want to use the board: with the app, where you sign in with your email, or without an account. The lights stay dark while you do this.
 
 5. Click **Connect board** on the page, and [choose your board](#choose-your-board-in-the-small-window) in the small window that opens.
 
@@ -690,7 +690,7 @@ These are drawings, so the window can look a little different. The name depends 
 
 **Finish all of this before you close the case.** Some later changes, such as [a new Wi-Fi](#in-an-account-use-the-app), can mean opening it again.
 
-1. Let the page install the software.
+1. Let the page install the software. If it then offers to **test the button and the clock**, do it now, while the case is open. You can skip it.
 2. **Sign in** with your email and the 6-digit code you get. This makes a free account if you have none. Your board joins it by itself, and then works with the app.
 
    **You do not want an account?** Press **Set up without an account** and go on with [these steps](#set-up-without-an-account).
@@ -698,7 +698,7 @@ These are drawings, so the window can look a little different. The name depends 
 4. **Name your habit.** The page starts with the name "Main habit" and a [goal](#good-to-know) of 3 days a week, and you can change both.
 5. **Open the app** with the same email. Use [the iPhone app](https://apps.apple.com/us/app/addone-habit-board/id6762540115), or [the same app in a browser](https://app.justadd.one) on Android or a computer. Your board is there.
 
-   Once the software is on the board, the iPhone app (version 2.0.1 or newer) can also do steps 2 to 4, over the board's own Wi-Fi: **Profile**, then **Add a board**. That was tried once, so the page is the surer way.
+   Once the software is on the board, the iPhone app (version 2.0.1 or newer) can also do steps 2 to 4, over the board's own Wi-Fi: choose **Add a board** in Profile, or from app version 2.4.0 on in Settings. That was tried once, so the page is the surer way.
 6. **Unplug USB.** Then go on with [First power-on](#first-power-on).
 
 ### Set up without an account
@@ -731,6 +731,8 @@ USB is out. The case is still open, with the front half beside it.
       If not, a plug is on the wrong pin, or wires 6 and 7 are swapped. Find out which before you go on.
    3. Plug wire 5 onto **D5**, row **S**.
 5. Check that the battery is in the clock, and plug the supply in. The lights may stay dark, because you have no days yet.
+
+   **From firmware 2.2.3 on, a start animation plays first**, for about 6 seconds after the four start lights. White lights come on one by one until all 168 shine together, then they fly into the logo. A light that stays dark, or that isn't white, has a problem. If the logo at the end is broken up, mirrored or upside down, check the panel's direction. A press ends it and marks no day. It plays each time you plug the board in, until its first day is marked.
 6. **An orange exclamation mark?** Setup has already set the clock, so it should not show. If it does, check that it stands upright, with a small amber sign to its right. If it is upside down, broken up, or the sign is on the left, unplug and check the panel's direction and wires. If it looks right, unplug and check the clock's wires and battery. Then plug in again. If it stays, [set the clock](#change-the-habit-or-set-the-clock), or check the Wi-Fi if the board is in an account.
 7. Press the button once. Today's light should turn on. In Goal mode it is in the **left column**, in the row of the weekday, with Monday at the top. Anywhere else, unplug and check the panel's direction.
 8. Unplug, wait a minute and plug in again. The light should still be there, with no exclamation mark. If the mark is back, check the clock's battery and wires. Then **press the button once more**, so the light goes out. Your test press would count as a real day.
@@ -801,7 +803,7 @@ Open [the iPhone app](https://apps.apple.com/us/app/addone-habit-board/id6762540
 
 - **New router or Wi-Fi password:** the sure way is [USB](#if-you-ever-need-usb-again), which means opening the case. The iPhone app may save you that: open the board's settings, choose **Wi‑Fi and recovery** and follow the steps. You hold the button for 5 seconds on the way. Until then the board keeps counting.
 - **No internet, or our server is gone:** the days are on the board, so the button and the lights keep working. Only the app cannot reach it.
-- **Updates:** a board in an account can get our updates over the internet. Firmware you changed yourself goes on over [USB](#if-you-ever-need-usb-again). Put `-mine` in its version, such as `2.2.2-mine.1`, and the board refuses our updates.
+- **Updates:** a board in an account can get our updates over the internet. Firmware you changed yourself goes on over [USB](#if-you-ever-need-usb-again). Put `-mine` in its version, such as `2.2.3-mine.1`, and the board refuses our updates.
 - **Leave the account:** choose **Reset and remove this board** in the board's settings while the board is online. **This clears your days on the board.** The board then opens its own Wi-Fi, and you can [save a habit there](#change-the-habit-or-set-the-clock) without an account.
 
 > **⚠ Not tested yet.** Most of these points are read from the software. Some were tried on original boards. [What was tried](../firmware/TESTED.md).
@@ -889,7 +891,7 @@ This **clears your habit, all your days, your settings, the home Wi-Fi and the c
 1. Unplug the board.
 2. Hold the button, and plug the board in while you hold it.
 3. Count to 12 and let go. It must be between 10 and 15 seconds.
-4. The board opens its Wi-Fi by itself. Join it and save your new habit on its page. If the page does not open by itself, open `http://192.168.4.1`. It starts with "Main habit" and a goal of 3 days a week again.
+4. The board opens its Wi-Fi by itself. Join it and save your new habit on its page. If the page does not open by itself, open `http://192.168.4.1`. It starts with "Main habit" and a goal of 3 days a week again. From firmware 2.2.3 on, a cleared board plays the start animation each time you plug it in, until a day is marked.
 
 This worked on a real board. The other rows of the table above are read from the software.
 
@@ -905,7 +907,7 @@ Only do this if the steps above do not work, or if a board in an account needs a
 
    > **⚠ Not tested yet.** We have not tried to open a board after its front was glued on.
 3. **Leave all plugs on the expansion board.** The original boards are connected this way too.
-4. Plug the USB cable into the ESP32. Open [the setup page](https://app.justadd.one/setup/) in Chrome or Edge, [choose your board](#choose-your-board-in-the-small-window) and follow the page. Do not choose to erase the board if you want to keep your days.
+4. Plug the USB cable into the ESP32. Open [the setup page](https://app.justadd.one/setup/) in Chrome or Edge, choose the app or no account, [choose your board](#choose-your-board-in-the-small-window) and follow the page. Do not choose to erase the board if you want to keep your days.
 5. Unplug USB first. Check that no plug came loose, [close the board](#close-it), and then plug in the 5 V supply.
 
 The lights now get their power over USB. That is fine for setup and updates. **Don't run a finished board from a computer's USB port at full brightness.** The lights could then need about 0.9 A (calculated, not measured), more than many USB ports promise.
@@ -922,7 +924,7 @@ The lights now get their power over USB. That is fine for setup and updates. **D
 
 <img src="images/lights/start.svg" width="466" alt="Four lights in the middle, like a small tick: pink, mint, lime and, higher up on the right, orange">
 
-- **They look like this:** the supply, the ESP32, its software, the data wire and the direction of the panel are all fine. If it is dark afterwards, the board only has nothing to show yet.
+- **They look like this:** the supply, the ESP32, its software, the data wire and the direction of the panel are all fine. From firmware 2.2.3 on, a board without a marked day shows white lights and the logo for about 6 seconds after them. That is normal. If it is dark afterwards, the board only has nothing to show yet.
 - **Nothing lights up:** go to [The lights stay dark](FIX.md#the-lights-stay-dark).
 - **Your days show, but some or all of the four are missing:** go to [Some lights stay dark](FIX.md#some-lights-stay-dark).
 - **They are in another place, order or colour:** go to [The picture is upside down, mirrored or scattered](FIX.md#the-picture-is-upside-down-mirrored-or-scattered) or [The colours or the brightness are wrong](FIX.md#the-colours-or-the-brightness-are-wrong).
@@ -969,7 +971,7 @@ You choose one of two ways to show your days, in the setup page, the app or the 
 | I lost a phone, or a guest was connected? | Without an account: on the page at home, open **This board** and press **Disconnect the other browsers**. |
 | I give the board away? | Clear it first, because the board stores your Wi-Fi password. In an account, choose **Reset and remove this board** in the app's board settings while the board is online. Without one, [start over](#start-over-with-a-new-habit). |
 | Somebody gave me a board, and it is still in their account? | Ask them to remove it in the app. This also works when the board is offline, but then it is not cleared. So [clear it yourself](#start-over-with-a-new-habit) with the 12-second hold. After that you can use it without an account, or add it to yours over [USB](#if-you-ever-need-usb-again). **The hold alone does not take it out of their account.** If you cannot reach them, connect USB and choose **Start fresh** on the setup page. That erases everything and makes it a new board. It worked once on a real board. The way with the hold is read from the software. |
-| Does it send my days anywhere? | **In an account, yes:** to our server, so the app can show them. Your first board is shown to everyone who is signed in to AddOne, once it has its first lit day. The setup says so and asks for your name. Leave the name empty, and the board stays hidden ([privacy policy](https://justadd.one/privacy)). **Without an account, no.** With home Wi-Fi it then asks public time servers for the time, and nothing else. Without Wi-Fi it never goes online. |
+| Does it send my days anywhere? | **In an account, yes:** to our server, so the app can show them. You choose whether everyone who is signed in to AddOne can see your board: the setup page and app versions after 2.4.0 ask at the end of setup. In the app up to 2.4.0 your first board is shown from the start. The setup then says so and shows or asks for your name. Leave the name empty, and the board stays hidden ([privacy policy](https://justadd.one/privacy)). **Without an account, no.** With home Wi-Fi it then asks public time servers for the time, and nothing else. Without Wi-Fi it never goes online. |
 | I go to bed after midnight? | Set **A new day starts at** to a later time, such as 03:00. A press at 1:00 then still counts for the evening before. |
 | I hold the button while plugging in? | Don't: it can [clear all your days](#do-not-hold-the-button-while-you-plug-it-in). |
 | The power goes out? | Your days stay. The clock should keep running on its battery, so the board knows the date when the power is back. A real board came back with the right time after about ten seconds without power, and another came back after more than a minute. **We have no test of hours or days without power.** If the orange mark shows, it goes away by itself on home Wi-Fi. Without Wi-Fi, [set the clock](#change-the-habit-or-set-the-clock). |

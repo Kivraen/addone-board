@@ -103,8 +103,8 @@ export default function EmailPreferencesRoute() {
   return (
     <CommunityScreen
       action={<StudioAction busy={isSaving} disabled={!hasChanges || isLoading} label="Save" onPress={() => void handleSave()} />}
-      fallbackHref="/profile"
-      title="Email preferences"
+      fallbackHref="/settings"
+      title="Emails"
     >
       {isLoading ? (
         <LoadingCard label="Loading email preferences" />

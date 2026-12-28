@@ -406,8 +406,8 @@ Purpose:
 - returns one decision row with:
   - `decision`: `none | available | install_ready | blocked`
   - `reason`: a concrete control-plane reason such as `up_to_date`, `user_confirmation_required`, `release_paused`, or `partition_layout_mismatch`
-  - `release`: `null` or one release envelope matching
-    ota-release.example.json
+  - `release`: `null` or one release envelope as in
+    `firmware/OTA_SAFETY_CONTRACT.md`, "Release Contract"
   - `target_release_id`
   - `install_authorized`
   - optional `request_id`, `command_id`, and `requested_at` when a persisted install request exists
@@ -498,6 +498,23 @@ Return:
 - `request_status`
 - `command_status`
 - `requested_at`
+
+#### `get_automatic_updates(device_id)` and `set_automatic_updates(device_id, enabled)`
+Called by:
+- authenticated device owner
+
+Purpose:
+- whether `auto_apply` releases install on this board by themselves; on until the owner turns it off, and on again for a new owner
+- turning it off also takes back an automatic install the board has not begun; a running one finishes
+- `check_device_firmware_release(...)` then answers `install_ready / auto_apply` and records an `auto_rollout` request, at most three per release and board, a day apart
+
+#### `set_case_color(device_id, color)`
+Called by:
+- authenticated device owner
+
+Purpose:
+- the color the case was printed in, `#RRGGBB`, or null for speckled white; only the app shows it, and nothing goes to the board
+- it stays with the hardware when a habit moves; whoever sees the board's colors gets it as `caseColor` in the card's `palette_custom`
 
 #### Service-role rollout management
 Called by:

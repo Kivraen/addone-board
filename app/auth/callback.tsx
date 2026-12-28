@@ -6,6 +6,7 @@ import { Platform } from "react-native";
 import { BootScreen } from "@/components/app/boot-screen";
 import { MessageScreen } from "@/components/app/message-screen";
 import { Button } from "@/components/ui/button";
+import { plainAuthError } from "@/lib/device-command-messages";
 import { getReturnPath } from "@/lib/return-path";
 import { useAuth } from "@/hooks/use-auth";
 
@@ -79,7 +80,7 @@ export default function AuthCallbackScreen() {
       (Platform.OS === "web" && typeof window !== "undefined" ? window.location.href : null);
 
     if (!nextUrl) {
-      setError("The authentication callback did not include a usable sign-in URL.");
+      setError("This link has no sign-in in it. Go back and ask for a new code.");
       setHandled(true);
       return;
     }
@@ -88,7 +89,7 @@ export default function AuthCallbackScreen() {
 
     consumeAuthCallback(nextUrl).then((nextError) => {
       if (nextError) {
-        setError(nextError);
+        setError(plainAuthError(nextError, "The link didn’t work or was used already. Go back and ask for a new code."));
         return;
       }
 

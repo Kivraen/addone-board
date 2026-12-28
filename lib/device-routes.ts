@@ -6,10 +6,21 @@ export function deviceSettingsPath(deviceId: string) {
 
 export function deviceSettingsSectionPath(
   deviceId: string,
-  section: "appearance" | "colors" | "routine",
+  section: "appearance" | "case" | "colors" | "routine",
 ) {
   return `/devices/${deviceId}/settings/${section}` as Href;
 }
+
+/** The board's firmware: its version, a new one, and an update while it runs. */
+export function deviceFirmwarePath(deviceId: string) {
+  return `/devices/${deviceId}/settings/firmware` as Href;
+}
+
+/** Everything that is not about one board: the boards, notifications, this iPhone, help. */
+export const SETTINGS_PATH = "/settings" as Href;
+
+/** Every version at a glance: the app's and each board's. */
+export const VERSIONS_PATH = "/versions" as Href;
 
 /** What the board does after a check-in, and the pages under it. */
 export function afterCheckInPath(deviceId: string) {

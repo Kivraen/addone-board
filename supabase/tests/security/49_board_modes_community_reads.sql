@@ -105,8 +105,8 @@ reset role;
 
 select pg_temp.assert(
   (select string_agg(attname, ',' order by attnum) from pg_attribute where attrelid = 't49_page'::regclass and attnum > 0)
-    = 'board_id,owner_user_id,handle,display_name,avatar_url,habit_name,weekly_target,palette_preset,palette_custom,board_days,current_week_start,today_row,last_activity_at,is_following,recipe_id,day_log,anchor_date',
-  'list_community_boards columns are not the C1 columns plus recipe_id, day_log, anchor_date'
+    = 'board_id,owner_user_id,handle,display_name,avatar_url,habit_name,weekly_target,palette_preset,palette_custom,board_days,current_week_start,today_row,last_activity_at,is_following,recipe_id,day_log,anchor_date,is_new',
+  'list_community_boards columns are not the C1 columns plus recipe_id, day_log, anchor_date, is_new'
 );
 select pg_temp.assert(
   (select recipe_id = 'simple' and day_log = (:'day_log')::jsonb and anchor_date = current_date - 12

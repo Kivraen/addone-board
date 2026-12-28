@@ -16,7 +16,7 @@ Please do not access other people's boards or accounts, change data that is not 
 
 ## What a board sends, and where
 
-This is all of it, for firmware 2.2.1. You can check each line in the file named, or ask a coding agent to do it.
+This is all of it, for firmware 2.2.3. You can check each line in the file named, or ask a coding agent to do it.
 
 | When | Where | What | Code |
 | --- | --- | --- | --- |
@@ -24,7 +24,7 @@ This is all of it, for firmware 2.2.1. You can check each line in the file named
 | It is in an account, or is joining one | The AddOne server, `ndaxtojifxnvigelapon.supabase.co`, over HTTPS | Its ID and key, firmware version and free storage; the days and settings; that a command arrived; how an update went; that the board was cleared; a message for followers' boards when you mark a day | `firmware/src/cloud_client.cpp` |
 | It is in an account | The AddOne message server, port 8883, encrypted. It has no name of its own: the bare number at `kMqttBrokerHost` in `cloud_config.public.h` is this server | The same days and settings, faster, and the changes you make in the app coming back. The board checks the server's certificate | `firmware/src/realtime_client.cpp` |
 | A new version has just started and gets no answer from the server | The same server, port 80, not encrypted | A question whether the server is there. No key, no ID, nothing about you | `serverIsThere_` in `firmware/src/ota_client.cpp` |
-| An update starts, because you tapped Install in the app | The address our server names, normally the server itself | It downloads the new firmware. The server is also able to start an update by itself; we don't use that for boards people built | `firmware/src/ota_client.cpp` |
+| An update starts: by itself, or because you tapped Install in the app | The address our server names, normally the server itself | It downloads the new firmware. A board in an account asks about once an hour whether there is one | `firmware/src/ota_client.cpp` |
 
 The addresses are in `firmware/include/cloud_config.public.h`. The board never sends the name or password of your Wi-Fi to our servers. It uses them only to join your Wi-Fi. A board without an account sends nothing but the question for the time. As with any connection, the servers see your internet address.
 
@@ -37,17 +37,17 @@ A board you add to an account sends its state to the AddOne server over an encry
 - **What is stored:** your email address, the name and photo you choose, the habit and its settings, your time zone, the days and the time of changes, who follows whom, and the board's ID and firmware version. If you send "Report a problem" in the app, your text and a few technical details are kept for up to 180 days. The [privacy policy](https://justadd.one/privacy) says more.
 - **Other people can see your board** unless you hide it. [Who sees what](#who-sees-your-board) is below.
 - **The board proves who it is** with a key it made itself. When it joins, it gives our server a copy over the encrypted connection, so the server can recognise it. Someone who has the board and reads its chip can copy the key too.
-- **You can delete the account** in the app or at https://justadd.one/account-deletion. **That also clears its boards:** habit, days and settings are gone, and each board starts like new. A board that is offline is cleared when it connects again.
+- **You can delete the account** in the app: Profile, then Delete account (in version 2.3.0 and older under Support). If you can't sign in, see https://justadd.one/account-deletion/. **That also clears its boards:** habit, days and settings are gone, and each board starts like new. A board that is offline is cleared when it connects again.
 - **Don't want any of this?** Set the board up without an account. Then it sends nothing about you or your days.
-- **Updates.** A board in an account can get an AddOne update over the internet, from our server. From 2.2.1, the official firmware takes only files with this project's signature, and the key for that is not on the server. A firmware you changed yourself refuses our updates when its version ends in something like `-mine.1` ([how](firmware/DEVELOPING.md)).
+- **Updates.** A board in an account gets AddOne updates over the internet, from our server. From firmware 2.2.1 on they can install by themselves. To decide each time yourself, turn off **Automatic updates** in the app, in the board's settings under Firmware. From 2.2.1, the official firmware takes only files with this project's signature, and the key for that is not on the server. A firmware you changed yourself refuses our updates when its version ends in something like `-mine.1` ([how](firmware/DEVELOPING.md)).
 
 ## Who sees your board
 
 This is for boards in an account.
 
-- **Your first board is shown to everyone who is signed in to AddOne**, once it has its first lit day. It leaves the list after 21 quiet weeks. The setup says so and asks for your name. Leave the name empty, and the board stays hidden. Boards you add later follow the same choice.
+- **You choose whether everyone who is signed in to AddOne sees your board.** The setup page and app versions after 2.4.0 ask at the end of setup, and nothing is shown before you say yes. In the app up to 2.4.0 your first board is shown from the start: the setup says so and shows or asks for your name. Leave the name empty, and the board stays hidden. Boards you add later follow the same choice. A shown board leaves the list after 21 weeks without a check-in.
 - **What they see:** your name, username and photo, the habit's name, the goal and colours, the lights with their dates, and roughly when the board was last active. They don't see your email address, your time zone or anything about your Wi-Fi. Pick a habit name you don't mind others reading.
-- **You can hide each board** in its settings. Then only people who already follow it and people you follow can see it. You can remove a follower, or block someone.
+- **You can hide each board** in Profile. Then only people who already follow it and people you follow can see it. You can remove a follower, or block someone.
 - **When you follow someone, they can see your boards too**, also the hidden ones, until you stop following them. The app tells you before you do it.
 - **Had a board before this existed?** It stays hidden until you say yes in the app. Friends you connected with by a share code keep seeing what they saw before, which includes some technical details of the board.
 

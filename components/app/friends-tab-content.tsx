@@ -9,6 +9,7 @@ import { BOARD_GAP, BoardGrid, LineGrid } from "@/components/community/board-gri
 import { Avatar, Body, Button, Notice, ProblemCard, Segmented, StateCard } from "@/components/community/community-ui";
 import { EveryonePanel, SearchField } from "@/components/community/everyone-panel";
 import { FollowedBoardCard, FollowedBoardLine } from "@/components/community/followed-board-card";
+import { NewFollowersLine } from "@/components/community/new-followers-line";
 import { PeopleHeading } from "@/components/community/people-cards";
 import { EveryoneLoading, FollowingLoading } from "@/components/community/people-loading";
 import { PeopleSide } from "@/components/community/people-side";
@@ -17,6 +18,7 @@ import { TodayStrip } from "@/components/community/today-strip";
 import { ScreenScrollView, ScreenSection } from "@/components/layout/screen-frame";
 import { Appear } from "@/components/ui/appear";
 import { Reveal } from "@/components/ui/reveal";
+import { Icon } from "@/components/ui/icon";
 import { theme } from "@/constants/theme";
 import { useAuth } from "@/hooks/use-auth";
 import { useCommunityActions, useCommunityMe, useFollowers, useFollowing, useFollowingBoards, usePeopleGate } from "@/hooks/use-community";
@@ -24,8 +26,9 @@ import { formatFriendsError, useFriends } from "@/hooks/use-friends";
 import { useFriendsBoardOrder } from "@/hooks/use-friends-board-order";
 import { useFriendsRequestNotifications } from "@/hooks/use-friends-request-notifications";
 import { useIsMountedRef } from "@/hooks/use-is-mounted-ref";
-import { classifyCommunityError, handleForSharedBoard, memberNotice, onePerPerson } from "@/lib/community/rules";
+import { classifyCommunityError, handleForSharedBoard, memberNotice, newFollowers, onePerPerson } from "@/lib/community/rules";
 import { personRoute } from "@/lib/community/links";
+import { withAlpha } from "@/lib/color";
 import { byCheckIn, matchesPerson, onePerOwner } from "@/lib/community/today";
 import { showToast } from "@/lib/dialog";
 import { shouldHoldFriendsEmptyState } from "@/lib/friends-state";
@@ -292,9 +295,12 @@ function People({ bottomInset = theme.layout.tabScrollBottom }: FriendsTabConten
     ? isFollowingEmpty && followed.length === 0
     : isSharedBoardsEmptySettled && !hasBoards && !sharedBoardsError && !communityProblem;
   const followingPeople = onePerPerson(followed.map((entry) => ({ ...entry, userId: entry.ownerUserId })));
-  const followerPeople = onePerPerson(followers.map((entry) => ({ ...entry, userId: entry.followerUserId })));
+  const followerRows = followers.map((entry) => ({ ...entry, userId: entry.followerUserId }));
+  const followerPeople = onePerPerson(followerRows);
   const followingCount = followingPeople.length;
   const followerCount = followerPeople.length;
+  // Only once both lists are known: otherwise someone I follow would show for a moment.
+  const newPeople = hasCommunity && isFollowingLoaded ? newFollowers(followerRows, new Set(followingPeople.map((person) => person.userId))) : [];
 
   useEffect(() => {
     if (sharedBoards.length > 0) {
@@ -383,7 +389,7 @@ function People({ bottomInset = theme.layout.tabScrollBottom }: FriendsTabConten
 
   const counts =
     hasCommunity || isSettingUp ? (
-      <View style={{ flexDirection: "row", gap: 18, minHeight: 20 }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
         <CountLink count={isFollowingLoaded ? followingCount : null} label="following" onPress={() => openPeople("following")} />
         <CountLink count={isFollowersLoaded ? followerCount : null} label={followerCount === 1 ? "follower" : "followers"} onPress={() => openPeople("followers")} />
       </View>
@@ -418,6 +424,7 @@ function People({ bottomInset = theme.layout.tabScrollBottom }: FriendsTabConten
       ) : null}
       {community.problem ? <ProblemCard onRetry={() => void community.refetch()} problem={community.problem} /> : null}
       {communityNotice ? <Notice text={`${communityNotice.title}. ${communityNotice.body}`} tone="info" /> : null}
+      <NewFollowersLine onPress={() => openPeople("followers")} people={newPeople} />
     </>
   );
   const boards =
@@ -541,7 +548,7 @@ function People({ bottomInset = theme.layout.tabScrollBottom }: FriendsTabConten
       refreshControl={refreshControl}
     >
       <ScreenSection style={{ gap: 24 }}>
-        <View style={{ gap: 6 }}>
+        <View style={{ gap: 12 }}>
           <StudioTitle title="People" />
           {counts}
         </View>
@@ -568,13 +575,24 @@ function CountLink(props: { count: number | null; label: string; onPress: () => 
     <Pressable
       accessibilityLabel={`${props.count ?? ""} ${props.label}`.trim()}
       accessibilityRole="button"
-      hitSlop={10}
+      hitSlop={4}
       onPress={props.onPress}
-      style={({ pressed }) => ({ opacity: props.count === null ? 0 : pressed ? 0.6 : 1 })}
+      style={({ pressed }) => ({
+        minHeight: 36,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 7,
+        borderRadius: 18,
+        paddingLeft: 14,
+        paddingRight: 11,
+        backgroundColor: withAlpha(theme.colors.textPrimary, pressed ? 0.18 : 0.1),
+        opacity: props.count === null ? 0 : 1,
+      })}
     >
       <Text style={{ color: theme.colors.textSecondary, fontSize: 15, lineHeight: 20 }}>
         <Text style={{ color: theme.colors.textPrimary, fontWeight: "600" }}>{props.count ?? 0}</Text> {props.label}
       </Text>
+      <Icon color={theme.colors.textSecondary} name="chevron" size={12} />
     </Pressable>
   );
 }

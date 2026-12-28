@@ -18,6 +18,11 @@ function trimOrEmpty(value: string | null | undefined) {
   return value?.trim() ?? "";
 }
 
+/** A typed name loses the space a keyboard adds. A picked one is a network's exact name, also with a space at its end. */
+function networkName(draft: ApProvisioningDraft) {
+  return draft.isPicked ? draft.wifiSsid : trimOrEmpty(draft.wifiSsid);
+}
+
 export function maskProvisioningSecret(secret: string) {
   if (!secret) {
     return "Not set";
@@ -67,7 +72,7 @@ export function validateApProvisioningDraft(params: {
   }
 
   // The board's byte rules (lib/ap-provisioning-codec.ts): bytes, not characters.
-  const ssid = trimOrEmpty(params.draft.wifiSsid);
+  const ssid = networkName(params.draft);
   const ssidBytes = utf8ByteLength(ssid);
   if (!ssid) {
     errors.wifiSsid = "Choose a Wi‑Fi network.";
@@ -110,7 +115,7 @@ export function buildApProvisioningRequest(params: {
       hardware_profile_hint: params.hardwareProfileHint?.trim() || null,
       onboarding_session_id: trimOrEmpty(params.onboardingSessionId),
       wifi_password: params.draft.wifiPassword,
-      wifi_ssid: trimOrEmpty(params.draft.wifiSsid),
+      wifi_ssid: networkName(params.draft),
     },
   };
 }

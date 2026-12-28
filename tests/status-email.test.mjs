@@ -12,10 +12,10 @@ const iso = (ms) => new Date(ms).toISOString();
 const figures = {
   at: iso(NOW), boards: 5, boards_seen_7d: 4, boards_self_built: 2, boards_used_7d: 3, commands_stuck: 0, cron_failures_1d: 0,
   database_bytes: 59 * 1024 * 1024, file_bytes: 1024 * 1024, mails_failed_1d: 0, new_board_limit_1d: 0, people: 6, people_30d: 2,
-  people_new: 0, reports_waiting: 0, seen_2d: 4, seen_3h: 3, self_built_new: 0,
+  people_new: 0, reports_waiting: 0, seen_2d: 4, seen_3h: 3, self_built_new: 0, sign_in_mails_1d: 3,
 };
 const server = { at: iso(NOW), certificates: { "justadd.one": iso(NOW + 60 * DAY) }, disk_used_percent: 40, gateway_ok: true, memory_free_mb: 2000 };
-const fine = { backupAt: iso(NOW - DAY), dates: [], figures, now: NOW, probes: [{ name: "Website", ok: true }], server };
+const fine = { backupAt: iso(NOW - DAY), dates: [], figures, now: NOW, probes: [{ name: "Website", ok: true }], server, signInMailLimit: 100 };
 const empty = { alerts: {}, news_at: iso(NOW - HOUR), news_mailed_at: null, summary_month: "2026-12" };
 const warnings = (change) => checkAll({ ...fine, ...change }).filter((check) => check.state === "warn").map((check) => check.id);
 
@@ -33,6 +33,13 @@ test("each limit warns at its point and not before", () => {
   assert.deepEqual(withFigures({ database_bytes: 349 * mb }), []);
   assert.deepEqual(withFigures({ database_bytes: 350 * mb }), ["database-size"]);
   assert.deepEqual(withFigures({ file_bytes: 700 * mb }), ["file-size"]);
+  assert.deepEqual(withFigures({ sign_in_mails_1d: 59 }), []);
+  assert.deepEqual(withFigures({ sign_in_mails_1d: 60 }), ["sign-in-mails"]);
+  assert.deepEqual(withFigures({ sign_in_mails_1d: undefined }), [], "before its migration it is not known, and no alarm");
+  assert.deepEqual(warnings({ figures: { ...figures, sign_in_mails_1d: 500 }, signInMailLimit: null }), []);
+  assert.deepEqual(withFigures({ app_habits: 1600, app_habits_room: 400 }), []);
+  assert.deepEqual(withFigures({ app_habits: 1601, app_habits_room: 399 }), ["app-habits"]);
+  assert.deepEqual(withFigures({ app_habits: 3, app_habits_room: 0 }), ["app-habits"], "more habits than a lowered limit");
   assert.deepEqual(withFigures({ seen_3h: 0 }), ["boards-silent"]);
   assert.deepEqual(withFigures({ seen_2d: 1, seen_3h: 0 }), [], "one unplugged board is no alarm");
   assert.deepEqual(withFigures({ commands_stuck: 1, cron_failures_1d: 1, mails_failed_1d: 1, new_board_limit_1d: 1, reports_waiting: 1 }),

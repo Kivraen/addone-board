@@ -21,3 +21,18 @@ node ../tools/bench-setup/board-checks.mjs --port /tmp/uart --host 127.0.0.1:804
 The home network part: add `hostfwd=tcp:127.0.0.1:8050-192.168.50.23:80`, and run with `--wifi SimHome --home 127.0.0.1:8050` and `WIFI_PASSWORD=anything`. A network whose name starts with "Bad" never joins.
 
 Known limit: after a crash the simulator keeps a serial interrupt raised that the chip itself reports as clear, and the restarted firmware hangs in `Serial.begin`. The rollback has happened by then. Send `system_reset` to the monitor, then run the other checks with `--only`.
+
+## A network and a server that fail
+
+`faults/` gives the simulated board a pretend server on your computer (HTTPS, live connection, time, names) and breaks it on purpose: answers that stop halfway, no answers, a wrong certificate, a Wi-Fi that carries nothing, a wrong time, tasks that stand still, the plug pulled right after a press. After each fault the lights and what reached the server must be true. Linux, as root, with Python and the `cryptography` package. Nothing leaves the computer: each test has a network of its own.
+
+```sh
+cd firmware/test/sim/faults
+BOOT_APP0=path/to/boot_app0.bin ./build.sh /tmp/faults ../../..   # keys and a simulator build that knows only this server
+python3 run.py run /tmp/faults path/to/qemu-system-xtensa /tmp/faults/sim.bin            # all, about 40 minutes
+python3 run.py run /tmp/faults path/to/qemu-system-xtensa /tmp/faults/sim.bin good_day   # one, about 2 minutes
+```
+
+`BOARDS=2` runs two at a time instead of three, for a slower computer. In this build hours are minutes: 90 seconds of silence instead of 20 minutes, 2 and 3 minutes for a stuck task. The real numbers are checked by `test/host/board_health_host_tests.cpp`.
+
+More bench commands for it: `{"bench":"silent"}` keeps the board joined and lets nothing through until it joins again, `{"bench":"drop"}` loses the Wi-Fi, `{"bench":"hang","ms":1}` stops the main loop, `2` the network task, `3` both. The simulator has no watchdog for a restart that hangs, no clock chip and no radio, so those three wait for a real board.

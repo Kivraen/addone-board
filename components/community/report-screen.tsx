@@ -85,6 +85,7 @@ export function CommunityReportScreen() {
                   <Pressable
                     accessibilityRole="radio"
                     accessibilityState={{ checked: selected }}
+                    aria-checked={selected}
                     onPress={() => setReason(option.value)}
                     style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 54, opacity: pressed ? 0.6 : 1 })}
                   >

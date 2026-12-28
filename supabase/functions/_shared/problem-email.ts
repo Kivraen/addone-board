@@ -8,7 +8,8 @@ export type ProblemReport = {
 };
 
 type ProblemStore = {
-  countTry: (id: string, tries: number) => Promise<void>;
+  /** Writes the try down. False when another run was faster: that one sends the mail. */
+  countTry: (id: string, tries: number) => Promise<boolean>;
   emailOf: (userId: string) => Promise<string | null>;
   listPending: () => Promise<ProblemReport[]>;
   markSent: (id: string) => Promise<void>;
@@ -44,7 +45,7 @@ export async function sendProblemReports(store: ProblemStore, sendEmail: (email:
   for (const report of await store.listPending()) {
     try {
       // Before the mail, so that a report that breaks the whole run is behind the others too.
-      await store.countTry(report.id, report.tries + 1);
+      if (!(await store.countTry(report.id, report.tries + 1))) continue;
       await sendEmail(buildProblemEmail(report, await store.emailOf(report.user_id)));
       await store.markSent(report.id);
       sent += 1;

@@ -237,6 +237,17 @@ export const SHOW_BOARD_COPY = {
   hidden: "Only people you follow, and people who already follow you, can see it.",
 };
 
+/** The same for a habit without a board. Everyone lists boards only, so it is found by name. */
+export const SHOW_HABIT_COPY = {
+  title: "Show this habit",
+  shown: "People who look you up can see your name, habit and progress, and follow you.",
+  hidden: SHOW_BOARD_COPY.hidden,
+};
+
+export function whoSeesTitle(device: { inApp?: boolean }) {
+  return device.inApp ? "Who sees this habit" : "Who sees this board";
+}
+
 /** What blocking someone does. */
 export const BLOCK_COPY = "You stop seeing and following each other. They aren’t told.";
 
@@ -254,20 +265,73 @@ export function peopleGateState(input: { available: boolean; choice: BoardChoice
 }
 
 /**
- * What happens to a board that is being set up. The first board of a new
- * person is shown; someone who had a board before (also this one, before a
- * reset) is asked on People instead.
+ * Who will see a board that is being set up. Asked once, at the end of setup, and the answer
+ * holds for boards added later. "unknown": setup says nothing, the board is hidden, and People asks.
  */
-export function newBoardVisibility(input: { choice: BoardChoice | null; hadEarlierBoard: boolean }): "shown" | "hidden" | "ask" {
-  if (!input.choice) return "ask";
-  if (input.choice.answered) return input.choice.shown ? "shown" : "hidden";
-  return input.hadEarlierBoard || !input.choice.firstBoard || input.choice.needsName ? "ask" : "shown";
+export function newBoardVisibility(choice: BoardChoice | null): "shown" | "hidden" | "ask" | "unknown" {
+  if (!choice) return "unknown";
+  return !choice.answered ? "ask" : choice.shown ? "shown" : "hidden";
 }
 
-/** Said before setup ends: a name goes public only after the screen has shown it. */
+/** The question who sees the board, asked once. The browser setup page asks it in the same words. */
+export const SHARING = {
+  intro: "Follow each other and see who did it today.",
+  keep: "Keep private",
+  missingName: "Add your first and last name.",
+  noName: "Your name",
+} as const;
+
+type SharedThing = "board" | "boards" | "habit";
+
+/** What each answer means. A habit without a board isn't listed under Everyone, and is private as it is. */
+export function sharingMeans(thing: SharedThing, { hasDays }: { hasDays: boolean }) {
+  const what = hasDays ? "this with all its days, and your photo" : "this and your photo";
+  return thing === "habit"
+    ? { shared: `Shared: people who look you up see ${what}.`, private: "Now only people you follow and friends you already share with see it." }
+    : thing === "boards"
+      ? { shared: "Shared: everyone on AddOne sees all your boards with their days, your name and your photo.", private: "Private: only people you follow and friends you already share with see them." }
+      : { shared: `Shared: everyone on AddOne sees ${what}.`, private: "Private: only people you follow and friends you already share with see it." };
+}
+
+/** After a "Share" without an answer: it may have arrived. */
+export function maybeSharedCopy(problem: string, thing: SharedThing) {
+  return `${problem}. Your ${thing} may be shared already. Try again${thing === "habit" ? "" : ", or keep it private"}.`;
+}
+
+/** "Keep private" is for everything they have. Said to someone who shows a habit in the app. */
+export function keepHidesHabitCopy(habit: string) {
+  return `Keep private also hides ${habit}, your habit in the app, which you share now.`;
+}
+
+/**
+ * A first idea for the @username, from the name: "Zoë de Vries" is zoedevries. Empty when the
+ * name has no letters a username can hold. `taken`: the number to add when the plain one is.
+ */
+export function suggestUsername(first: string, last: string, taken: number | null = null): string {
+  const plain = `${first}${last}`
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+  const number = taken === null ? "" : String(taken);
+  const name = plain.slice(0, HANDLE_MAX - number.length);
+  return !name || name.length + number.length < HANDLE_MIN ? "" : `${name}${number}`;
+}
+
+export function usernameKeptCopy(username: string) {
+  return `Your username is @${username} already. Share with it?`;
+}
+
+export function usernameTakenCopy(username: string, next: string) {
+  return `@${username} is not available. ${next ? `Is @${next} OK?` : "Try another one."}`;
+}
+
+/** Said before setup ends, only when this very board is known to be private. */
+export const NEW_BOARD_PRIVATE_COPY = "This board is private. You can change this any time in Profile.";
+
+/** Said before setup ends to someone who has chosen to show their boards. */
 export function newBoardShownCopy(name: string | null | undefined) {
   const shown = name?.trim();
-  return `Everyone can see this board${shown ? `, under the name ${shown}` : ""}. Hide it in its settings.`;
+  return `Everyone can see this board${shown ? `, under the name ${shown}` : ""}. Hide it in Profile.`;
 }
 
 /**
@@ -275,8 +339,18 @@ export function newBoardShownCopy(name: string | null | undefined) {
  * will see it. Also while it isn't known whether one is hidden. Null when there
  * is nothing to say.
  */
-export function followShowsBoardCopy(input: { choice: BoardChoice | null; hiddenBoard: "yes" | "no" | "unknown"; name: string }) {
-  if (input.choice?.boards === 0 || input.hiddenBoard === "no") return null;
+export function followShowsBoardCopy(input: {
+  /** A habit in the app, or the list of boards isn't there yet. It doesn't count as a board, and is seen all the same. */
+  appHabit: boolean;
+  choice: BoardChoice | null;
+  /** "habit": of all of them, only the habit in the app is hidden. */
+  hiddenBoard: "yes" | "habit" | "no" | "unknown";
+  name: string;
+}) {
+  if (input.hiddenBoard === "no") return null;
+  if (input.hiddenBoard === "habit" || (input.choice ? input.choice.boards === 0 : input.appHabit)) {
+    return input.appHabit ? { title: `${input.name} will see your habit`, body: "The people you follow can see your habit and its days." } : null;
+  }
   return {
     title: `${input.name} will see your board`,
     body:
@@ -319,6 +393,25 @@ export function onePerPerson<T extends { userId: string }>(entries: T[]): T[] {
     seen.add(entry.userId);
     return true;
   });
+}
+
+/** So long a new follower has a line on People, unless I follow them back first. */
+const NEW_FOLLOWER_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Who started following me lately and isn't followed back, newest first. Takes every row of the list, newest first:
+ * a new board brings its own row for each follower, so nobody with an older row is new. A friend from a share code isn't either.
+ */
+export function newFollowers<T extends { since: string | null; source: "legacy" | "community"; userId: string }>(rows: T[], followingIds: ReadonlySet<string>, now = Date.now()): T[] {
+  const isRecent = ({ since, source }: T) => source === "community" && since !== null && now - Date.parse(since) < NEW_FOLLOWER_MS;
+  const known = new Set(rows.filter((row) => !isRecent(row)).map((row) => row.userId));
+  return onePerPerson(rows).filter(({ userId }) => !known.has(userId) && !followingIds.has(userId));
+}
+
+/** "Mia follows you", "Mia and Noah follow you", "Mia and 2 others follow you". */
+export function followsYou(names: string[]): string {
+  if (names.length > 2) return `${names[0]} and ${names.length - 1} others follow you`;
+  return names.length === 2 ? `${names[0]} and ${names[1]} follow you` : `${names[0]} follows you`;
 }
 
 // ---------------------------------------------------------------------------

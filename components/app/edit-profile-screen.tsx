@@ -89,7 +89,7 @@ export function EditProfileScreen() {
   const router = useRouter();
   const isMountedRef = useIsMountedRef();
   const wide = isWideWebLayout(useWindowDimensions().width);
-  const { isLoading, isSaving, profile, saveProfile } = useSocialProfile();
+  const { isLoading, isProfileKnown, isProfileOutOfReach, isSaving, profile, retryProfile, saveProfile } = useSocialProfile();
   const { me: communityMe } = useCommunityMe();
   const { updateProfile } = useCommunityActions();
   const [isRenaming, setIsRenaming] = useState(false);
@@ -315,6 +315,25 @@ export function EditProfileScreen() {
     }
   }
 
+  // Empty fields would look like an account without a name, and saving them would replace the real one.
+  if (!isProfileKnown) {
+    return (
+      <ScreenScrollView
+        contentContainerStyle={{ paddingTop: 8 }}
+        contentMaxWidth={520}
+        {...(wide ? WIDE_PAGE : null)}
+        header={<StudioHeader left={<StudioBack onPress={goBack} />} title="Edit profile" />}
+      >
+        {isProfileOutOfReach ? (
+          <ScreenSection style={{ gap: 20, paddingTop: 8 }}>
+            <Notice text="Your profile couldn't be loaded." tone="error" />
+            <Button label="Try again" onPress={() => void retryProfile()} />
+          </ScreenSection>
+        ) : null}
+      </ScreenScrollView>
+    );
+  }
+
   return (
     <ScreenScrollView
       contentContainerStyle={{ paddingTop: 8 }}
@@ -322,7 +341,7 @@ export function EditProfileScreen() {
       {...(wide ? WIDE_PAGE : null)}
       header={
         <StudioHeader
-          action={<StudioAction busy={isSaving || isRenaming} disabled={!hasUnsavedChanges || isLoading} label="Save" onPress={() => void handleSave()} />}
+          action={<StudioAction busy={isSaving || isRenaming} disabled={!hasUnsavedChanges || isLoading || !isProfileKnown} label="Save" onPress={() => void handleSave()} />}
           left={<StudioBack onPress={goBack} />}
           title="Edit profile"
         />

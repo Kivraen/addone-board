@@ -1,17 +1,17 @@
 import { Text, View } from "react-native";
 
 import { LegalBodyCopy, LegalBullet, LegalCard, LegalPage, LegalSectionTitle } from "@/components/app/legal-page";
-import { ADDONE_LEGAL_LAST_UPDATED_LABEL } from "@/constants/legal";
+import { ADDONE_PRIVACY_LAST_UPDATED_LABEL } from "@/constants/legal";
 import { theme } from "@/constants/theme";
 import { askAboutMeasuring, canMeasure } from "@/lib/measure";
 
 export default function PrivacyPolicyRoute() {
   return (
     <LegalPage
-      fallbackHref="/profile"
+      fallbackHref="/settings"
       intro="This privacy policy explains what account, device, analytics, and support data AddOne uses to run the app, the board, and related services."
       title="Privacy policy"
-      updated={ADDONE_LEGAL_LAST_UPDATED_LABEL}
+      updated={ADDONE_PRIVACY_LAST_UPDATED_LABEL}
         >
       <LegalCard>
         <LegalSectionTitle>Who operates AddOne</LegalSectionTitle>
@@ -87,6 +87,15 @@ export default function PrivacyPolicyRoute() {
             reports. The stored copy is deleted after 180 days, or with your account; the email may be kept longer.
           </LegalBodyCopy>
           <LegalBodyCopy>
+            If you turn on notifications in the iPhone app, we store the address Apple gives your iPhone
+            for them, its time zone, the kinds you chose, which ones were sent, when and about whom, and
+            the cheers you send. Apple delivers them and handles what is in them: a text that can name
+            people you follow, or who follow or cheer you, never your habit, and AddOne’s internal IDs of
+            your board and of the people you can cheer. The person you cheer sees your name. We delete the
+            address when you sign out or when the app hasn’t been opened on that phone for 180 days, and
+            the record of what was sent and cheered after 120 days.
+          </LegalBodyCopy>
+          <LegalBodyCopy>
             If you contact support, we keep the messages and account or device details you send to us. If you start account
             deletion in the app, we also store the deletion request record and follow-up status needed to process that
             request. We also store the version and acceptance timestamps for the Terms of Use and Privacy Policy you accept
@@ -145,8 +154,8 @@ export default function PrivacyPolicyRoute() {
             can object to this.
           </LegalBullet>
           <LegalBullet>
-            Your consent: Google Analytics where we ask first, and optional emails if you turned them on. You can take it
-            back at any time.
+            Your consent: Google Analytics where we ask first, and optional emails and notifications if you turned them on. You
+            can take it back at any time.
           </LegalBullet>
           <LegalBullet>The law, when it requires us to keep or hand over something.</LegalBullet>
         </View>
@@ -160,6 +169,9 @@ export default function PrivacyPolicyRoute() {
           </LegalBodyCopy>
           <LegalBodyCopy>
             AddOne asks for camera access if you choose to take a profile photo inside the app.
+          </LegalBodyCopy>
+          <LegalBodyCopy>
+            AddOne asks for permission to send notifications if you choose to turn them on.
           </LegalBodyCopy>
           <LegalBodyCopy>
             AddOne uses local-network access during device onboarding, setup, and recovery so the app can communicate with
@@ -180,6 +192,7 @@ export default function PrivacyPolicyRoute() {
           <LegalBullet>Resend: sends the sign-in codes to your email address.</LegalBullet>
           <LegalBullet>Brevo: sends optional emails, and problem reports to us.</LegalBullet>
           <LegalBullet>Google: our mailbox, and Google Analytics as described above.</LegalBullet>
+          <LegalBullet>Apple: delivers notifications to your iPhone, if you turned them on.</LegalBullet>
           <LegalBullet>Sentry: error reports.</LegalBullet>
           <LegalBullet>Tally: surveys.</LegalBullet>
           <LegalBullet>PostHog: only from the iPhone app up to version 2.0.1.</LegalBullet>
@@ -197,7 +210,7 @@ export default function PrivacyPolicyRoute() {
           </LegalBodyCopy>
           <LegalBodyCopy>
             Each board is shown to everyone or hidden. Boards from before People stay hidden until you say yes. A new
-            board can be shown from the start; the app tells you when it is. You can change it in each board’s settings.
+            board can be shown from the start; the app tells you when it is. You can change it on Profile.
           </LegalBodyCopy>
           <LegalBodyCopy>
             Anyone signed in to AddOne can find a shown board by name or habit and follow it without asking. They see your
@@ -257,15 +270,19 @@ export default function PrivacyPolicyRoute() {
             is free.
           </LegalBodyCopy>
           <LegalBodyCopy>
+            Notifications are off until you turn them on. You can choose each kind in Settings {` > `}General {` > `}Notifications, or turn
+            them all off in your iPhone’s settings.
+          </LegalBodyCopy>
+          <LegalBodyCopy>
             Optional emails are off for new accounts. Accounts made earlier keep their setting. You can turn them on or off,
-            all or by category, in Profile {` > `}Email preferences. Every Brevo-powered email also includes
+            all or by category, in Settings {` > `}General {` > `}Emails. Every Brevo-powered email also includes
             unsubscribe or manage-preferences links. Those preference links are intentionally long-lived because they only
             manage optional AddOne email settings. Sign-in codes, account security messages, and legally required service
             notices are not controlled by those marketing or lifecycle preferences.
           </LegalBodyCopy>
           <LegalBodyCopy>
             If you want to delete your account and you can still sign in, start the request inside the app from Profile
-            {` > `}Support{` > `}Delete account. If you cannot sign in, email support from the address tied to
+            {` > `}Delete account. If you cannot sign in, email support from the address tied to
             your AddOne account so we can verify and process the request.
           </LegalBodyCopy>
           <LegalBodyCopy>

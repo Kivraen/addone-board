@@ -1,7 +1,6 @@
 #include "ota_client.h"
 
 #include <ArduinoJson.h>
-#include <FastLED.h>
 #include <HTTPClient.h>
 #include <Preferences.h>
 #include <WiFiClientSecure.h>
@@ -319,7 +318,9 @@ void OtaClient::confirmWithoutAccount(FirmwareState state, bool loopRuns) {
     pendingConfirmStartedAtMs_ = millis();
   } else if (millis() - pendingConfirmStartedAtMs_ >= kHealthyForMs) {
     pendingConfirmStartedAtMs_ = 0;
-    Serial.printf("New firmware kept: %s\n", formatEspError(esp_ota_mark_app_valid_cancel_rollback()).c_str());
+    const esp_err_t kept = esp_ota_mark_app_valid_cancel_rollback();
+    if (kept == ESP_OK) onTrial_ = OnTrial::No;
+    Serial.printf("New firmware kept: %s\n", formatEspError(kept).c_str());
   }
 }
 
@@ -423,7 +424,7 @@ void OtaClient::clearSession_() {
   sessionPhase_ = "";
   sessionTargetReleaseId_ = "";
   pendingConfirmStartedAtMs_ = 0;
-  pendingConfirmReport_ = BoardHealth::Report::None;
+  pendingConfirmAccepted_ = false;
 }
 
 bool OtaClient::downloadAndStageRelease_(const CloudClient::OtaReleaseEnvelope& release,
@@ -632,13 +633,13 @@ void OtaClient::failPendingBoot_(const String& failureCode, const String& failur
     reportProgressBestEffort_(sessionTargetReleaseId_, "failed_boot", failureCode, failureDetail);
   }
 
+  // This restarts the board, so the lights go dark and their line is held
+  // first, as after an install: otherwise some lights blink during the start.
+  Serial.printf("Going back to the old version (%s): %s\n", failureCode.c_str(), failureDetail.c_str());
+  LedRebootGuard::darkenForRestart();
   const esp_err_t rollbackError = esp_ota_mark_app_invalid_rollback_and_reboot();
-  Serial.printf("Pending OTA boot failed (%s): %s\n", failureCode.c_str(), failureDetail.c_str());
-  if (rollbackError != ESP_OK) {
-    Serial.printf("Rollback API failed: %s. Restarting unconfirmed image.\n", formatEspError(rollbackError).c_str());
-    LedRebootGuard::prepareForSoftwareReset();
-    ESP.restart();
-  }
+  Serial.printf("Rollback API failed: %s. Restarting unconfirmed image.\n", formatEspError(rollbackError).c_str());
+  ESP.restart();
 }
 
 bool OtaClient::handlePendingConfirmation_(FirmwareState state,
@@ -649,7 +650,7 @@ bool OtaClient::handlePendingConfirmation_(FirmwareState state,
                                            bool loopRuns) {
   if (!isRunningPendingVerify_()) {
     pendingConfirmStartedAtMs_ = 0;
-    pendingConfirmReport_ = BoardHealth::Report::None;
+    pendingConfirmAccepted_ = false;
     return false;
   }
 
@@ -661,9 +662,9 @@ bool OtaClient::handlePendingConfirmation_(FirmwareState state,
     persistSession_(kPhasePendingConfirm, sessionTargetReleaseId_);
   }
 
-  if (wifiConnected && pendingConfirmReport_ != BoardHealth::Report::Accepted && !sessionTargetReleaseId_.isEmpty() &&
+  if (wifiConnected && !pendingConfirmAccepted_ && !sessionTargetReleaseId_.isEmpty() &&
       reportRetry_.due(millis())) {
-    pendingConfirmReport_ = judgeReport_(reportWaiting_(sessionTargetReleaseId_, "pending_confirm"));
+    pendingConfirmAccepted_ = reportWaiting_(sessionTargetReleaseId_, "pending_confirm");
   }
 
   // A reward or a friend's flash only starts from Tracking: a press right after
@@ -682,56 +683,41 @@ bool OtaClient::handlePendingConfirmation_(FirmwareState state,
     return true;
   }
 
-  switch (BoardHealth::trial(millis() - pendingConfirmStartedAtMs_, Config::kOtaConfirmWindowMs, loopRuns, wifiConnected,
-                             pendingConfirmReport_)) {
+  switch (BoardHealth::trial(millis() - pendingConfirmStartedAtMs_, Config::kOtaConfirmWindowMs, loopRuns,
+                             pendingConfirmAccepted_)) {
     case BoardHealth::Trial::Wait:
       return true;
     case BoardHealth::Trial::GoBack:
-      // The last answer can be minutes old: ask once more.
-      if (judgeReport_(reportProgressBestEffort_(sessionTargetReleaseId_, "pending_confirm")) ==
-          BoardHealth::Report::OurFault) {
-        failPendingBoot_("server_refused", "", false);
+      // The last try can be minutes old: ask once more.
+      if (!wifiConnected || !reportProgressBestEffort_(sessionTargetReleaseId_, "pending_confirm")) {
+        failPendingBoot_("server_not_reached", "", false);
         return true;
       }
+      pendingConfirmAccepted_ = true;
       break;
     case BoardHealth::Trial::Keep:
       break;
   }
 
   const esp_err_t confirmError = esp_ota_mark_app_valid_cancel_rollback();
-  if (confirmError != ESP_OK && confirmError != ESP_ERR_NOT_FOUND) {
+  if (confirmError == ESP_ERR_NOT_FOUND) {  // the slots' record wasn't readable: again in a few seconds
+    vTaskDelay(pdMS_TO_TICKS(3000));
+    return true;
+  }
+  if (confirmError != ESP_OK) {
     failPendingBoot_("boot_not_confirmed",
                      String("esp_ota_mark_app_valid_cancel_rollback failed: ") + formatEspError(confirmError),
                      wifiConnected);
     return true;
   }
 
+  onTrial_ = OnTrial::No;
   persistConfirmedReleaseId_(sessionTargetReleaseId_);
   persistSession_(kPhaseSucceeded, sessionTargetReleaseId_);
   if (wifiConnected && reportWaiting_(sessionTargetReleaseId_, "succeeded")) {
     clearSession_();
   }
   return true;
-}
-
-// The server's plain http door sends everyone to https at the same name. The
-// login page of a guest network sends them to itself, and without internet
-// nothing answers. Our key is not sent.
-bool OtaClient::serverIsThere_() const {
-  const String url = CloudConfig::kSupabaseProjectUrl;
-  const String host = url.substring(8);
-  WiFiClient door;
-  door.setTimeout(CloudTiming::kTcpConnectTimeoutMs / 1000UL);  // seconds
-  if (!door.connect(host.c_str(), 80)) {
-    return false;
-  }
-  door.print(String("GET / HTTP/1.0\r\nHost: ") + host + "\r\n\r\n");
-  return door.find(("Location: " + url).c_str());
-}
-
-BoardHealth::Report OtaClient::judgeReport_(bool accepted) const {
-  return BoardHealth::judge(accepted, cloudClient_->lastHttpCode() == HTTPC_ERROR_CONNECTION_REFUSED,
-                            cloudClient_->keyRefused(), [this] { return serverIsThere_(); });
 }
 
 bool OtaClient::handleRollbackRecovery_(bool wifiConnected) {
@@ -771,14 +757,22 @@ bool OtaClient::isSupportedBootConfirmation_(const CloudClient::OtaReleaseBootCo
 }
 
 bool OtaClient::isRunningPendingVerify_() const {
+  // Asked in every pass of the main loop, and each look into the flash holds up
+  // both cores, so it is looked up once. A look that failed is no answer.
+  if (onTrial_ != OnTrial::NotAsked) {
+    return onTrial_ == OnTrial::Yes;
+  }
   const esp_partition_t* runningPartition = esp_ota_get_running_partition();
   if (!runningPartition) {
     return false;
   }
 
   esp_ota_img_states_t otaState = ESP_OTA_IMG_UNDEFINED;
-  return esp_ota_get_state_partition(runningPartition, &otaState) == ESP_OK &&
-         otaState == ESP_OTA_IMG_PENDING_VERIFY;
+  if (esp_ota_get_state_partition(runningPartition, &otaState) != ESP_OK) {
+    return false;
+  }
+  onTrial_ = otaState == ESP_OTA_IMG_PENDING_VERIFY ? OnTrial::Yes : OnTrial::No;
+  return onTrial_ == OnTrial::Yes;
 }
 
 void OtaClient::loadPersistedState_() {
@@ -1069,6 +1063,7 @@ bool OtaClient::startAuthorizedInstall_(const CloudClient::OtaReleaseCheckResult
   String progressFailureDetail;
   bool stagedRelease = false;
   uint8_t attemptsUsed = 0;
+  downloading_ = true;
   for (uint8_t attempt = 1; attempt <= kDownloadAttemptCount; ++attempt) {
     attemptsUsed = attempt;
     if (downloadAndStageRelease_(release,
@@ -1100,6 +1095,7 @@ bool OtaClient::startAuthorizedInstall_(const CloudClient::OtaReleaseCheckResult
     break;
   }
 
+  downloading_ = false;
   if (!stagedRelease) {
     const String failureState = failureStateForCode(failureCode);
     failureDetail = appendDownloadRetryContext(failureDetail, attemptsUsed > 0 ? attemptsUsed - 1 : 0);
@@ -1118,9 +1114,7 @@ bool OtaClient::startAuthorizedInstall_(const CloudClient::OtaReleaseCheckResult
   // Latch a blank frame and hold the data line low so the restart window does
   // not briefly flash the last buffered board state. GPIO5 is also a strapping
   // pin on ESP32, so keep it held low across the software reset itself.
-  FastLED.clear(true);
-  LedRebootGuard::prepareForSoftwareReset();
-  delay(150);
+  LedRebootGuard::darkenForRestart();
   ESP.restart();
   return true;
 }

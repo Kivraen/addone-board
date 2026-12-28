@@ -23,6 +23,7 @@ import type {
   BoardEvent,
   BoardInfo,
   BoardLink,
+  ClockVerdict,
   FirmwarePart,
   FirmwareRelease,
   Flasher,
@@ -36,6 +37,7 @@ import type {
   ProvisionAck,
   ProvisionPayload,
   ScannedNetwork,
+  TestSignal,
 } from "../types";
 
 export const SETUP_BAUD_RATE = 115_200;
@@ -129,6 +131,8 @@ export interface UsbTiming {
   slowListenMs: number;
   // Probe: ask setup_info this long after the reset (after the boot lines).
   probeAskAfterMs: number;
+  // The parts test: between setting the clock and reading it again.
+  clockRunMs: number;
   // EN held low for the reset pulse.
   resetPulseMs: number;
   // setup_local: the board writes the habit, its days and its clock first.
@@ -139,6 +143,7 @@ export interface UsbTiming {
 
 export const DEFAULT_USB_TIMING: UsbTiming = {
   answerTimeoutMs: 2_000,
+  clockRunMs: 2_200,
   homeWindowMs: 12_000,
   infoWindowMs: 9_000,
   listenMs: 3_000,
@@ -393,6 +398,10 @@ export function createUsbSetup(options: UsbAdapterOptions): UsbSetup {
 
   const eventListeners = new Set<(event: BoardEvent) => void>();
   const disconnectListeners = new Set<() => void>();
+  // Hears the button while the parts test runs; null when it does not.
+  let onTestSignal: ((signal: TestSignal) => void) | null = null;
+  // The board is in bench mode, where it refuses a setup ("busy").
+  let inTest = false;
   const waiters = new Map<string, { reject: (error: unknown) => void; resolve: (answer: Answer) => void }>();
 
   const notifyLost = () => {
@@ -418,6 +427,20 @@ export function createUsbSetup(options: UsbAdapterOptions): UsbSetup {
       }
       return;
     }
+    if (message.kind === "qa_response" && message.id) {
+      const waiter = waiters.get(message.id);
+      if (waiter) {
+        waiters.delete(message.id);
+        waiter.resolve({ error: null, kind: "response", ok: message.ok, result: message.result, rx: null });
+      }
+      return;
+    }
+    if (message.kind === "qa_event" && message.payload.event === "button") {
+      if (message.payload.kind === "short_press") onTestSignal?.("press");
+      else if (message.payload.kind === "long_hold") onTestSignal?.("hold");
+      return;
+    }
+    if (message.kind === "text" && onTestSignal && /^AddOne firmware /.test(message.line)) onTestSignal("restarted");
     if (message.kind === "setup_event") {
       for (const cb of [...eventListeners]) cb(message.event);
     }
@@ -500,6 +523,77 @@ export function createUsbSetup(options: UsbAdapterOptions): UsbSetup {
     }
   }
 
+  // One bench command (FirmwareApp::processFactoryQaCommand_). These lines carry
+  // no check, so only commands that may arrive twice are sent this way. Null: no answer.
+  async function bench(cmd: string, fields: Record<string, unknown> = {}, sends = MAX_SEND_ATTEMPTS): Promise<{ ok: boolean; result: Record<string, unknown> } | null> {
+    checkAbort();
+    const session = await startText();
+    commandCounter += 1;
+    const id = `t${commandCounter}`;
+    const wire = new TextEncoder().encode(`${JSON.stringify({ cmd, id, ...fields })}\n`);
+    for (let attempt = 0; attempt < sends; attempt += 1) {
+      const answer = waitForAnswer(id, timing.answerTimeoutMs);
+      try {
+        await session.write(wire);
+      } catch (error) {
+        waiters.delete(id);
+        answer.catch(() => undefined);
+        throw error;
+      }
+      const outcome = await answer;
+      checkAbort();
+      if (outcome.kind === "response") return { ok: outcome.ok, result: outcome.result };
+    }
+    return null;
+  }
+
+  // Finds the clock chip, sets it when it has no time, and sees that it runs.
+  async function testClock(utcSeconds: number): Promise<ClockVerdict | null> {
+    const status = await bench("rtc_status");
+    if (!status?.ok) return null;
+    if (status.result.present !== true) return "missing";
+    let before = status.result.lost_power === true ? null : status.result.rtc_epoch;
+    if (typeof before !== "number") {
+      if (!(await bench("rtc_set", { epoch: utcSeconds }))?.ok) return "stopped";
+      before = utcSeconds;
+    }
+    await pause(timing.clockRunMs);
+    const after = await bench("rtc_read");
+    return after?.ok && typeof after.result.rtc_epoch === "number" && after.result.rtc_epoch > (before as number) ? "working" : "stopped";
+  }
+
+  // A restart ends the bench mode too.
+  async function restart(session: TextSession): Promise<void> {
+    await session.pulseReset(timing.resetPulseMs, sleep);
+    inTest = false;
+    await pause(timing.probeAskAfterMs);
+  }
+
+  async function leaveTest(): Promise<void> {
+    onTestSignal = null;
+    if (!inTest) return;
+    let confirmed = false;
+    try {
+      confirmed = (await bench("qa_exit"))?.ok === true;
+    } catch (error) {
+      const fault = usbFaultOf(error);
+      if (fault === "disconnected" || fault === "cancelled") throw error;
+    }
+    if (confirmed) {
+      inTest = false;
+      return;
+    }
+    try {
+      await restart(await startText());
+    } catch (error) {
+      if (usbFaultOf(error) === "cancelled") throw error;
+      // Still in the test, where it refuses a setup. Connecting again restarts
+      // it, and asks for the port in case this one is stuck.
+      askAgain = true;
+      throw new UsbError("disconnected", "The board could not be taken out of the test.");
+    }
+  }
+
   async function withLoader<T>(work: (loader: EspLoader) => Promise<T>, failure: UsbFaultCode): Promise<T> {
     const current = requirePort();
     await stopText();
@@ -566,8 +660,7 @@ export function createUsbSetup(options: UsbAdapterOptions): UsbSetup {
     let info: BoardInfo | null = null;
     const started = now();
     try {
-      await session.pulseReset(timing.resetPulseMs, sleep);
-      await pause(timing.probeAskAfterMs);
+      await restart(session);
       try {
         // One quiet try: older AddOne firmware has no setup_info, a foreign
         // firmware ignores the line. Neither is an error here.
@@ -707,6 +800,27 @@ export function createUsbSetup(options: UsbAdapterOptions): UsbSetup {
         await pause(1_000);
       }
     }),
+    startTest: exclusive(async (utcSeconds: number, onSignal: (signal: TestSignal) => void): Promise<ClockVerdict | null> => {
+      // Open only on a board that is not set up. The small build never answers.
+      const status = await bench("qa_status", {}, 2);
+      if (!status?.ok || status.result.available !== true) return null;
+      try {
+        inTest = true;
+        if ((await bench("button_test", { enabled: true }))?.ok) {
+          // Presses count from here on, also while the clock is looked at.
+          onTestSignal = onSignal;
+          onSignal("open");
+          const verdict = await testClock(utcSeconds);
+          if (verdict) return verdict;
+        }
+      } catch (error) {
+        const fault = usbFaultOf(error);
+        if (fault === "disconnected" || fault === "cancelled") throw error;
+      }
+      await leaveTest();
+      return null;
+    }),
+    endTest: exclusive(leaveTest),
     scanNetworks: exclusive(async (): Promise<ScannedNetwork[]> => {
       const result = await request("setup_scan", {}, timing.scanTimeoutMs);
       const list = Array.isArray(result.networks) ? result.networks : [];

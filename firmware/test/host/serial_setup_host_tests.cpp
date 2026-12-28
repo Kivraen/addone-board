@@ -1020,6 +1020,17 @@ TEST(the_last_result_is_resent_inside_the_cooldown_even_while_busy) {
   CHECK(rig.board.starts == 1);
 }
 
+TEST(an_empty_list_is_not_kept) {
+  Rig rig;
+  rig.feed(withCheck("{\"cmd\":\"setup_scan\",\"id\":\"e-1\"}") + "\n");
+  rig.board.pollResult = 0;
+  rig.dispatcher.tick();
+  CHECK(rig.board.writes.size() == 1);
+  rig.board.pollResult = SerialSetup::Scanner::kRunning;
+  rig.feed(withCheck("{\"cmd\":\"setup_scan\",\"id\":\"e-2\"}") + "\n");
+  CHECK(rig.board.starts == 2);
+}
+
 TEST(scan_refusal_messages_are_fixed_words) {
   // Refusals and failures carry fixed words only.
   for (const char* code : {"busy", "provisioning_busy", "wifi_joining", "pairing_active", "scan_busy"}) {

@@ -105,6 +105,8 @@ export function buildOfflinePage({ firmwareDir, version }) {
     let html = readFileSync(path.join(dist, "index.html"), "utf8");
     html = replaceOnce(html, /(?<=http-equiv="Content-Security-Policy"\s+content=")[^"]*/, csp, "Content-Security-Policy");
     html = replaceOnce(html, /<link rel="stylesheet"[^>]*>/, `<style>${css}</style>`, "stylesheet");
+    // The modules travel inside this file, so there is nothing to load ahead.
+    html = html.replace(/\s*<link rel="modulepreload"[^>]*>/g, "");
     html = replaceOnce(
       html,
       /<script type="module"[^>]*><\/script>/,

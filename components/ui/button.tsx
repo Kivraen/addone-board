@@ -43,7 +43,8 @@ export function Button(props: ButtonProps) {
         borderRadius: props.compact ? 17 : 16,
         borderCurve: "continuous",
         backgroundColor: background,
-        opacity: pressed ? 0.8 : 1,
+        // Red has no quieter shade of its own, so a red button that can't be used fades.
+        opacity: tone === "destructive" && props.disabled ? 0.45 : pressed ? 0.8 : 1,
         transform: [{ scale: pressed ? 0.98 : 1 }],
       })}
     >

@@ -17,7 +17,9 @@
 // and not kept.
 
 import { isSignInRefusal } from "../../../lib/auth-fetch";
+import { codesComeAgainAt } from "../../../lib/sign-in-codes";
 import type { CloudBackend } from "../../../lib/setup/cloud";
+import { AUTH_ERRORS } from "./copy";
 
 export interface StoredSession {
   accessToken: string;
@@ -165,18 +167,29 @@ export class SupabaseError extends Error {
   }
 }
 
-export type AuthErrorKind = "invalid_email" | "wrong_code" | "rate_limited" | "offline" | "unavailable" | "other";
+export type AuthErrorKind = "invalid_email" | "wrong_code" | "rate_limited" | "mail_busy" | "mail_failed" | "mail_used_up" | "offline" | "unavailable" | "other";
 
 export function authErrorKind(error: unknown): AuthErrorKind {
   if (!(error instanceof SupabaseError)) return "other";
   const code = (error.code ?? "").toLowerCase();
   const message = error.message.toLowerCase();
   if (error.status === 0) return "offline";
+  // Everybody's sign-in mails together are at their limit, or the mail service took no more.
+  if (/email rate limit exceeded|error sending .*(email|mail|otp)/.test(message)) return "mail_busy";
+  // The server's own sentences (supabase/functions/_shared/sign-in-code.ts), which come with a 429 too.
+  if (codesComeAgainAt(message) || /more sign-in codes today/.test(message)) return "mail_used_up";
+  if (/send the code/.test(message)) return "mail_failed";
   if (error.status === 429 || /rate_limit/.test(code) || /security purposes|rate limit/.test(message)) return "rate_limited";
   if (code === "otp_expired" || /token has expired or is invalid|invalid otp|otp.*(expired|invalid)/.test(message)) return "wrong_code";
   if (code === "email_address_invalid" || code === "validation_failed" || /email address|invalid format/.test(message)) return "invalid_email";
   if (error.status >= 500) return "unavailable";
   return "other";
+}
+
+/** The page's sentence for a sign-in that didn't work. */
+export function authErrorText(error: unknown): string {
+  const again = error instanceof SupabaseError ? codesComeAgainAt(error.message) : null;
+  return again ? `All sign-in codes for today are used up. Try again after ${again}. Your board also works without an account.` : AUTH_ERRORS[authErrorKind(error)];
 }
 
 export type AuthChange = "signed_in" | "signed_out" | "expired";
@@ -186,6 +199,8 @@ export interface OwnName {
   first: string;
   last: string;
   shown: string;
+  // The @username, without the @. Empty: none yet.
+  username: string;
 }
 
 export interface SupabaseLite extends CloudBackend {
@@ -195,6 +210,9 @@ export interface SupabaseLite extends CloudBackend {
   ownName(): Promise<OwnName | null>;
   requestCode(email: string): Promise<void>;
   saveOwnName(first: string, last: string): Promise<void>;
+  // Only for someone who has none yet. The username they have now: another one, if they chose it
+  // elsewhere in the meantime. null: somebody has it, or it is not allowed.
+  saveOwnUsername(username: string): Promise<string | null>;
   signOut(): Promise<void>;
   verifyCode(email: string, code: string): Promise<void>;
 }
@@ -420,11 +438,11 @@ export function createSupabaseLite(options: SupabaseLiteOptions): SupabaseLite {
       return () => listeners.delete(cb);
     },
     async ownName() {
-      const rows = await select("profiles", { select: "display_name,first_name,last_name", user_id: `eq.${await ownUserId()}` });
-      const row = rows[0] as { display_name?: unknown; first_name?: unknown; last_name?: unknown } | undefined;
+      const rows = await select("profiles", { select: "display_name,first_name,last_name,username", user_id: `eq.${await ownUserId()}` });
+      const row = rows[0] as { display_name?: unknown; first_name?: unknown; last_name?: unknown; username?: unknown } | undefined;
       if (!row) return null;
       const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
-      return { first: text(row.first_name), last: text(row.last_name), shown: text(row.display_name) };
+      return { first: text(row.first_name), last: text(row.last_name), shown: text(row.display_name), username: text(row.username) };
     },
     refreshAuth: () => refresh(),
     async requestCode(email: string) {
@@ -439,6 +457,19 @@ export function createSupabaseLite(options: SupabaseLiteOptions): SupabaseLite {
     async saveOwnName(first: string, last: string) {
       const search = new URLSearchParams({ user_id: `eq.${await ownUserId()}` }).toString();
       await authed(`/rest/v1/profiles?${search}`, { body: { first_name: first, last_name: last }, method: "PATCH" });
+    },
+    async saveOwnUsername(username: string) {
+      const search = new URLSearchParams({ user_id: `eq.${await ownUserId()}`, username: "is.null" }).toString();
+      try {
+        await authed(`/rest/v1/profiles?${search}`, { body: { username }, method: "PATCH" });
+      } catch (error) {
+        if (error instanceof SupabaseError && error.code === "23505") return null;
+        throw error;
+      }
+      // A change of no row is no error, so read which one it is now.
+      const saved = (await this.ownName())?.username;
+      if (!saved) throw new SupabaseError("The username was not saved.", 0, null);
+      return saved;
     },
     select,
     async signOut() {

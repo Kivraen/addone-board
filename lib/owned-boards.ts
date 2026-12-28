@@ -30,12 +30,17 @@ export function findUnfinishedSetup(
 }
 
 export type OwnedBoardOrderInput = {
+  /** The habit and its days. They keep this id when they move to another board. */
+  boardId?: string | null;
   id: string;
   /** When this account became the board's owner (owner membership approved, else created). */
   ownedSince?: string | null;
 };
 
-export type HomePage = { kind: "board"; deviceId: string; key: string } | { kind: "add"; key: typeof ADD_BOARD_PAGE_KEY };
+export type HomePage =
+  | { kind: "board"; deviceId: string; key: string }
+  /** `finishes`: a board is in the account already, and its setup comes first. */
+  | { kind: "add"; key: typeof ADD_BOARD_PAGE_KEY; finishes?: true };
 
 function ownedSinceMs(value: string | null | undefined) {
   if (!value) {
@@ -46,14 +51,27 @@ function ownedSinceMs(value: string | null | undefined) {
   return Number.isFinite(ms) ? ms : Number.POSITIVE_INFINITY;
 }
 
+/** What the person's own order remembers a board by: its habit, so a replaced board keeps its place. */
+export function boardOrderKey(device: Pick<OwnedBoardOrderInput, "boardId" | "id">) {
+  return device.boardId ?? device.id;
+}
+
 /**
- * The display order of the owned boards: the board owned longest comes first (claim date,
- * oldest first), so a new board is always added at the end and the pages never reshuffle.
- * A board with no known date goes after the dated ones; ties go by id so the order does not
- * depend on the order the backend happened to return.
+ * The display order of the owned boards: first the ones the person put in order themselves
+ * (`order`, by boardOrderKey), then the rest by claim date, oldest first. So a new board is
+ * always added at the end and the pages never reshuffle. A board with no known date goes after
+ * the dated ones; ties go by id so the order does not depend on the order the backend happened
+ * to return.
  */
-export function orderOwnedDevices<T extends OwnedBoardOrderInput>(devices: readonly T[]): T[] {
+export function orderOwnedDevices<T extends OwnedBoardOrderInput>(devices: readonly T[], order: readonly string[] = []): T[] {
+  const places = new Map(order.map((key, index) => [key, index]));
+  const placeOf = (device: T) => places.get(boardOrderKey(device)) ?? order.length;
   return [...devices].sort((left, right) => {
+    const placed = placeOf(left) - placeOf(right);
+    if (placed !== 0) {
+      return placed;
+    }
+
     const leftMs = ownedSinceMs(left.ownedSince);
     const rightMs = ownedSinceMs(right.ownedSince);
     if (leftMs !== rightMs) {
@@ -62,6 +80,34 @@ export function orderOwnedDevices<T extends OwnedBoardOrderInput>(devices: reado
 
     return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
   });
+}
+
+/**
+ * What to call each board in a list, by device id. The habit's name says it, unless two boards
+ * have the same one: then each also gets its place on Home, "Read (board 2)".
+ * `devices` in home-page order.
+ */
+export function boardLabels(devices: readonly { id: string; name: string }[]): Record<string, string> {
+  const sameName = (name: string) => name.trim().toLocaleLowerCase();
+  const counts = new Map<string, number>();
+  for (const { name } of devices) {
+    counts.set(sameName(name), (counts.get(sameName(name)) ?? 0) + 1);
+  }
+
+  return Object.fromEntries(
+    devices.map(({ id, name }, index) => [id, (counts.get(sameName(name)) ?? 0) > 1 ? `${name.trim()} (board ${index + 1})` : name]),
+  );
+}
+
+/** The boards that count toward the cap. A habit kept in the app alone (`inApp`) is not a board. */
+export function ownedBoardCount(devices: readonly { id: string; inApp?: boolean }[]) {
+  return devices.filter((device) => !device.inApp).length;
+}
+
+/** Also the board whose setup isn't finished. While its setup is open it is among the listed ones already. */
+export function boardCountWithUnfinished(devices: readonly { id: string; inApp?: boolean }[], unfinishedSetup: { deviceId: string } | null) {
+  const isMissing = unfinishedSetup !== null && !devices.some((device) => device.id === unfinishedSetup.deviceId);
+  return ownedBoardCount(devices) + (isMissing ? 1 : 0);
 }
 
 /** Whether the account may add another board. */
@@ -73,15 +119,18 @@ export function canAddOwnedBoard(boardCount: number, max = MAX_OWNED_BOARDS) {
  * The home pages for the listed boards, in order, then the "Add a board" page while there are
  * two or more boards and the account is below the cap. No boards means no pages (the empty
  * state is not a pager). One board means one page: the screen looks and behaves as it did
- * before several boards existed; that person adds a board from Profile.
+ * before several boards existed; that person adds a board from Settings > General. A board whose setup isn't
+ * finished has no page of its own: the last page says so, also next to a single board or habit.
  */
-export function buildHomePages(deviceIds: readonly string[], max = MAX_OWNED_BOARDS): HomePage[] {
+export function buildHomePages(deviceIds: readonly string[], hasUnfinishedSetup = false, max = MAX_OWNED_BOARDS): HomePage[] {
   if (deviceIds.length === 0) {
     return [];
   }
 
   const pages: HomePage[] = deviceIds.map((deviceId) => ({ deviceId, key: deviceId, kind: "board" as const }));
-  if (deviceIds.length >= 2 && canAddOwnedBoard(deviceIds.length, max)) {
+  if (hasUnfinishedSetup) {
+    pages.push({ finishes: true, key: ADD_BOARD_PAGE_KEY, kind: "add" });
+  } else if (deviceIds.length >= 2 && canAddOwnedBoard(deviceIds.length, max)) {
     pages.push({ key: ADD_BOARD_PAGE_KEY, kind: "add" });
   }
 
@@ -96,8 +145,8 @@ export function dockActionDeviceId(page: HomePage | undefined): string | null {
   return page?.kind === "board" ? page.deviceId : null;
 }
 
-/** Whether Profile offers "Add a board": always while the account is below the cap. */
-export function showsProfileAddBoard(boardCount: number, max = MAX_OWNED_BOARDS) {
+/** Whether the settings offer "Add a board": always while the account is below the cap. */
+export function showsAddBoard(boardCount: number, max = MAX_OWNED_BOARDS) {
   return canAddOwnedBoard(boardCount, max);
 }
 
@@ -109,7 +158,7 @@ export function homePageIndicatorValue(pages: readonly HomePage[], index: number
   }
 
   if (page.kind === "add") {
-    return "Add a board";
+    return page.finishes ? "Finish your setup" : "Add a board";
   }
 
   const boardPages = pages.filter((candidate) => candidate.kind === "board");
@@ -147,9 +196,9 @@ export function homeDesignMinHeight(pageMinHeight: number, showsRecovery: boolea
   return showsRecovery ? pageMinHeight - HOME_RECOVERY_BUTTON_HEIGHT : pageMinHeight;
 }
 
-/** Page dots are shown only once there is more than one board. */
+/** The page indicator is shown only once there is more than one page. */
 export function showsHomePageDots(pages: readonly HomePage[]) {
-  return pages.filter((page) => page.kind === "board").length > 1;
+  return pages.length > 1;
 }
 
 /**
@@ -217,7 +266,7 @@ export type BoardSetupStart =
  * board is finished first. It is already counted, so finishing it never goes over the cap.
  */
 export function boardSetupStart(input: {
-  devices: readonly { id: string; pendingOnboardingFinalization?: boolean }[];
+  devices: readonly { id: string; inApp?: boolean; pendingOnboardingFinalization?: boolean }[];
   onboardingDeviceId: string | null;
   onboardingSessionId: string | null;
   max?: number;
@@ -231,5 +280,5 @@ export function boardSetupStart(input: {
     }
   }
 
-  return canAddOwnedBoard(devices.length, input.max ?? MAX_OWNED_BOARDS) ? { kind: "start_new" } : { kind: "at_cap" };
+  return canAddOwnedBoard(ownedBoardCount(devices), input.max ?? MAX_OWNED_BOARDS) ? { kind: "start_new" } : { kind: "at_cap" };
 }

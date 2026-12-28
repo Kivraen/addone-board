@@ -54,6 +54,8 @@ export type DeviceRow = Tables<"devices"> & {
   last_snapshot_at?: string | null;
   last_snapshot_hash?: string | null;
   board_id?: string | null;
+  /** Missing on a server from before habits in the app. */
+  in_app?: boolean;
   reset_epoch?: number | null;
   recovery_state?: DeviceRecoveryState | null;
   last_factory_reset_at?: string | null;
@@ -199,6 +201,7 @@ function nextResetLabel(resetTime: string) {
 
 type DeviceConnectionEvidence = {
   account_removal_state: string | null;
+  in_app: boolean;
   last_seen_at: string | null;
   last_snapshot_at: string | null;
   last_sync_at: string | null;
@@ -224,11 +227,12 @@ function resolveDeviceTruthBoundaryState(
 }
 
 function buildDeviceConnectionEvidence(
-  device: Pick<MappableDeviceRow, "account_removal_state" | "last_seen_at" | "last_snapshot_at" | "last_sync_at">,
+  device: Pick<MappableDeviceRow, "account_removal_state" | "in_app" | "last_seen_at" | "last_snapshot_at" | "last_sync_at">,
   snapshot?: Pick<RuntimeSnapshotRow, "created_at" | "generated_at"> | null,
 ): DeviceConnectionEvidence {
   return {
     account_removal_state: device.account_removal_state ?? null,
+    in_app: device.in_app === true,
     last_seen_at: device.last_seen_at ?? null,
     last_snapshot_at: newestActivityTimestamp(device.last_snapshot_at ?? null, runtimeSnapshotActivityAt({
       createdAt: snapshot?.created_at ?? null,
@@ -241,6 +245,7 @@ function buildDeviceConnectionEvidence(
 function deviceConnectionState(device: DeviceConnectionEvidence) {
   return connectionGraceState({
     accountRemovalState: normalizeAccountRemovalState(device.account_removal_state),
+    inApp: device.in_app,
     lastSeenAt: device.last_seen_at ?? null,
     lastSnapshotAt: device.last_snapshot_at ?? null,
     lastSyncAt: device.last_sync_at ?? null,
@@ -352,7 +357,7 @@ function projectDeviceRows(input: {
       anchorDate: modeFields.anchorDate,
       boardMode: confirmedMode,
       dayLog: modeFields.dayLog,
-      knowsTimeZones: Boolean((snapshot?.settings as Record<string, unknown> | null | undefined)?.tz_table),
+      knowsTimeZones: device.in_app === true || Boolean((snapshot?.settings as Record<string, unknown> | null | undefined)?.tz_table),
       recipeCaps: Math.max(modeFields.recipeCaps, Number.isFinite(recipeEngine) ? Math.floor(recipeEngine) : 0),
     },
     currentWeekTarget,
@@ -396,6 +401,7 @@ function mapDeviceRowToAppDevice(input: {
     id: device.id,
     isLive: deviceSeemsOnline(shared.connectionEvidence),
     lastSnapshotAt: shared.lastSnapshotAt,
+    lastReportAt: snapshot ? runtimeSnapshotActivityAt({ createdAt: snapshot.created_at, generatedAt: snapshot.generated_at }) : null,
     lastSeenAt: device.last_seen_at,
     lastSyncAt: device.last_sync_at,
     habitStartedOnLocal: shared.habitStartedOnLocal,
@@ -416,6 +422,7 @@ function mapDeviceRowToAppDevice(input: {
     nextResetLabel: nextResetLabel(device.day_reset_time),
     paletteId: shared.paletteId,
     customPalette: shared.customPalette,
+    caseColor: device.case_color,
     rewardEnabled: device.reward_enabled,
     rewardType: device.reward_type,
     rewardTrigger: device.reward_trigger,
@@ -425,6 +432,7 @@ function mapDeviceRowToAppDevice(input: {
     reminderTime: stripSeconds(membership.reminder_time, "19:30"),
     firmwareVersion: device.firmware_version,
     hardwareUid: device.hardware_uid ?? null,
+    inApp: device.in_app === true,
     days: projection.days,
     dateGrid: projection.dateGrid,
     logicalToday: projection.logicalToday,
@@ -456,7 +464,7 @@ function mapDeviceRowToSharedBoard(input: {
     celebrationDwellSeconds,
     celebrationTransitionSpeed,
     celebrationTransition,
-    customPalette: shared.customPalette,
+    customPalette: { ...shared.customPalette, ...(device.case_color ? { caseColor: device.case_color } : {}) },
     id: device.id,
     viewerMembershipId,
     ownerAvatarUrl: ownerAvatarUrl ?? null,

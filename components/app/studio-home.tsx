@@ -269,17 +269,18 @@ function detailOf(p: HomeDesignProps) {
 }
 
 /** How the board is doing. With `onPress` something is wrong, and it is a button in the warning color that explains it. */
-export function StatusLabel(p: { color: string; glow?: boolean; onPress?: () => void; refreshing: boolean; status: string }) {
+/** Opens something when tapped: a warning in orange, anything else as a quiet pill. */
+export function StatusLabel(p: { color: string; glow?: boolean; onPress?: () => void; refreshing: boolean; status: string; warns?: boolean }) {
   const content = (
     <>
       {p.refreshing ? (
         <ActivityIndicator size="small" />
-      ) : p.onPress ? (
+      ) : p.warns ? (
         <Icon color={theme.colors.statusWarning} name="offline" size={16} weight="semibold" />
       ) : (
         <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: p.color, boxShadow: p.glow ? `0 0 10px ${withAlpha(p.color, 0.6)}` : undefined }} />
       )}
-      <Text maxFontSizeMultiplier={1.15} style={{ color: p.onPress ? white : "#C6CACB", fontSize: 14, fontWeight: p.onPress ? "600" : "500" }}>
+      <Text maxFontSizeMultiplier={1.15} style={{ color: p.warns ? white : p.onPress ? "#E5E6E8" : "#C6CACB", fontSize: 14, fontWeight: p.warns ? "600" : "500" }}>
         {p.status}
       </Text>
     </>
@@ -288,25 +289,25 @@ export function StatusLabel(p: { color: string; glow?: boolean; onPress?: () => 
   return (
     <Pressable
       accessibilityHint="Shows what to do"
-      accessibilityLabel={`${p.status}, board`}
+      accessibilityLabel={p.warns ? `${p.status}, board` : p.status}
       accessibilityRole="button"
       onPress={p.onPress}
       style={({ pressed }) => [s.center, { minHeight: 44 }, pressed && s.press]}
     >
-      <View style={[s.row, s.pill, { backgroundColor: withAlpha(theme.colors.statusWarning, 0.16), borderColor: withAlpha(theme.colors.statusWarning, 0.5), gap: 6 }]}>{content}</View>
+      <View style={[s.row, s.pill, { gap: p.warns ? 6 : 8 }, p.warns && { backgroundColor: withAlpha(theme.colors.statusWarning, 0.16), borderColor: withAlpha(theme.colors.statusWarning, 0.5) }]}>{content}</View>
     </Pressable>
   );
 }
 
 function StatusRow({ data: p }: { data: HomeDesignProps }) {
   const accent = useAccent();
-  const online = p.status === "Connected";
+  const online = p.status === "Connected" || p.status === "In the app";
   return (
     <View style={[s.row, { gap: p.onStatus ? 10 : 16 }]}>
-      <StatusLabel color={online ? accent : p.statusColor} glow={online} onPress={p.onStatus} refreshing={p.refreshing} status={p.status} />
+      <StatusLabel color={online ? accent : p.statusColor} glow={online} onPress={p.onStatus} refreshing={p.refreshing} status={p.status} warns={p.statusWarns} />
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Board settings"
+        accessibilityLabel={p.status === "In the app" ? "Habit settings" : "Board settings"}
         onPress={p.onSettings}
         style={({ pressed }) => pressed && s.press}
       >
@@ -456,6 +457,7 @@ export function StudioHomeWide({ action, data: p, notice, recovery }: { action: 
                 {detail}
               </Text>
             ) : null}
+            {p.cheers}
           </View>
           <View style={{ gap: 12, width: compact ? 260 : numbers }}>
             {notice}
@@ -469,7 +471,7 @@ export function StudioHomeWide({ action, data: p, notice, recovery }: { action: 
               <HistoryButton data={p} />
             </View>
             <View style={{ flex: 1, justifyContent: "center", paddingBottom: compact ? 16 : 40, paddingHorizontal: inset - (compact ? 16 : 24), paddingTop: compact ? 8 : 20 }}>
-              <Pressable accessibilityLabel="Open board history" accessibilityRole="button" onPress={p.onHistory}>
+              <Pressable accessibilityLabel="Open history" accessibilityRole="button" onPress={p.onHistory}>
                 <StageLight />
                 {p.board}
               </Pressable>
@@ -523,7 +525,7 @@ export function StudioHome({
   const boardOffset = Math.round(38 + 42 * room - pageWidth * 0.175) - (short ? 12 : tight ? 6 : 0);
   const board = (
     <Pressable
-      accessibilityLabel="Open board history"
+      accessibilityLabel="Open history"
       accessibilityRole="button"
       onPress={p.onHistory}
       style={{
@@ -584,6 +586,7 @@ export function StudioHome({
         }}
       >
         <Register data={p} />
+        {p.cheers}
       </View>
       <View style={{ flexGrow: 1, minHeight: (short ? 12 : 16) + 16 * room }} />
       {short && !p.error ? null : notice}

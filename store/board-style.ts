@@ -4,16 +4,17 @@ import { createJSONStorage, persist } from "zustand/middleware";
 
 export const useBoardStyle = create<{
   tilt: boolean;
+  /** Until app 2.3 a dark case for every board. Now each has its own color, and this goes into them once (CaseColorSync). */
   graphite: boolean;
   setTilt: (tilt: boolean) => void;
-  setGraphite: (graphite: boolean) => void;
+  forgetGraphite: () => void;
 }>()(
   persist(
     (set) => ({
       tilt: true,
       graphite: false,
       setTilt: (tilt) => set({ tilt }),
-      setGraphite: (graphite) => set({ graphite }),
+      forgetGraphite: () => set({ graphite: false }),
     }),
     {
       name: "addone.board.style",

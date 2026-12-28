@@ -67,7 +67,7 @@ export function GoalPicker({
         <DayCountPicker disabled={disabled} onChange={(day) => onChange({ mode: "goal", target: day })} value={hasGoal ? target : null} />
       </View>
       <SettingsSwitchRow
-        detail="The board only shows your days."
+        detail="Only your days are shown."
         disabled={disabled || !canUseSimple}
         onChange={(none) => onChange({ mode: none ? "simple" : "goal", target })}
         title="No goal"

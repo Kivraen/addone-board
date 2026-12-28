@@ -5,7 +5,7 @@
   "private": true,
   "main": "index.js",
   "scripts": {
-    "test": "node --test --test-force-exit tests/*.test.mjs",
+    "test": "node --test tests/*.test.mjs",
     "start": "expo start",
     "start:lan": "expo start --host lan",
     "start:tunnel": "expo start --host tunnel -c",
@@ -52,6 +52,7 @@
     "expo-linear-gradient": "~58.0.4",
     "expo-linking": "~58.0.18",
     "expo-localization": "~58.0.5",
+    "expo-notifications": "~58.1.12",
     "expo-router": "~58.1.2",
     "expo-secure-store": "~58.0.4",
     "expo-sharing": "~58.0.25",

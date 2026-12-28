@@ -88,6 +88,8 @@ export interface BoardPalette {
   socketEdge: string;
   rewardPrimary: string;
   rewardSecondary: string;
+  /** On the boards of others: what the case was printed in. Never sent to a board. */
+  caseColor?: string;
 }
 
 export interface TodayPointer {
@@ -112,6 +114,8 @@ export interface AddOneDevice {
   syncState: SyncState;
   isLive: boolean;
   lastSnapshotAt: string | null;
+  /** When the days shown here were reported: the snapshot's own time. Null before the first one; absent for shared boards. */
+  lastReportAt?: string | null;
   lastSeenAt?: string | null;
   lastSyncAt?: string | null;
   runtimeRevision: number;
@@ -123,6 +127,8 @@ export interface AddOneDevice {
   nextResetLabel: string;
   paletteId: string;
   customPalette?: Partial<BoardPalette>;
+  /** What the case was printed in, null for speckled white. Missing from a server that doesn't know it. */
+  caseColor?: string | null;
   rewardEnabled: boolean;
   rewardType: RewardType;
   rewardTrigger: RewardTrigger;
@@ -134,6 +140,8 @@ export interface AddOneDevice {
   // The board's hardware_uid as the cloud records it (owners only; viewers
   // and demo boards have null). The hotspot Wi-Fi change compares it to /info.
   hardwareUid?: string | null;
+  /** A habit without a board (devices.in_app): the cloud keeps its days, so nothing about Wi-Fi, light or firmware applies. */
+  inApp?: boolean;
   habitStartedOnLocal: string | null;
   historyEraStartedAt: string | null;
   recordedDaysTotal: number;
@@ -463,6 +471,8 @@ export interface SetupFlowProgressRow {
 }
 
 export interface ApProvisioningDraft {
+  /** The name came from the board's own list, not from the keyboard. */
+  isPicked?: boolean;
   wifiPassword: string;
   wifiSsid: string;
 }

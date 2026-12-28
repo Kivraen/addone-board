@@ -1,0 +1,196 @@
+// What a cheer looks like, light by light. The database draws the same for the board (cheer_piece); both are held to
+// tests/fixtures/cheers/pieces.json. Pure.
+
+import type { ReceivedCheer } from "./cheers";
+import type { PixelCellState } from "@/types/addone";
+
+export type CheerKind = "comet" | "plus" | "sparks";
+
+export const CHEER_PICTURES = 32;
+export const CHEER_PICTURE_MS = 85;
+
+const ROWS = 8;
+const COLS = 21;
+
+/** The numbers of the colors in a picture. */
+export const DARK = 0;
+/** 1 to 3: a day, a completed week, a missed one, as they are; 4 to 6: the same, further back. */
+const BACK = 3;
+/** 7 to 10: the friends' four colors; 11 to 14: their trails. */
+const FRIEND = 7;
+const TRAIL = 11;
+export const WHITE = 15;
+/** Of 256: how bright what is further back and a trail are. A board's lights look brighter than a screen's. */
+export const ON_BOARD = { back: 64, trail: 110 };
+export const ON_SCREEN = { back: 96, trail: 150 };
+
+const clamp = (value: number) => Math.min(1, Math.max(0, value));
+const easeOut = (value: number) => 1 - (1 - value) * (1 - value);
+const nearest = (value: number) => Math.floor(value + 0.5);
+/** Always the same "chance", from 0 to 1. */
+const chance = (index: number, salt: number) => (((index * 73 + salt * 151 + 17) * (index * 31 + salt * 97 + 41)) % 1009) / 1009;
+const BESIDE = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+] as const;
+
+export interface CheerScene {
+  /** 168 digits, row by row: 0 dark, 1 a day, 2 a completed week, 3 a missed one. */
+  board: string;
+  /** The color of each cheer, 0 to 3. One to four of them. */
+  friends: number[];
+  kind: CheerKind;
+  /** The light each cheer lands in: row * 21 + column. */
+  lights: number[];
+}
+
+/** One of the 32 pictures as numbers of colors. The first and the last two are the board as it is. */
+export function cheerPicture(scene: CheerScene, picture: number): number[] {
+  const lit = Array.from(scene.board, Number);
+  if (picture < 1 || picture > 29) return lit;
+  const drawn = lit.map((kind) => (kind === 0 ? DARK : kind + BACK));
+  const put = (row: number, col: number, color: number) => {
+    const [r, c] = [nearest(row), nearest(col)];
+    if (r >= 0 && r < ROWS && c >= 0 && c < COLS) drawn[r * COLS + c] = color;
+  };
+  const { friends, lights } = scene;
+  const homeRow = Math.floor(lights[0] / COLS);
+  const homeCol = lights[0] % COLS;
+
+  if (scene.kind === "comet") {
+    // A light in the friend's color shoots across the board into its day. The next one follows a third of a second later.
+    const fly = friends.length === 1 ? 11 : 9;
+    lights.forEach((light) => put(Math.floor(light / COLS), light % COLS, 1));
+    for (const [index, friend] of friends.entries()) {
+      const at = picture - 1 - index * 4;
+      const [row, col] = [Math.floor(lights[index] / COLS), lights[index] % COLS];
+      if (at < 0) continue;
+      const side = col <= 10 ? 1 : -1;
+      const fromRow = index % 2 === 0 ? 0 : 7;
+      const fromCol = index < 2 ? (side > 0 ? COLS : -1) : col + side * 14;
+      if (at >= fly) {
+        const since = at - fly;
+        if (since > 0 && since < 5) for (const way of [-1, 1]) put(row + way * since, col, TRAIL + friend);
+        if (since < 2) for (const [r, c] of BESIDE) put(row + r, col + c, FRIEND + friend);
+      }
+      for (let tail = 12; tail >= 0; tail -= 1) {
+        const way = (at - tail * 0.165) / fly;
+        if (way < 0 || way >= 1) continue;
+        const near = way * (0.65 + 0.35 * way);
+        put(fromRow + (row - fromRow) * near ** 1.7, fromCol + (col - fromCol) * near, (tail < 2 ? FRIEND : TRAIL) + friend);
+      }
+      if (at >= fly) put(row, col, FRIEND + friend);
+    }
+    return drawn;
+  }
+
+  if (scene.kind === "plus") {
+    // The day's light flies to the middle, four lights build the AddOne plus around it, and all of it lands in the day.
+    const back = clamp((picture - 19) / 6);
+    if (back < 1) {
+      const away = back ** 1.8;
+      const out = easeOut(clamp((picture - 1) / 5)) * (1 - away);
+      const midRow = homeRow + (3 - homeRow) * out;
+      const midCol = homeCol + (9 - homeCol) * out;
+      const block = (row: number, col: number, size: number, color: number) => {
+        for (let r = 0; r < size; r += 1) for (let c = 0; c < size; c += 1) put(row + r, col + c, color);
+      };
+      const arms = [
+        [-2, 0, -5, 9],
+        [0, 2, 3, 24],
+        [2, 0, 10, 9],
+        [0, -2, 3, -4],
+      ];
+      for (const [index, [row, col, fromRow, fromCol]] of arms.entries()) {
+        const near = easeOut(clamp((picture - 3 - index * 1.6) / 5));
+        if (near <= 0) continue;
+        const friend = friends[index % friends.length];
+        const toRow = midRow + row * (1 - away);
+        const toCol = midCol + col * (1 - away);
+        if (near < 1) {
+          const behind = easeOut(clamp((picture - 4.2 - index * 1.6) / 5));
+          block(fromRow + (toRow - fromRow) * behind, fromCol + (toCol - fromCol) * behind, 2, TRAIL + friend);
+        }
+        block(fromRow + (toRow - fromRow) * near, fromCol + (toCol - fromCol) * near, back > 0.7 ? 1 : 2, FRIEND + friend);
+      }
+      block(midRow, midCol, picture > 2 && back < 0.7 ? 2 : 1, WHITE);
+      return drawn;
+    }
+    const friend = friends[(picture - 25) % friends.length];
+    if (picture < 28) for (const [r, c] of BESIDE) put(homeRow + r, homeCol + c, (picture < 27 ? FRIEND : TRAIL) + friend);
+    put(homeRow, homeCol, FRIEND + friend);
+    return drawn;
+  }
+
+  // Sparks in all four colors light up everywhere and rush into the day.
+  const SPARKS = 40;
+  let landed = -1;
+  for (let index = 0; index < SPARKS; index += 1) {
+    if (picture < 1 + (index / SPARKS) * 9) continue;
+    const row = Math.floor(chance(index, 1) * ROWS);
+    let col = Math.floor(chance(index, 2) * COLS);
+    if (Math.abs(col - homeCol) < 3) col = (col + 10) % COLS;
+    const way = (picture - 10 - (Math.abs(col - homeCol) / COLS) * 5 - chance(index, 3) * 1.5) / 7;
+    if (way >= 1) landed = index;
+    else if (way <= 0) put(row, col, picture < 2.2 + (index / SPARKS) * 9 ? WHITE : FRIEND + (index % 4));
+    else
+      for (let tail = 2; tail >= 0; tail -= 1) {
+        const near = clamp(way - tail * 0.15) ** 1.8;
+        put(row + (homeRow - row) * near ** 0.8, col + (homeCol - col) * near, (tail > 0 ? TRAIL : FRIEND) + (index % 4));
+      }
+  }
+  if (picture >= 23 && picture < 27) for (const [index, [r, c]] of BESIDE.entries()) put(homeRow + r, homeCol + c, (picture < 25 ? FRIEND : TRAIL) + ((picture + index) % 4));
+  put(homeRow, homeCol, landed < 0 ? 1 : FRIEND + (landed % 4));
+  return drawn;
+}
+
+const FRIENDS = ["#FF3296", "#FF9632", "#C8FF32", "#32FFC8"];
+const bytes = (color: string, share = 256) => [1, 3, 5].map((at) => (Number.parseInt(color.slice(at, at + 2), 16) * share) >> 8);
+/** Fades from picture to picture; eight seconds of rest, so that a board ends it before it starts again. */
+const FADES_AND_RESTS = 9;
+
+/** A cheer as a piece of art (firmware/src/board_art.h). `colors`: a day, a completed week, a missed one, "#RRGGBB". */
+export function cheerPiece(scene: CheerScene, colors: string[], shares: { back: number; trail: number }): Uint8Array {
+  const palette = [
+    [0, 0, 0],
+    ...colors.map((color) => bytes(color)),
+    ...colors.map((color) => bytes(color, shares.back)),
+    ...FRIENDS.map((color) => bytes(color)),
+    ...FRIENDS.map((color) => bytes(color, shares.trail)),
+    [255, 255, 255],
+  ];
+  const piece = [1, CHEER_PICTURES, CHEER_PICTURE_MS & 255, CHEER_PICTURE_MS >> 8, FADES_AND_RESTS, ...palette.flat()];
+  for (let picture = 0; picture < CHEER_PICTURES; picture += 1) {
+    const lights = cheerPicture(scene, picture);
+    for (let light = 0; light < lights.length; light += 2) piece.push(lights[light] * 16 + lights[light + 1]);
+  }
+  return Uint8Array.from(piece);
+}
+
+const KINDS: Partial<Record<PixelCellState, string>> = { done: "1", weekFail: "3", weekSuccess: "2" };
+
+type Cheer = Pick<ReceivedCheer, "at" | "color" | "day" | "id" | "userId" | "week">;
+
+/** The cheers whose day is lit on this board, with its light: they can play. A week first, the plus lands in its light. */
+export function landingCheers(cheers: Cheer[], cells: PixelCellState[][], cellOf: (day: string) => { col: number; row: number } | null) {
+  return cheers
+    .flatMap((cheer) => {
+      const cell = cellOf(cheer.day);
+      return cell && cells[cell.row]?.[cell.col] === "done" ? [{ ...cheer, light: cell.row * COLS + cell.col }] : [];
+    })
+    .sort((a, b) => Number(b.week) - Number(a.week) || Date.parse(a.at) - Date.parse(b.at));
+}
+
+/** What plays for them, as the server decides it for the real board. At least one. */
+export function cheerScene(landing: ReturnType<typeof landingCheers>, cells: PixelCellState[][]): CheerScene {
+  const friends = landing.filter((cheer, index) => landing.findIndex((other) => other.userId === cheer.userId) === index);
+  const first = friends.slice(0, 4);
+  return {
+    board: cells.map((row) => row.map((state) => KINDS[state] ?? "0").join("")).join(""),
+    friends: first.map((cheer) => cheer.color),
+    kind: friends.length > 4 ? "sparks" : landing[0].week ? "plus" : "comet",
+    lights: first.map((cheer) => cheer.light),
+  };
+}

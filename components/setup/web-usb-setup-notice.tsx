@@ -69,7 +69,7 @@ export function WebUsbSetupNotice({ kind }: { kind: "add" | "reconnect" | "wifi"
             </Text>
           )}
           <SetupNumberedSteps steps={steps} />
-          <Notice text={WIRED_BOARD_FIRST} tone="info" />
+          <Notice text={kind === "add" ? WIRED_BOARD_FIRST : `${WIRED_BOARD_FIRST} ${OPEN_CASE}`} tone="info" />
           <View style={{ gap: 12 }}>
             <Button
               label={usb ? "Open setup" : copied ? "Link copied" : "Copy the setup link"}
@@ -86,3 +86,6 @@ export function WebUsbSetupNotice({ kind }: { kind: "add" | "reconnect" | "wifi"
 // The same words as on the setup page's first screen (START in web/setup/src/copy.ts).
 const WIRED_BOARD_FIRST =
   "Unplug the board's 5 V supply before you plug in USB.";
+
+// The case has no opening for USB. The iPhone app needs no cable.
+const OPEN_CASE = "The USB socket is inside, so a closed case has to be opened. The iPhone app may do this without a cable.";

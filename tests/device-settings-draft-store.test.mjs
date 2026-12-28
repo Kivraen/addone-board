@@ -32,7 +32,7 @@ await compile("store/device-settings-draft-store");
 await compile("store/palette-history-store");
 await compile("lib/board-time-zones");
 const { boardFollowsZone } = await import(pathToFileURL(path.join(dir, "lib_board-time-zones.mjs")).href);
-const { hasUnsentChanges, isStillSending, useDeviceSettingsDraftStore: store } = await import(pathToFileURL(path.join(dir, "store_device-settings-draft-store.mjs")).href);
+const { hasUnsentChanges, isStillSending, setChangesAside, useDeviceSettingsDraftStore: store } = await import(pathToFileURL(path.join(dir, "store_device-settings-draft-store.mjs")).href);
 const { areSettingsDraftsEqual, buildSettingsSave } = await import(pathToFileURL(path.join(dir, "lib_device-settings.mjs")).href);
 
 const board = (id) => ({ autoBrightness: false, brightness: 25, dailyMinimum: "", id, name: id, paletteId: "classic", resetTime: "00:00", timezone: "Europe/Berlin", weeklyTarget: 3 });
@@ -193,4 +193,35 @@ test("a time zone goes only to a board that follows it", () => {
   assert.equal(boardFollowsZone({ knowsTimeZones: true }, "Europe/Berlin"), true);
   assert.equal(boardFollowsZone({ knowsTimeZones: false }, "Europe/Berlin"), false);
   for (const zone of ["America/Los_Angeles", "UTC", "UTC+05:30"]) assert.equal(boardFollowsZone({}, zone), true, zone);
+});
+
+test("a board that couldn't be removed gets its changes back, but not over newer ones", () => {
+  const change = () => {
+    store.getState().clearDraft();
+    open("a");
+    store.getState().setDraftPatch({ weeklyTarget: 5 });
+    const putBack = setChangesAside("a");
+    assert.equal(unsaved(), false);
+    return putBack;
+  };
+  change()();
+  assert.equal(store.getState().draft.weeklyTarget, 5);
+
+  // Saved something else before the answer came.
+  let putBack = change();
+  store.getState().setDraftPatch({ brightness: 60 });
+  store.getState().markCommitted("a", store.getState().draft, "a2");
+  putBack();
+  assert.equal(unsaved(), false);
+  assert.equal(store.getState().draft.brightness, 60);
+  assert.equal(store.getState().draft.weeklyTarget, 3);
+
+  // Another board's page is open by then, or none.
+  putBack = change();
+  store.getState().clearDraft();
+  putBack();
+  assert.equal(store.getState().draft, null);
+  open("b");
+  putBack();
+  assert.equal(unsaved(), false);
 });

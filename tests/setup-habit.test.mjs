@@ -127,6 +127,8 @@ test("a board started over: its days go back, with no habit step; a failure can 
   const done = reduce(checking, { restored: true, sessionId: SESSION, type: "DAYS_CHECKED" }).state;
   assert.equal(done.name, "done");
   assert.equal(done.ctx.daysRestored, true);
+  assert.equal(done.ctx.daysFromApp, false);
+  assert.equal(reduce(checking, { restored: "app", sessionId: SESSION, type: "DAYS_CHECKED" }).state.ctx.daysFromApp, true);
   const failed = reduce(checking, { sessionId: SESSION, step: "restore", type: "CLOUD_FAILED" }).state;
   assert.equal(failed.name, "checking_days");
   assert.ok(failed.ctx.habitError);
@@ -148,7 +150,7 @@ test("a board started over and used on its own since: the person picks which day
   assert.deepEqual(reduce(refused, { type: "RETRY" }).effects, keep.effects, "Try again repeats the pick");
   const naming = reduce(keep.state, { sessionId: SESSION, type: "DAYS_KEPT" }).state;
   assert.equal(naming.name, "naming");
-  assert.deepEqual(reduce(naming, { type: "KEEP_DEFAULTS" }).effects, [{ habit: local.habit, sessionId: SESSION, type: "saveHabit" }], "Skip keeps the board's own habit");
+  assert.deepEqual(reduce(naming, { type: "KEEP_DEFAULTS" }).effects, [{ dayReset: "00:00", habit: local.habit, sessionId: SESSION, type: "saveHabit" }], "Skip keeps the board's own habit");
 
   assert.deepEqual(reduce(asking, { type: "BRING_DAYS_BACK" }).effects, [{ sessionId: SESSION, type: "restoreDays" }]);
 });
@@ -204,15 +206,19 @@ test("perSignIn: a sign-in or sign-out forgets the value, and an answer asked be
   answer({ name: "First" });
   await late;
   assert.equal(kept.get(), null);
-  await kept.read(async () => ({ name: "Second" }));
+  let asked = 0;
+  const twice = [0, 1].map(() => kept.read(async () => ((asked += 1), { name: "Second" })));
+  await Promise.all(twice);
+  assert.equal(asked, 1, "the habit step and the last step wait for the same answer");
   assert.deepEqual(kept.get(), { name: "Second" });
 });
 
 test("the line about who sees the board waits while the habit is saved, and is said once", () => {
   const { maySayShowing } = m.pageRules;
-  const now = { kind: "show" };
+  const now = { kind: "shown" };
   assert.equal(maySayShowing(null, { busy: false, said: false }), false);
   assert.equal(maySayShowing({ kind: "none" }, { busy: false, said: false }), false);
+  assert.equal(maySayShowing({ kind: "ask" }, { busy: false, said: false }), false, "asked after the habit instead");
   assert.equal(maySayShowing(now, { busy: true, said: false }), false, "arrived after Finish was pressed: not seen");
   assert.equal(maySayShowing(now, { busy: false, said: true }), false);
   assert.equal(maySayShowing(now, { busy: false, said: false }), true);
@@ -225,6 +231,20 @@ test("practice: a board started over is finished with its days and keeps its hab
   flow.runner.send({ password: "correct horse battery", ssid: "Home", type: "WIFI_ENTERED" });
   const done = await until(flow.runner, inState("done"));
   assert.equal(done.state.ctx.daysRestored, true);
+  const session = flow.practice.world.sessions[0];
+  assert.ok(session.finalizedAt !== null);
+  assert.deepEqual(flow.practice.world.commands, [{ deviceId: session.deviceId, keys: ["restore"] }]);
+  assert.equal(flow.practice.world.habits[session.deviceId], undefined, "no new habit saved");
+  dispose(flow);
+});
+
+test("practice: a habit started in the app moves onto the new board, without a habit step", async () => {
+  const flow = await flowFor("app_habit");
+  await toSignIn(flow);
+  await until(flow.runner, inState("choosing_wifi"));
+  flow.runner.send({ password: "correct horse battery", ssid: "Home", type: "WIFI_ENTERED" });
+  const done = await until(flow.runner, inState("done"));
+  assert.equal(done.state.ctx.daysFromApp, true);
   const session = flow.practice.world.sessions[0];
   assert.ok(session.finalizedAt !== null);
   assert.deepEqual(flow.practice.world.commands, [{ deviceId: session.deviceId, keys: ["restore"] }]);
@@ -345,9 +365,11 @@ test("coming back after sign-in: the plugged-in board's own unfinished setup is 
   }
   // A board read while already signed in checks too, once per sign-in.
   const info = { firmware_version: "2.1.0", hardware_uid: UID, has_operating_token: false, ready_for_tracking: false };
-  const read = reduce(at("reading_board", { signedIn: true }), { info, type: "INFO" });
+  // It has no button and clock test here (setup-parts-test.test.mjs).
+  const readBoard = (extra) => reduce(reduce(at("reading_board", extra), { info, type: "INFO" }).state, { type: "TEST_ENDED" });
+  const read = readBoard({ signedIn: true });
   assert.equal(read.state.name, "checking_account");
-  const readChecked = reduce(at("reading_board", { accountChecked: true, signedIn: true }), { info, type: "INFO" });
+  const readChecked = readBoard({ accountChecked: true, signedIn: true });
   assert.equal(readChecked.state.name, "creating_session");
   // Not now on a claimed board's own step is not offered.
   assert.equal(reduce(at("naming", { sessionId: SESSION }), { type: "SKIP_NAMING" }).state.name, "naming");
@@ -734,9 +756,10 @@ test("another board plugged in: the first board's setups are forgotten; the same
   const FIRST = "5e550000-0000-4000-8000-000000000001";
   const reading = at("reading_board", { accountChecked: true, hardwareUid: null, sentSessions: [FIRST], sentTo: UID, signedIn: true });
   const info = (hardware_uid) => ({ info: { firmware_version: "2.0.0", hardware_uid }, type: "INFO" });
-  const same = reduce(reading, info(UID));
+  const readBoard = (event) => reduce(reduce(reading, event).state, { type: "TEST_ENDED" });
+  const same = readBoard(info(UID));
   assert.equal(same.state.name, "checking_claim");
-  const other = reduce(reading, info(UID.replace(/.$/, (last) => (last === "0" ? "1" : "0"))));
+  const other = readBoard(info(UID.replace(/.$/, (last) => (last === "0" ? "1" : "0"))));
   assert.equal(other.state.name, "creating_session");
   assert.deepEqual(other.state.ctx.sentSessions, []);
 });
@@ -1239,12 +1262,139 @@ test("showing a board: a refused name is not taken for a failure", () => {
   assert.equal(shownOutcome(null), "failed");
 });
 
+test("who sees the board is asked after a new habit or returned days, never otherwise", () => {
+  const { asksShowing } = m.pageRules;
+  const ctx = { daysRestored: false, habit: null, keptWifi: false, localAck: null };
+  const habit = { name: "Read", weeklyTarget: 3 };
+  assert.equal(asksShowing({ ctx: { ...ctx, habit }, name: "done" }), true);
+  assert.equal(asksShowing({ ctx: { ...ctx, daysRestored: true }, name: "done" }), true);
+  assert.equal(asksShowing({ ctx, name: "done" }), false, "a Wi-Fi change, or an end on a refusal");
+  assert.equal(asksShowing({ ctx: { ...ctx, habit }, name: "naming" }), false, "the habit is saved first");
+  assert.equal(asksShowing({ ctx: { ...ctx, habit, localAck: {} }, name: "done" }), false, "without an account");
+  assert.equal(asksShowing({ ctx: { ...ctx, habit, keptWifi: true }, name: "done" }), false);
+});
+
+test("the question says what sharing means, and the step list that it is still open", () => {
+  const { SHOWING, stepStatusWords } = m.copy;
+  assert.equal(SHOWING.title, "Share your board?");
+  assert.match(SHOWING.whatShared(false, false), /everyone on AddOne sees this and your photo/);
+  assert.match(SHOWING.whatShared(true, false), /all your boards, your name and your photo/);
+  assert.match(SHOWING.whatShared(false, true), /sees this with all its days, and your photo/);
+  assert.match(SHOWING.whatShared(true, true), /all your boards with their days/);
+  assert.match(SHOWING.whatPrivate(false), /only people you follow and friends you already share with/);
+  const facts = { flashed: false, foundVersion: null, habitName: null, linkLost: false, plan: null, ssid: null };
+  const words = (asking) => stepStatusWords(m.pageRules.stepStatus("Done", "done", "done", { ...facts, asking }).key, null);
+  assert.equal(words(true), "One question");
+  assert.equal(words(false), "All done");
+});
+
+test("a first idea for the username comes from the name and always fits the server's rule", () => {
+  const { suggestUsername } = m.pageRules;
+  const { validateHandle } = m.communityRules;
+  assert.equal(suggestUsername("Alex", "Rivers"), "alexrivers");
+  assert.equal(suggestUsername("Zo\u00eb", "de Vries"), "zoedevries");
+  assert.equal(suggestUsername("Alex", "Rivers", 27), "alexrivers27");
+  for (const [first, last, taken] of [["A".repeat(20), "B".repeat(19), 42], ["Jo", "O'Neil-Smith", null], ["Al", "B", null]]) {
+    assert.equal(validateHandle(suggestUsername(first, last, taken)), null, `${first} ${last}`);
+  }
+  assert.equal(suggestUsername("\u674e", "\u96f7"), "", "nothing a username can hold: the person types one");
+  assert.equal(suggestUsername("\u674e", "\u96f7", 27), "");
+});
+
+test("practice: a taken username is said, another one is saved", async () => {
+  const flow = await flowFor("username_taken");
+  await flow.auth.requestCode("you@example.com");
+  await flow.auth.verifyCode("you@example.com", m.fakeCloud.PRACTICE_CODE);
+  assert.equal(await flow.auth.saveOwnUsername("alexrivers"), null);
+  assert.equal((await flow.auth.ownName()).username, "");
+  assert.equal(await flow.auth.saveOwnUsername("alexrivers27"), "alexrivers27");
+  assert.equal((await flow.auth.ownName()).username, "alexrivers27");
+  assert.equal(await flow.auth.saveOwnUsername("another"), "alexrivers27", "one they chose elsewhere in the meantime is never replaced");
+  dispose(flow);
+});
+
+const ASKED = { answered: false, boards: 1, needs_name: false, shown: false };
+const OWN = { first: "Alex", last: "Rivers", shown: "Alex Rivers", username: "alexrivers" };
+function account({ choice = ASKED, own = OWN, habits = [], share = { status: "ok" } }) {
+  const answer = async (value) => {
+    if (value instanceof Error) throw value;
+    return value;
+  };
+  return {
+    ownName: () => answer(own),
+    rpc: (name) => answer(name === "get_my_board_choice" ? choice : share),
+    select: () => answer(habits),
+  };
+}
+
+test("an account that could not be read is never taken for one without a name", async () => {
+  const { readShowing } = m.pageRules;
+  const lost = new Error("offline");
+  assert.equal((await readShowing(account({}))).kind, "ask");
+  assert.equal((await readShowing(account({}))).usernameSaved, true);
+  assert.equal((await readShowing(account({ own: lost }))).kind, "none", "the app asks instead");
+  assert.equal((await readShowing(account({ choice: lost }))).kind, "none");
+  assert.equal((await readShowing(account({}))).appHabit, false);
+  assert.equal((await readShowing(account({ habits: lost }))).appHabit, true, "said to be safe");
+});
+
+test("a Share stays unsure until there is a definite answer", async () => {
+  const { sharePressed } = m.pageRules;
+  const lost = new Error("offline");
+  const press = async (setup) => {
+    const now = { unsure: false };
+    return [await sharePressed(account(setup), now, null, () => true), now.unsure];
+  };
+  assert.deepEqual(await press({}), ["shown", false]);
+  assert.deepEqual(await press({ share: { status: "rate_limited" } }), ["tooMany", false]);
+  assert.deepEqual(await press({ share: { status: "display_name_invalid" } }), ["refused", false]);
+  for (const share of [null, {}, { status: "new" }, lost]) {
+    assert.deepEqual(await press({ choice: lost, share }), ["failed", true], "nothing definite");
+    assert.deepEqual(await press({ share }), ["failed", false], "read again: not shared");
+    assert.deepEqual(await press({ choice: { ...ASKED, answered: true, shown: true }, share }), ["shown", false]);
+  }
+});
+
+test("Keep private that was not saved is called private only when nothing can be shared", () => {
+  const { saysPrivate } = m.pageRules;
+  assert.equal(saysPrivate(false, { appHabit: false, unsure: false }), true, "a new board is hidden");
+  assert.equal(saysPrivate(false, { appHabit: true, unsure: false }), false, "the habit in the app may be shared");
+  assert.equal(saysPrivate(false, { appHabit: false, unsure: true }), false, "a Share may have arrived");
+  assert.equal(saysPrivate(true, { appHabit: true, unsure: true }), true);
+});
+
+test("a board whose days came back says who sees it only after an answer on this page", () => {
+  const { showingNote } = m.pageRules;
+  for (const kind of ["shown", "private"]) {
+    const before = { answeredNow: false, kind, seen: true };
+    assert.equal(showingNote(before, false), kind);
+    assert.equal(showingNote(before, true), null, "it keeps its own setting");
+    assert.equal(showingNote({ ...before, answeredNow: true }, true), kind);
+  }
+  assert.equal(showingNote(null, false), null);
+  assert.equal(showingNote({ answeredNow: false, kind: "ask", seen: false }, false), null);
+});
+
+test("practice: both answers are kept, and nobody has answered before", async () => {
+  for (const shown of [true, false]) {
+    const flow = await flowFor("ready");
+    await flow.auth.requestCode("you@example.com");
+    await flow.auth.verifyCode("you@example.com", m.fakeCloud.PRACTICE_CODE);
+    assert.equal((await flow.auth.rpc("get_my_board_choice", {})).answered, false);
+    await flow.auth.rpc("set_my_boards_shown", { p_display_name: shown ? "Alex Rivers" : null, p_shown: shown });
+    const after = await flow.auth.rpc("get_my_board_choice", {});
+    assert.equal(after.answered, true);
+    assert.equal(after.shown, shown);
+    dispose(flow);
+  }
+});
+
 test("the person's own name is read and saved, never a friend's", async () => {
   const flow = await flowFor("ready");
   await flow.auth.requestCode("you@example.com");
   await flow.auth.verifyCode("you@example.com", m.fakeCloud.PRACTICE_CODE);
-  assert.deepEqual(await flow.auth.ownName(), { first: "", last: "", shown: "AddOne User" });
+  assert.deepEqual(await flow.auth.ownName(), { first: "", last: "", shown: "AddOne User", username: "" });
   await flow.auth.saveOwnName("Ann", "Vries");
-  assert.deepEqual(await flow.auth.ownName(), { first: "Ann", last: "Vries", shown: "AddOne User" });
+  assert.deepEqual(await flow.auth.ownName(), { first: "Ann", last: "Vries", shown: "AddOne User", username: "" });
   dispose(flow);
 });

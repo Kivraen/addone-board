@@ -98,59 +98,67 @@ bool DeviceSettingsStore::applySync(const DeviceSettingsSyncPayload& payload, St
     return false;
   }
 
+  // In use only once stored; one bad value refuses them all.
+  DeviceSettingsState next = settings_;
   if (payload.hasAmbientAuto) {
-    settings_.ambientAuto = payload.ambientAuto;
+    next.ambientAuto = payload.ambientAuto;
   }
   if (payload.hasRewardEnabled) {
-    settings_.rewardEnabled = payload.rewardEnabled;
+    next.rewardEnabled = payload.rewardEnabled;
   }
   if (payload.hasBrightness) {
-    settings_.brightness = clampBrightness_(payload.brightness);
+    next.brightness = clampBrightness_(payload.brightness);
   }
   if (payload.hasWeeklyTarget) {
-    settings_.weeklyTarget = clampWeeklyTarget_(payload.weeklyTarget);
+    next.weeklyTarget = clampWeeklyTarget_(payload.weeklyTarget);
   }
   if (payload.hasRewardTrigger) {
-    settings_.rewardTrigger = parseRewardTrigger_(payload.rewardTrigger);
+    next.rewardTrigger = parseRewardTrigger_(payload.rewardTrigger);
   }
   if (payload.hasRewardType) {
-    settings_.rewardType = parseRewardType_(payload.rewardType);
+    next.rewardType = parseRewardType_(payload.rewardType);
   }
 
   if (payload.hasDayResetTime &&
-      !normalizeResetTime_(payload.dayResetTime, settings_.dayResetTime, sizeof(settings_.dayResetTime))) {
+      !normalizeResetTime_(payload.dayResetTime, next.dayResetTime, sizeof(next.dayResetTime))) {
     error = "Invalid day reset time.";
     return false;
   }
   if (payload.hasName) {
     const String name = payload.name.isEmpty() ? String("AddOne") : payload.name;
-    strncpy(settings_.name, name.c_str(), sizeof(settings_.name) - 1);
-    settings_.name[sizeof(settings_.name) - 1] = '\0';
+    strncpy(next.name, name.c_str(), sizeof(next.name) - 1);
+    next.name[sizeof(next.name) - 1] = '\0';
   }
 
   if (payload.hasPalettePreset &&
-      !normalizePalette_(payload.palettePreset, settings_.palettePreset, sizeof(settings_.palettePreset))) {
+      !normalizePalette_(payload.palettePreset, next.palettePreset, sizeof(next.palettePreset))) {
     error = "Invalid palette preset.";
     return false;
   }
   if (payload.hasPaletteCustom &&
-      !normalizePaletteCustomJson_(payload.paletteCustomJson, settings_.paletteCustomJson, sizeof(settings_.paletteCustomJson))) {
+      !normalizePaletteCustomJson_(payload.paletteCustomJson, next.paletteCustomJson, sizeof(next.paletteCustomJson))) {
     error = "Invalid custom palette.";
     return false;
   }
 
   if (payload.hasTimezone) {
     const String timezone = payload.timezone.isEmpty() ? String(Config::kDefaultTimezoneIana) : payload.timezone;
-    strncpy(settings_.timezone, timezone.c_str(), sizeof(settings_.timezone) - 1);
-    settings_.timezone[sizeof(settings_.timezone) - 1] = '\0';
+    strncpy(next.timezone, timezone.c_str(), sizeof(next.timezone) - 1);
+    next.timezone[sizeof(next.timezone) - 1] = '\0';
   }
 
-  return persist_();
+  if (!persist_(next)) {
+    persist_(settings_);  // some of them may be stored
+    error = "The board could not store the settings.";
+    return false;
+  }
+  settings_ = next;
+  return true;
 }
 
 bool DeviceSettingsStore::clearToDefaults() {
   settings_ = DeviceSettingsState{};
-  return persist_();
+  return persist_(settings_);
 }
 
 uint8_t DeviceSettingsStore::clampBrightness_(uint8_t brightness) {
@@ -275,25 +283,27 @@ bool DeviceSettingsStore::normalizePaletteCustomJson_(const String& input, char*
   return true;
 }
 
-bool DeviceSettingsStore::persist_() const {
+bool DeviceSettingsStore::persist_(const DeviceSettingsState& settings) {
   Preferences prefs;
   if (!prefs.begin(kNamespace, false)) {
     return false;
   }
 
-  prefs.putBool(kAmbientAutoKey, settings_.ambientAuto);
-  prefs.putBool(kRewardEnabledKey, settings_.rewardEnabled);
-  prefs.putUChar(kBrightnessKey, settings_.brightness);
-  prefs.putUChar(kWeeklyTargetKey, settings_.weeklyTarget);
-  prefs.putString(kDayResetTimeKey, settings_.dayResetTime);
-  prefs.putString(kNameKey, settings_.name);
-  prefs.putString(kPaletteCustomKey, settings_.paletteCustomJson);
-  prefs.putString(kPalettePresetKey, settings_.palettePreset);
-  prefs.putString(kTimezoneKey, settings_.timezone);
-  prefs.putString(kRewardTriggerKey, rewardTriggerName_(settings_.rewardTrigger));
-  prefs.putString(kRewardTypeKey, rewardTypeName_(settings_.rewardType));
+  // Each answers with the length written: 0 is a failure, or an empty text
+  // (older firmware's name or time zone could be one).
+  const bool stored = prefs.putBool(kAmbientAutoKey, settings.ambientAuto) &&
+                      prefs.putBool(kRewardEnabledKey, settings.rewardEnabled) &&
+                      prefs.putUChar(kBrightnessKey, settings.brightness) &&
+                      prefs.putUChar(kWeeklyTargetKey, settings.weeklyTarget) &&
+                      prefs.putString(kDayResetTimeKey, settings.dayResetTime) &&
+                      (prefs.putString(kNameKey, settings.name) || !settings.name[0]) &&
+                      prefs.putString(kPaletteCustomKey, settings.paletteCustomJson) &&
+                      prefs.putString(kPalettePresetKey, settings.palettePreset) &&
+                      (prefs.putString(kTimezoneKey, settings.timezone) || !settings.timezone[0]) &&
+                      prefs.putString(kRewardTriggerKey, rewardTriggerName_(settings.rewardTrigger)) &&
+                      prefs.putString(kRewardTypeKey, rewardTypeName_(settings.rewardType));
   prefs.end();
-  return true;
+  return stored;
 }
 
 RewardTrigger DeviceSettingsStore::parseRewardTrigger_(const String& input) {

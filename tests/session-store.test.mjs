@@ -7,6 +7,14 @@ import { keepSignInOnServerFaults } from "../lib/auth-fetch.ts";
 import { createSessionStore } from "../lib/session-store.ts";
 import { recoverStoredSession } from "../lib/stored-session.ts";
 
+// supabase-js goes on retrying for 30 s after its tests are done. Those waits must not keep this file open.
+const setTimer = globalThis.setTimeout;
+globalThis.setTimeout = (run, ms, ...args) => {
+  const timer = setTimer(run, ms, ...args);
+  if (ms >= 1000) timer.unref();
+  return timer;
+};
+
 const KEY = "sb-test-auth-token";
 const wait = async () => undefined;
 

@@ -250,7 +250,7 @@ test("the QR code for the phone", () => {
   assert.equal(qrSquares("x".repeat(107)), null);
 });
 
-test("with accounts, sign-in is the way in and no account the second choice", async () => {
+test("without an answer to the first question, sign-in is the way in and no account can still be chosen", async () => {
   const { runner } = await runnerFor("no_account", undefined, true);
   runner.start();
   await until(runner, "plan_ready");
@@ -271,7 +271,7 @@ test("a board that runs without an account opens its form, also with accounts", 
 });
 
 test("older firmware and boards with an account go to sign-in", async () => {
-  const { runner } = await runnerFor("ready", undefined, true);
+  const { runner } = await runnerFor("old_firmware", undefined, true);
   runner.start();
   await until(runner, "plan_ready");
   runner.accept({ erase: false });
@@ -279,6 +279,23 @@ test("older firmware and boards with an account go to sign-in", async () => {
   runner.send({ type: "USE_NO_ACCOUNT" });
   assert.equal(runner.snapshot().state.name, "signing_in");
   assert.equal(local.canSetUpLocally({ firmware_version: "2.0.0", hardware_uid: "A", ready_for_tracking: true, standalone: false }), false);
+});
+
+test("a board in an account, without an account: left alone; started fresh, it runs on its own", async () => {
+  const { board, runner } = await runnerFor("same", undefined, true);
+  runner.send({ type: "USE_NO_ACCOUNT" });
+  runner.start();
+  await until(runner, "plan_ready");
+  runner.accept({ erase: false });
+  assert.equal((await until(runner, "failed")).failure.code, "board_in_account");
+  assert.equal(board.world.writes, 0);
+  runner.cancel();
+  runner.send({ type: "USE_NO_ACCOUNT" });
+  runner.start();
+  await until(runner, "plan_ready");
+  runner.accept({ confirmed: true, erase: true });
+  await until(runner, "local_setup");
+  assert.equal(board.world.erased, 1);
 });
 
 test("the cable out while saving is a disconnect, not a refusal", async () => {

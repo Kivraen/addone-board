@@ -1253,14 +1253,34 @@ TEST(review6_a_recipe_that_cannot_be_saved_is_not_applied) {
   uint32_t revision = 5;
   MemKv broken;
   broken.failWrites = true;
-  CHECK(!HabitStore::commit(broken, core, revision, next, true));
+  CHECK(!HabitStore::commit(broken, core, revision, next, revision + 1, true));
   CHECK(sameState(core, before) && revision == 5);
   MemKv kv;
-  CHECK(HabitStore::commit(kv, core, revision, next, true));
+  CHECK(HabitStore::commit(kv, core, revision, next, revision + 1, true));
   CHECK(core.recipe == Id::Simple && revision == 6);
   HabitStore::State loaded;
   HabitStore::load(kv, loaded);
   CHECK(loaded.core.recipe == Id::Simple && loaded.revision == 6);
+}
+
+TEST(a_recipe_of_a_newer_firmware_outlives_a_press_on_this_one) {
+  HabitCore core;
+  const int32_t today = day("2026-12-14");
+  core.clearToDefaults(today);
+  CHECK(core.applyRecipe(BoardRecipe::kWeeklyGoalJson, std::strlen(BoardRecipe::kWeeklyGoalJson), today, 3, today,
+                         today) == HabitCore::RecipeResult::Applied);
+  MemKv kv;
+  CHECK(HabitStore::persist(kv, core, 5, true));
+  kv.putString("recipe", "{\"v\":1,\"id\":\"from_the_future\"}");
+  HabitStore::State here;
+  HabitStore::load(kv, here);
+  CHECK(here.recipeFallback);
+  CHECK(HabitStore::persist(kv, here.core, 6, false, here.recipeFallback));  // a press
+  // The newer firmware is back, and knows its recipe again.
+  kv.putString("recipe", BoardRecipe::kWeeklyGoalJson);
+  HabitStore::State there;
+  HabitStore::load(kv, there);
+  CHECK(!there.recipeFallback && there.core.recipe == Id::WeeklyGoal && there.revision == 6);
 }
 
 // Differential test (from the review): the old weekly-grid firmware, ported

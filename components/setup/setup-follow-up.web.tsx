@@ -1,11 +1,14 @@
 import { useIsFocused } from "expo-router/react-navigation";
 import { useRouter } from "expo-router";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
-import { showDialog } from "@/lib/dialog";
+import { showDialog, showToast } from "@/lib/dialog";
 import { useAuth } from "@/hooks/use-auth";
-import { useDevices } from "@/hooks/use-devices";
+import { useDeviceActions, useDevices } from "@/hooks/use-devices";
+import { appHabitForNewBoard, hasReportedSince } from "@/lib/app-habit";
+import { plainProblem } from "@/lib/device-command-messages";
 import { isDeviceControlReady, isDeviceRecovering, listReplacementRestoreCandidates } from "@/lib/device-recovery";
+import { showProblem } from "@/lib/problem-dialog";
 import { deviceRecoveryPath, deviceRestorePath } from "@/lib/device-routes";
 
 const OFFERED_KEY = "addone.move-habit-offered";
@@ -39,6 +42,11 @@ export function SetupFollowUp() {
   const focused = useIsFocused();
   const { mode } = useAuth();
   const { devices, isLoading } = useDevices();
+  const { restoreOwnedBoard } = useDeviceActions();
+  const restore = useRef(restoreOwnedBoard);
+  useEffect(() => {
+    restore.current = restoreOwnedBoard;
+  });
 
   useEffect(() => {
     if (!focused || isLoading || mode === "demo") {
@@ -62,10 +70,13 @@ export function SetupFollowUp() {
     const offered = offeredBoards();
     const fresh = devices.find(
       (device) =>
+        !device.inApp &&
         !device.pendingOnboardingFinalization &&
         !asked.has(device.id) &&
         !offered.includes(device.id) &&
         isDeviceControlReady(device) &&
+        // Before its first report, no days only means that they aren't known.
+        hasReportedSince(device, device.ownedSince) &&
         device.recordedDaysTotal === 0 &&
         listReplacementRestoreCandidates(devices, device.id).length > 0,
     );
@@ -75,6 +86,29 @@ export function SetupFollowUp() {
 
     // Remembered only once answered: a reload before that asks again.
     asked.add(fresh.id);
+    const habit = appHabitForNewBoard(devices, fresh, fresh.ownedSince);
+    if (habit) {
+      showDialog(`Move ${habit.name} onto your new board?`, habit.way === "ask" ? "All its days go along. The days on the board now are gone for good." : "All its days go along.", [
+        {
+          onPress: () => {
+            markMoveHabitOffered(fresh.id);
+            // While the days move, the board looks like one that was reset.
+            sentToRecovery.add(fresh.id);
+            void Promise.resolve(restore.current({ appHabit: { replacesDays: habit.way === "ask" }, sourceBoardId: habit.boardId, sourceDeviceId: habit.deviceId, targetDeviceId: fresh.id })).then(
+              () => showToast(`${habit.name} is on your board`),
+              (error: unknown) => {
+                sentToRecovery.delete(fresh.id);
+                showProblem("The habit didn’t move", plainProblem(error, "You can move it in the board’s settings."), error);
+              },
+            );
+          },
+          text: "Move it",
+        },
+        { onPress: () => markMoveHabitOffered(fresh.id), style: "cancel", text: "Keep both" },
+      ]);
+      return;
+    }
+
     showDialog(
       `Does ${fresh.name} replace another board?`,
       "You can bring the old board’s habit and days to it, or keep both.",

@@ -2,6 +2,9 @@
 // month. Counts and sizes only. Pure: tested in tests/status-email.test.mjs. See Docs/ops/status-mails.md.
 
 export type Figures = {
+  /** Habits without a board, and how many more fit under their limit. Missing until their migration is applied. */
+  app_habits?: number;
+  app_habits_room?: number;
   at: string;
   boards: number;
   boards_seen_7d: number;
@@ -20,6 +23,8 @@ export type Figures = {
   seen_2d: number;
   seen_3h: number;
   self_built_new: number;
+  /** People who were mailed a sign-in code in the last day. Missing until its migration is applied. */
+  sign_in_mails_1d?: number;
 };
 
 /** What the server's own script measured. Sent along with each hourly call. */
@@ -75,6 +80,10 @@ const DATABASE_LIMIT_MB = 500;
 const DATABASE_WARN_MB = 350;
 const FILES_LIMIT_MB = 1024;
 const FILES_WARN_MB = 700;
+// Leaves room for a few hundred more people while somebody looks.
+const APP_HABITS_ROOM_WARN = 0.2;
+// Someone who asks for two codes counts once, so it warns early.
+const SIGN_IN_MAILS_WARN = 0.6;
 const DISK_WARN_PERCENT = 85;
 const MEMORY_WARN_MB = 200;
 const CERTIFICATE_WARN_DAYS = 21;
@@ -99,8 +108,10 @@ export function checkAll(input: {
   now: number;
   probes: Probe[];
   server: ServerFigures | null;
+  /** How many mails with a code can go out in a day (ADDONE_SIGN_IN_MAILS_PER_DAY). Null when it isn't set. */
+  signInMailLimit?: number | null;
 }): Check[] {
-  const { backupAt, dates, figures, now, probes, server } = input;
+  const { backupAt, dates, figures, now, probes, server, signInMailLimit } = input;
   const checks: Check[] = [];
   const add = (warn: boolean, check: Omit<Check, "state">) => checks.push({ ...check, state: warn ? "warn" : "ok" });
   const unknown = (id: string, title: string, line: string) => checks.push({ id, line, state: "unknown", title });
@@ -155,6 +166,16 @@ export function checkAll(input: {
       title: "Profile photos",
     });
   }
+  if (figures.sign_in_mails_1d === undefined || !signInMailLimit) unknown("sign-in-mails", "Sign-in codes", "Could not be read, or their daily limit isn't set.");
+  else {
+    add(figures.sign_in_mails_1d >= signInMailLimit * SIGN_IN_MAILS_WARN, {
+      action: `${ASK_CLAUDE} A bigger plan of the mail service lifts the limit at once.`,
+      id: "sign-in-mails",
+      line: `${figures.sign_in_mails_1d} people asked for a code in the last day, of ${signInMailLimit} mails a day.`,
+      means: "At the limit nobody can sign in or join until the next day. Who is signed in stays signed in.",
+      title: "Sign-in codes",
+    });
+  }
   add(figures.new_board_limit_1d > 0, {
     action: `${ASK_CLAUDE} If these are real people, the limit can be raised.`,
     id: "new-board-limit",
@@ -162,6 +183,16 @@ export function checkAll(input: {
     means: "At the limit new boards can't join until the next day. It is either a big day or abuse.",
     title: "Limit for new boards",
   });
+  if (figures.app_habits !== undefined && figures.app_habits_room !== undefined) {
+    const limit = figures.app_habits + figures.app_habits_room;
+    add(figures.app_habits_room < limit * APP_HABITS_ROOM_WARN, {
+      action: `${ASK_CLAUDE} The limit can be raised if the database has room.`,
+      id: "app-habits",
+      line: `${figures.app_habits} of ${limit}.`,
+      means: "At the limit nobody new can start without a board. Everyone who has started keeps going.",
+      title: "Habits without a board",
+    });
+  }
   add(figures.reports_waiting > 0, {
     action: ASK_CLAUDE,
     id: "reports-waiting",

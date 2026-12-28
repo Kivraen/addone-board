@@ -5,8 +5,11 @@
 #include <ArduinoJson.h>
 #include <WiFi.h>
 #include <esp_system.h>
+#include <esp_timer.h>
 #include <esp_wifi.h>
 #include <freertos/task.h>
+
+#include <algorithm>
 
 #include "board_animation.h"
 #include "board_health.h"
@@ -15,6 +18,7 @@
 #include "config.h"
 #include "led_reboot_guard.h"
 #include "pairing_selftest.h"
+#include "uptime.h"
 
 namespace {
 void clearStuckScanFlag();  // with the USB scan code below
@@ -44,6 +48,8 @@ constexpr size_t kFactoryQaCommandCapacity = 768;
 // (board_health.h). Any other value is what the memory held at power-on.
 constexpr uint32_t kRestartedForServer = 0x5e44e200;
 RTC_NOINIT_ATTR uint32_t restartedForServer;
+
+constexpr uint64_t kWatchEveryUs = 60ULL * 1000000ULL;
 
 enum class FriendCelebrationSpeed : uint8_t {
   VeryFast = 0,
@@ -449,6 +455,12 @@ bool FirmwareApp::tickWifiReconnectPolicy_(bool allowRecoveryEscalation) {
   }
   lastWifiConnected_ = wifiConnected;
 
+  if (wifiIsSilent_(wifiConnected)) {
+    Serial.println("Wi-Fi is joined but nothing answers; joining again.");
+    WiFi.disconnect(false, false);
+    return false;
+  }
+
   // Three quick tries, then one every 2 minutes for ever (ReconnectPolicy).
   // Shipped firmware stopped after the third try until a state change.
   switch (reconnectPolicy_.tick(wifiConnected, millis())) {
@@ -466,6 +478,22 @@ bool FirmwareApp::tickWifiReconnectPolicy_(bool allowRecoveryEscalation) {
     default:
       return false;
   }
+}
+
+bool FirmwareApp::wifiIsSilent_(bool connected) {
+  // Each before millis(): the network task runs on the other core.
+  const uint32_t answeredAt = standalone_ ? timeService_.serverAnsweredAtMs() : cloudClient_.answeredAtMs();
+  const uint32_t reachedAt = standalone_ ? answeredAt : serverReachedAtMs_;
+  const uint32_t nowMs = millis();
+  uint32_t heardForMs = std::min(nowMs - answeredAt, nowMs - reachedAt);
+  // Not in the middle of an update or a join. A board without an account that
+  // knows the time misses no time server that never answered: that home has no
+  // internet, or keeps the board from it.
+  if (otaClient_.isDownloading() || provisioning_.hasPendingClaim() ||
+      (standalone_ && answeredAt == 0 && timeService_.hasValidTime())) {
+    heardForMs = 0;
+  }
+  return silentWifi_.rejoin(connected, !standalone_, otaClient_.isPendingBootVerification(), nowMs, heardForMs);
 }
 
 BootHold::Result FirmwareApp::captureBootHoldWithFeedback_(bool pendingOtaBoot) {
@@ -552,6 +580,7 @@ void FirmwareApp::begin() {
   deviceSettings_.begin(provisioningStore_.isReadyForTracking());
   ambientLight_.begin();
   habitTracker_.begin();
+  const bool daysRead = habitTracker_.isInitialized();  // the stored days could be read
   habitTracker_.setMinimum(deviceSettings_.current().weeklyTarget);
   provisioningStore_.begin();
   // The saved network (ao_wifi); on the first boot of this firmware it is
@@ -690,7 +719,14 @@ void FirmwareApp::begin() {
   // ~1s intro instead of running serially after it. Cuts boot-to-first-
   // publish wall time by roughly the animation duration.
   if (queueMutex_ && stateMutex_ && !syncTaskHandle_) {
-    loopRanAtMs_ = millis();  // the network task counts from here
+    syncRanAtMs_ = loopRanAtMs_ = millis();  // watchTasks_ counts from here
+    esp_timer_create_args_t watch{};
+    watch.callback = watchTasks_;
+    watch.arg = this;
+    esp_timer_handle_t timer = nullptr;
+    if (esp_timer_create(&watch, &timer) == ESP_OK) {
+      esp_timer_start_periodic(timer, kWatchEveryUs);
+    }
     xTaskCreatePinnedToCore(syncTaskEntry_, "addone_sync", 16384, this, 1, &syncTaskHandle_, 0);
   }
 
@@ -698,6 +734,35 @@ void FirmwareApp::begin() {
   if (pendingOtaBoot) {
     delay(kPendingOtaStartupBlackHoldMs);
   }
+
+#if !defined(ADDONE_SMALL_SLOT)  // no room there, and its boards have days
+  StartShow::Start start;
+  start.powerOn = esp_reset_reason() == ESP_RST_POWERON;
+  start.updateOnTrial = pendingOtaBoot;
+  start.heldButton = recoveryRequestedAtBoot_ || factoryQaRequestedAtBoot_ || factoryResetRequestedAtBoot_ ||
+                     provisioning_.hasPendingClaim();
+  start.setUp = !freshFactoryBoard;
+  start.daysRead = daysRead;
+  start.hasDays = habitTracker_.hasDays();
+  startShow_.start(start);
+#endif
+}
+
+bool FirmwareApp::renderStartShow_(uint8_t brightness) {
+#if defined(ADDONE_SMALL_SLOT)
+  (void)brightness;
+  return false;
+#else
+  if (!startShow_.playing()) {
+    return false;
+  }
+  BoardFrame frame;
+  if (!startShow_.frame(millis(), habitTracker_.hasDays(), frame.pixels[0][0].raw)) {
+    return false;
+  }
+  boardRenderer_.renderFrame(frame, brightness);
+  return true;
+#endif
 }
 
 void FirmwareApp::loop() {
@@ -802,6 +867,7 @@ void FirmwareApp::processFactoryQaCommand_(const String& line) {
   }
 
   factoryQa_.active = true;
+  startShow_.stop();
 
   if (strcmp(cmd, "device_info") == 0) {
     // Empty until a self-built board has created its identity.
@@ -1718,8 +1784,6 @@ void FirmwareApp::dismissOnboardingVisual_(bool playExitAnimation) {
 void FirmwareApp::clearPendingFriendCelebrationSenderStateLocked_() {
   friendCelebrationSender_.pending = false;
   friendCelebrationSender_.pendingLocalDate = "";
-  friendCelebrationSender_.stableUntilMs = 0;
-  friendCelebrationSender_.emitExpiresAtMs = 0;
 }
 
 void FirmwareApp::updateFriendCelebrationSenderStateLocked_(const tm& logicalNow) {
@@ -1771,9 +1835,7 @@ void FirmwareApp::updateFriendCelebrationSenderStateLocked_(const tm& logicalNow
   if (!friendCelebrationSender_.pending) {
     friendCelebrationSender_.pending = true;
     friendCelebrationSender_.pendingLocalDate = logicalDate;
-    friendCelebrationSender_.stableUntilMs = millis() + Config::kFriendCelebrationStableMs;
-    friendCelebrationSender_.emitExpiresAtMs =
-        friendCelebrationSender_.stableUntilMs + Config::kFriendCelebrationEmitWindowMs;
+    friendCelebrationSender_.armedAtMs = millis();
     Serial.printf("Friend celebration armed for %s\n", logicalDate.c_str());
   }
 }
@@ -1819,8 +1881,7 @@ bool FirmwareApp::renderRecoveryVisualIfActive_(uint8_t brightness) {
 
   if ((recoveryVisualStage_ == RecoveryVisualStage::CloudConnected ||
        recoveryVisualStage_ == RecoveryVisualStage::RestoreApplied) &&
-      recoveryVisualUntilMs_ > 0 &&
-      millis() >= recoveryVisualUntilMs_) {
+      !Uptime::stillWaits(millis(), recoveryVisualUntilMs_, kRecoveryVisualCompletionMs)) {
     recoveryVisualActive_ = false;
     recoveryVisualUntilMs_ = 0;
     return false;
@@ -1857,10 +1918,11 @@ bool FirmwareApp::tryEmitFriendCelebration_() {
   if (timeService_.nowLogical(logicalNow)) {
     updateFriendCelebrationSenderStateLocked_(logicalNow);
     if (friendCelebrationSender_.pending) {
-      if (millis() > friendCelebrationSender_.emitExpiresAtMs) {
+      const uint32_t armedForMs = millis() - friendCelebrationSender_.armedAtMs;
+      if (armedForMs > Config::kFriendCelebrationStableMs + Config::kFriendCelebrationEmitWindowMs) {
         Serial.println("Friend celebration expired before delivery.");
         clearPendingFriendCelebrationSenderStateLocked_();
-      } else if (millis() >= friendCelebrationSender_.stableUntilMs) {
+      } else if (armedForMs >= Config::kFriendCelebrationStableMs) {
         DeviceSettingsState settings = deviceSettings_.current();
         HabitTracker::WeekDate weekStart{};
         if (habitTracker_.currentWeekStart(weekStart)) {
@@ -1967,16 +2029,7 @@ bool FirmwareApp::tryReconnectForFactoryResetReport_(uint32_t nextResetEpoch) {
   return reported;
 }
 
-void FirmwareApp::performFactoryReset_(const char* reason, bool allowReconnectForCloudReport, bool grantNextBoot) {
-  Serial.printf("%s\n", reason);
-  const uint32_t nextResetEpoch = provisioningStore_.resetEpoch() + 1;
-
-  // A factory reset never touches ao_ident: the board keeps its identity.
-  const bool reportedReset = reportFactoryResetBestEffort_(nextResetEpoch, allowReconnectForCloudReport);
-  if (!reportedReset) {
-    Serial.println("Factory reset proceeding without cloud reset report.");
-  }
-
+bool FirmwareApp::clearHabit_() {
   tm resetBaseline{};
   bool haveLogicalNow = timeService_.nowLogical(resetBaseline);
   if (!haveLogicalNow) {
@@ -1988,21 +2041,28 @@ void FirmwareApp::performFactoryReset_(const char* reason, bool allowReconnectFo
     mktime(&resetBaseline);
   }
 
-  if (stateMutex_ && xSemaphoreTake(stateMutex_, pdMS_TO_TICKS(25)) == pdTRUE) {
-    deviceSettings_.clearToDefaults();
-    habitTracker_.clearToDefaults(resetBaseline);
-    xSemaphoreGive(stateMutex_);
-  } else {
-    deviceSettings_.clearToDefaults();
-    habitTracker_.clearToDefaults(resetBaseline);
+  const bool locked = stateMutex_ && xSemaphoreTake(stateMutex_, pdMS_TO_TICKS(25)) == pdTRUE;
+  const bool settingsCleared = deviceSettings_.clearToDefaults();
+  const bool daysCleared = habitTracker_.clearToDefaults(resetBaseline);
+  if (locked) xSemaphoreGive(stateMutex_);
+  if (!settingsCleared || !daysCleared) Serial.println("The board could not store that its days and settings are cleared.");
+  return settingsCleared && daysCleared;
+}
+
+void FirmwareApp::performFactoryReset_(const char* reason, bool allowReconnectForCloudReport, bool grantNextBoot) {
+  Serial.printf("%s\n", reason);
+  const uint32_t nextResetEpoch = provisioningStore_.resetEpoch() + 1;
+
+  // A factory reset never touches ao_ident: the board keeps its identity.
+  const bool reportedReset = reportFactoryResetBestEffort_(nextResetEpoch, allowReconnectForCloudReport);
+  if (!reportedReset) {
+    Serial.println("Factory reset proceeding without cloud reset report.");
   }
 
-  // The Wi-Fi first (the attempt, ao_wifi, the ESP-IDF store), then the
-  // claim keys and the ready flag: a power cut in between leaves a board
-  // that is still set up but has no Wi-Fi (the owner reconnects it with the
-  // recovery hold, or resets again); the old network never comes back on a
-  // board that looks reset. The store is written with flash storage on for that one
-  // call: with RAM storage WiFi.disconnect(true, true) no longer reaches it.
+  // The Wi-Fi first (the attempt, ao_wifi, the ESP-IDF store), then the days
+  // and settings, the claim keys and the ready flag. The store is written with
+  // flash storage on for that one call: with RAM storage
+  // WiFi.disconnect(true, true) no longer reaches it.
   // ao_wifi/erasing is written first and removed last: a cut anywhere in
   // between is finished at the next boot (begin()).
   WiFi.mode(WIFI_STA);
@@ -2035,6 +2095,7 @@ void FirmwareApp::performFactoryReset_(const char* reason, bool allowReconnectFo
     Serial.println(written ? "Pairing: the next boot may grant (factory reset)."
                            : "Pairing: could not write the factory-reset grant flag.");
   }
+  LedRebootGuard::prepareForSoftwareReset();
   ESP.restart();
 }
 
@@ -2257,6 +2318,11 @@ void FirmwareApp::renderSetupVisual_(uint8_t brightness, bool recoveryFailureFla
   const PairingWiring::Visual visual =
       pairingWiring_.visual(recoveryFailureFlashActive, recoveryVisualStage_ == RecoveryVisualStage::PortalReady,
                             apServer_.isRunning(), digits);
+  const bool resting = visual == PairingWiring::Visual::Ready || visual == PairingWiring::Visual::Recovery;
+  if (resting && renderStartShow_(brightness)) {
+    pairingWiring_.drawn(visual, static_cast<uint32_t>(millis()), digits);
+    return;
+  }
   switch (visual) {
     case PairingWiring::Visual::Code:
       boardRenderer_.renderPairingState(PairingCore::Display::Code, digits, brightness, millis());
@@ -2364,16 +2430,16 @@ bool FirmwareApp::copyRuntimeSnapshotPayload_(String& boardDaysJson,
   anchor = habitTracker_.core().anchor;
   recipeFallback = habitTracker_.recipeFallback();
   dayLogJson = habitTracker_.buildDayLogJson();
-  const bool clockJumpPending = habitTracker_.clockJumpPending();
+  const bool daysNotStored = habitTracker_.notStored();
   const ArtReport art = artReport_();
 
   if (stateMutex_) {
     xSemaphoreGive(stateMutex_);
   }
 
-  // An unconfirmed clock jump: send nothing until it is confirmed or put
-  // right (the snapshot stays dirty).
-  if (!haveWeekStart || clockJumpPending) {
+  // An unconfirmed clock jump, or a failed write: send nothing until it is
+  // confirmed or put right, or stored (the snapshot stays dirty).
+  if (!haveWeekStart || daysNotStored) {
     return false;
   }
 
@@ -2576,13 +2642,7 @@ bool FirmwareApp::applyCloudCommand_(const CloudClient::DeviceCommand& command, 
       }
     }
 
-    if (!habitTracker_.bumpRevisionForSettings()) {
-      if (stateMutex_) {
-        xSemaphoreGive(stateMutex_);
-      }
-      failureReason = "Failed to persist runtime revision after settings update.";
-      return false;
-    }
+    habitTracker_.bumpRevisionForSettings();
     timeService_.applySettings(deviceSettings_.current());
     if (stateMutex_) {
       xSemaphoreGive(stateMutex_);
@@ -2616,19 +2676,16 @@ bool FirmwareApp::applyCloudCommand_(const CloudClient::DeviceCommand& command, 
       return false;
     }
 
-    const bool applied = habitTracker_.applyBoardRecipe(recipeJson,
-                                                        doc["anchor_date"] | "",
-                                                        weeklyTarget,
-                                                        doc["effective_week_start"] | "",
-                                                        nowLogical,
-                                                        failureReason);
+    bool applied = habitTracker_.applyBoardRecipe(recipeJson, doc["anchor_date"] | "", weeklyTarget,
+                                                  doc["effective_week_start"] | "", nowLogical, failureReason);
     if (applied) {
-      // The goal number is remembered in both modes.
+      markRuntimeSnapshotDirty_();
+      // The goal number is remembered in both modes; the next start takes it
+      // from the settings.
       DeviceSettingsSyncPayload remembered{};
       remembered.hasWeeklyTarget = true;
       remembered.weeklyTarget = static_cast<uint8_t>(weeklyTarget);
-      String ignored;
-      deviceSettings_.applySync(remembered, ignored);
+      applied = deviceSettings_.applySync(remembered, failureReason);
     }
     if (stateMutex_) {
       xSemaphoreGive(stateMutex_);
@@ -2637,7 +2694,6 @@ bool FirmwareApp::applyCloudCommand_(const CloudClient::DeviceCommand& command, 
       return false;
     }
 
-    markRuntimeSnapshotDirty_();
     Serial.printf("Applied board recipe %s.\n", BoardRecipe::idName(habitTracker_.core().recipe));
     return true;
   }
@@ -2673,7 +2729,7 @@ bool FirmwareApp::applyCloudCommand_(const CloudClient::DeviceCommand& command, 
   }
 
   if (command.kind == "enter_wifi_recovery") {
-    if (ignoreRecoveryCommandsUntilMs_ > millis()) {
+    if (Uptime::stillWaits(millis(), ignoreRecoveryCommandsUntilMs_, kRecoveryCommandCooldownMs)) {
       Serial.println("Ignoring stale Wi-Fi recovery command during recovery cooldown.");
       return true;
     }
@@ -3261,6 +3317,7 @@ void FirmwareApp::drainIncomingCommands_() {
 }
 
 void FirmwareApp::restartItself_(const char* why) {
+  LedRebootGuard::limitRestart();
   Serial.printf("Restarting: %s.\n", why);
   LedRebootGuard::prepareForSoftwareReset();
   ESP.restart();
@@ -3273,15 +3330,26 @@ bool FirmwareApp::wantsWifiRecovery_() {
   return recoveryRequestedAtRuntime_ && (pendingSetupGrant_ == SetupGrant::Hold || !hasPendingAcks_());
 }
 
-void FirmwareApp::restartIfStuck_() {
-  const uint32_t syncRanAt = syncRanAtMs_;  // before millis(): the network task runs on the other core
-  const uint32_t serverReachedAt = serverReachedAtMs_;
+// Runs on the timer task, so it also sees both of the others stand still, in
+// every state. The chip's own watchdog sees only a core that is busy.
+void FirmwareApp::watchTasks_(void* context) {
+  FirmwareApp& app = *static_cast<FirmwareApp*>(context);
+  const uint32_t loopRanAt = app.loopRanAtMs_;  // before millis(): both go on meanwhile
+  const uint32_t syncRanAt = app.syncRanAtMs_;
+  if (BoardHealth::loopIsStuck(millis(), loopRanAt)) {
+    app.restartItself_("the main loop stands still");
+  } else if (BoardHealth::networkIsStuck(millis(), syncRanAt, app.otaClient_.isDownloading())) {
+    app.restartItself_("the network task stands still");
+  }
+}
+
+void FirmwareApp::restartForServer_() {
+  const uint32_t serverReachedAt = serverReachedAtMs_;  // before millis(): the network task runs on the other core
   tm local{};
-  if (BoardHealth::networkIsStuck(millis(), syncRanAt)) {
-    restartItself_("the network task stands still");
-  } else if (!otaClient_.isPendingBootVerification() && timeService_.nowLocal(local) &&
-             BoardHealth::restartForServer(millis(), serverReachedAt, !standalone_, timeService_.isRtcPresent(),
-                                           local.tm_hour, restartedForServer == kRestartedForServer)) {
+  if (timeService_.nowLocal(local) &&
+      BoardHealth::restartForServer(millis(), serverReachedAt, !standalone_, timeService_.isRtcPresent(), local.tm_hour,
+                                    restartedForServer == kRestartedForServer) &&
+      !otaClient_.isPendingBootVerification()) {
     restartedForServer = kRestartedForServer;
     restartItself_("no server for a day");
   }
@@ -3291,12 +3359,8 @@ void FirmwareApp::syncTask_() {
   cloudClient_.keepConnectionFor(xTaskGetCurrentTaskHandle());
   bool wasLive = false;
   for (;;) {
-    // Each task watches the other one; the chip's own watchdog sees neither.
     syncRanAtMs_ = millis();
     const uint32_t loopRanAt = loopRanAtMs_;  // before millis(): the loop runs on the other core
-    if (BoardHealth::loopIsStuck(millis(), loopRanAt)) {
-      restartItself_("the main loop stands still");
-    }
     const bool loopRuns = millis() - loopRanAt < kLoopAliveMs;
     if (syncStopRequested_) {
       // Parked at a point where it holds no lock and no storage handle (full
@@ -3433,6 +3497,7 @@ bool FirmwareApp::tickLocalUpdate_() {
         localUpdate_.press(downMs)) {
       Serial.println("Firmware file: confirmed by the button; restarting.");
       Serial.flush();
+      LedRebootGuard::darkenForRestart();
       ESP.restart();
       return true;
     }
@@ -3546,8 +3611,7 @@ void FirmwareApp::tickSetupRecovery_() {
 
   const bool recoveryFailureFlashActive =
       recoveryVisualStage_ == RecoveryVisualStage::Failed &&
-      recoveryVisualUntilMs_ > 0 &&
-      millis() < recoveryVisualUntilMs_;
+      Uptime::stillWaits(millis(), recoveryVisualUntilMs_, kRecoveryVisualFailureMs);
 
   const uint8_t brightness = deviceSettings_.resolveBrightness(ambientLight_.normalized01());
   if (!recoveryFailureFlashActive) {
@@ -3566,6 +3630,9 @@ void FirmwareApp::tickSetupRecovery_() {
         setRecoveryVisualStage_(RecoveryVisualStage::CredentialsReceived);
       }
     }
+  }
+  if (freePress || attemptPending || phoneOnHotspot || userAskedForHotspot || recoveryFailureFlashActive) {
+    startShow_.stop();
   }
   // Re-rendered on every tick, so a pairing window that runs out shows.
   renderSetupVisual_(brightness, recoveryFailureFlashActive);
@@ -3612,6 +3679,8 @@ void FirmwareApp::tickTracking_() {
         }
         while (buttonInput_.consumeShortPress()) {
         }
+      } else if (shortPress && startShow_.pressEnds(habitTracker_.hasDays())) {
+        // The press ended the start animation; it marks no day.
       } else if (shortPress) {
         bool isDone = false;
         const int8_t weekSuccessBefore = habitTracker_.currentWeekSuccess();
@@ -3636,14 +3705,16 @@ void FirmwareApp::tickTracking_() {
       const uint8_t brightness = deviceSettings_.resolveBrightness(ambientLight_.normalized01());
       if (!renderRecoveryVisualIfActive_(brightness)) {
         if (!renderOnboardingVisualIfActive_(brightness)) {
-          boardRenderer_.render(habitTracker_, deviceSettings_.current(), &logicalNow, brightness);
+          if (!renderStartShow_(brightness)) {
+            boardRenderer_.render(habitTracker_, deviceSettings_.current(), &logicalNow, brightness);
+          }
         }
       }
       xSemaphoreGive(stateMutex_);
     }
   } else {
     const uint8_t brightness = deviceSettings_.resolveBrightness(ambientLight_.normalized01());
-    if (!renderOnboardingVisualIfActive_(brightness)) {
+    if (!renderOnboardingVisualIfActive_(brightness) && !renderStartShow_(brightness)) {
       boardRenderer_.renderTimeErrorState(false, WiFi.status() == WL_CONNECTED, brightness);
     }
   }
@@ -3656,7 +3727,7 @@ void FirmwareApp::tickTracking_() {
   if (!pendingOtaBoot && pendingFactoryReset_ && !hasPendingAcks_()) {
     performFactoryReset_("App-triggered factory reset requested.", false, true);
   }
-  restartIfStuck_();
+  restartForServer_();
 }
 
 void FirmwareApp::tickFriendCelebration_() {
@@ -3771,6 +3842,7 @@ void FirmwareApp::tickTimeInvalid_() {
   // Without the right day a press means nothing; kept, it would mark a day
   // the moment the time is set.
   while (buttonInput_.consumeShortPress()) {
+    startShow_.stop();
   }
 
   if (tickWifiReconnectPolicy_(false)) {
@@ -3800,7 +3872,7 @@ void FirmwareApp::tickTimeInvalid_() {
   }
 
   const uint8_t brightness = deviceSettings_.resolveBrightness(ambientLight_.normalized01());
-  if (!renderOnboardingVisualIfActive_(brightness)) {
+  if (!renderOnboardingVisualIfActive_(brightness) && !renderStartShow_(brightness)) {
     boardRenderer_.renderTimeErrorState(apServer_.isRunning(), WiFi.status() == WL_CONNECTED, brightness);
   }
 

@@ -1,7 +1,7 @@
 import { create } from "zustand";
 
 import { boardPalettes } from "@/constants/palettes";
-import { demoDevicesForCount, resolveDemoBoardCount } from "@/lib/mock-data";
+import { demoAppHabit, demoDevicesForCount, resolveDemoBoardCount } from "@/lib/mock-data";
 import { appRuntimeMode } from "@/lib/env";
 import { buildRuntimeBoardProjection } from "@/lib/runtime-board-projection";
 import { buildBoardCells, getMergedPalette, resolveBoardMode, toggleHistoryCell, toggleToday } from "@/lib/board";
@@ -14,6 +14,11 @@ interface AddOneState {
   activeDevice: () => AddOneDevice;
   activePalette: () => BoardPalette;
   setActiveDevice: (deviceId: string) => void;
+  /** A habit without a board, as start_app_habit makes it. */
+  startDemoAppHabit: (habit: { dailyMinimum: string; habitName: string; weeklyTarget: number | null }) => void;
+  /** The sample's setup: the habit in the app is on a board from here on. */
+  moveDemoAppHabitToBoard: () => void;
+  removeDemoAppHabit: () => void;
   /** The named board, else the selected one: a tap on one home page never lands on another. */
   toggleToday: (deviceId?: string) => void;
   saveDemoHistory: (device: AddOneDevice) => void;
@@ -55,7 +60,7 @@ const initialDevices = demoDevicesForCount(
 );
 
 export const useAddOneStore = create<AddOneState>((set, get) => ({
-  activeDeviceId: initialDevices[0].id,
+  activeDeviceId: initialDevices[0]?.id ?? "",
   devices: initialDevices,
   activeDevice: () => get().devices.find((device) => device.id === get().activeDeviceId) ?? get().devices[0],
   activePalette: () => {
@@ -63,6 +68,14 @@ export const useAddOneStore = create<AddOneState>((set, get) => ({
     return boardPalettes.find((palette) => palette.id === device.paletteId) ?? boardPalettes[0];
   },
   setActiveDevice: (deviceId) => set({ activeDeviceId: deviceId }),
+  startDemoAppHabit: (habit) =>
+    set((state) => {
+      const goal = demoAppHabit(habit);
+      const started = habit.weeklyTarget === null ? switchDemoBoardMode(goal, { boardMode: "simple", weeklyTarget: goal.weeklyTarget }) : goal;
+      return { activeDeviceId: started.id, devices: [...state.devices.filter((device) => !device.inApp), started] };
+    }),
+  moveDemoAppHabitToBoard: () => set((state) => ({ devices: state.devices.map((device) => (device.inApp ? { ...device, inApp: false } : device)) })),
+  removeDemoAppHabit: () => set((state) => ({ devices: state.devices.filter((device) => !device.inApp) })),
   saveDemoHistory: draft => set(state=>({
     devices:updateDevice(state.devices, draft.id, ()=>recalculate(draft)),
   })),

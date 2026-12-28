@@ -7,6 +7,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <esp_netif.h>
+#include <lwip/dns.h>
 #include <lwip/etharp.h>
 #include <lwip/netif.h>
 #include <lwip/prot/ethernet.h>
@@ -68,7 +69,7 @@ void receive(void*) {
     // The address asked for (ARP) or sent to (IP) picks the network.
     const uint8_t* target = frame[12] == 0x08 && frame[13] == 0x06 ? frame + 38 : frame + 30;
     netif* to = target[2] == 4 ? &hotspotIf : &homeIf;
-    if (length > 34 && netif_is_up(to)) {
+    if (length > 34 && netif_is_up(to) && !(to == &homeIf && simWiFi.silent_)) {
       if (pbuf* packet = pbuf_alloc(PBUF_RAW, length, PBUF_RAM)) {
         pbuf_take(packet, frame, length);
         if (to->input(packet, to) != ERR_OK) pbuf_free(packet);
@@ -99,10 +100,49 @@ void addNetifs(void*) {
   xTaskCreate(receive, "sim_eth", 8192, nullptr, 5, nullptr);
 }
 
-void setUp(void* n) { netif_set_up(static_cast<netif*>(n)); }
+void setUp(void* n) {
+  netif_set_up(static_cast<netif*>(n));
+#if defined(ADDONE_SIM_DNS)
+  // The computer that runs QEMU answers name lookups (test/sim/faults).
+  ip_addr_t computer = IPADDR4_INIT_BYTES(192, 168, 0, 2);
+  dns_setserver(0, &computer);
+  netif_set_default(&homeIf);
+#endif
+}
 void setDown(void* n) { netif_set_down(static_cast<netif*>(n)); }
 
+struct Lookup {
+  const char* name;
+  SemaphoreHandle_t done;
+  volatile uint32_t address;
+};
+
+void found(const char*, const ip_addr_t* address, void* context) {
+  Lookup* lookup = static_cast<Lookup*>(context);
+  if (address) lookup->address = ip_2_ip4(address)->addr;
+  xSemaphoreGive(lookup->done);
+}
+
+void lookUp(void* context) {
+  ip_addr_t address;
+  const err_t result = dns_gethostbyname(static_cast<Lookup*>(context)->name, &address, found, context);
+  if (result != ERR_INPROGRESS) found(nullptr, result == ERR_OK ? &address : nullptr, context);
+}
+
 } // namespace
+
+// The core's own needs its Wi-Fi started (platformio.ini, --wrap). As long as
+// that one waits, 4 s; a late answer still finds its Lookup, which stays.
+extern "C" int __wrap__ZN16WiFiGenericClass10hostByNameEPKcR9IPAddress(const char* name, IPAddress& result) {
+  if (result.fromString(name)) return 1;
+  Lookup* lookup = new Lookup{name, xSemaphoreCreateBinary(), 0};
+  tcpip_callback(lookUp, lookup);
+  if (xSemaphoreTake(lookup->done, pdMS_TO_TICKS(4000)) != pdTRUE) return 0;
+  result = lookup->address;
+  vSemaphoreDelete(lookup->done);
+  delete lookup;
+  return result != IPAddress() ? 1 : 0;
+}
 
 bool SimWiFi::mode(wifi_mode_t mode) {
   static bool started = false;
@@ -153,6 +193,7 @@ int SimWiFi::begin(const char* ssid, const char* pass) {
   Serial.printf("SIM join %s: lowest security %d, in the air %d, %s\n", ssid ? "by name" : "stored",
                 conf.sta.threshold.authmode, static_cast<int>(airAuth_), connected_ ? "joined" : "not found");
   joinedAtMs_ = millis();
+  silent_ = false;
   if (connected_) tcpip_callback(setUp, &homeIf);
   return status();
 }

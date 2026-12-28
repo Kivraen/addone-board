@@ -102,6 +102,7 @@ function makeDeviceRow(overrides = {}) {
     last_snapshot_hash: "hash-12",
     last_sync_at: ago(10 * SECONDS),
     name: "AddOne",
+    case_color: null,
     palette_custom: {},
     palette_preset: "classic",
     recovery_state: "ready",
@@ -285,17 +286,20 @@ test("an owned device maps to the full AddOneDevice shape", () => {
     autoBrightness: true,
     boardId: BOARD_ID,
     brightness: 70,
+    caseColor: null,
     customPalette: {},
     dailyMinimum: "Ten pages",
     firmwareVersion: "2.3.1",
     habitStartedOnLocal: "2026-03-10",
     hardwareUid: "AO_A1B2C3D4E5F6", // the owner's recovery compares it with the board's /info
+    inApp: false,
     historyEraStartedAt: device.board.history_era_started_at,
     id: DEVICE_ID,
     isLive: true,
     isProjectedBeyondSnapshot: false,
     lastSeenAt: device.last_seen_at,
     lastSnapshotAt: device.last_snapshot_at,
+    lastReportAt: makeSnapshotRow().created_at,
     lastSyncAt: device.last_sync_at,
     logicalToday: TODAY,
     name: "Read",
@@ -946,6 +950,9 @@ test("sync state: lastSnapshotAt is the newer of the device row's and the snapsh
   const snapshot = makeSnapshotRow({ created_at: ago(40 * SECONDS), generated_at: ago(40 * SECONDS) });
   assert.equal(mapOwned({ device, snapshots: [snapshot] }).device.lastSnapshotAt, device.last_snapshot_at);
   assert.equal(mapOwned({ device: makeDeviceRow({ last_snapshot_at: null }), snapshots: [] }).device.lastSnapshotAt, null);
+  // The device row can be read a moment after the snapshots: it doesn't say that the days shown are that new.
+  assert.equal(mapOwned({ device, snapshots: [] }).device.lastReportAt, null);
+  assert.equal(mapOwned({ device, snapshots: [snapshot] }).device.lastReportAt, snapshot.created_at);
 });
 
 // ---------------------------------------------------------------------------
@@ -1499,4 +1506,14 @@ test("only a board that names its time zone table is offered every zone", () => 
   const knows = (settings) => mapOwned({ device: makeDeviceRow(), metrics: [makeMetricsRow()], snapshots: [{ ...makeSnapshotRow({ markDayIndex: 1 }), settings }] }).device.knowsTimeZones;
   assert.equal(knows({ tz_table: "2026f" }), true);
   assert.equal(knows({ timezone: "Europe/Berlin" }), false);
+});
+
+test("the case color is the device's own; on a shared board it comes with the colors", () => {
+  const device = makeDeviceRow({ case_color: "#5AA9A3" });
+  const rows = { metrics: [makeMetricsRow()], snapshots: [makeSnapshotRow({ markDayIndex: 1 })] };
+  const { device: own } = mapOwned({ device, ...rows });
+  assert.equal(own.caseColor, "#5AA9A3");
+  // What is in customPalette goes back to the board with the next change.
+  assert.deepEqual(own.customPalette, {});
+  assert.deepEqual(mapShared({ device: maskForViewer(device), ...rows }).board.customPalette, { caseColor: "#5AA9A3" });
 });

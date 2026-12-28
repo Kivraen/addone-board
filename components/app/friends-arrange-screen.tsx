@@ -225,7 +225,7 @@ export function FriendsArrangeScreen() {
           ) : null}
 
           {showErrorCard ? (
-            <Notice text={sharedBoardsError instanceof Error ? sharedBoardsError.message : "The boards couldn’t be loaded."} tone="error" />
+            <Notice text={plainProblem(sharedBoardsError, "The boards couldn’t be loaded.")} tone="error" />
           ) : null}
 
           {!showLoadingState && hasBoards ? (

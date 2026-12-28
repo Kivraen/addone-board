@@ -15,7 +15,7 @@ function normalizeRouteParam(value?: string | string[] | null) {
 
 export function useRouteDevice() {
   const params = useLocalSearchParams<{ deviceId?: string | string[] }>();
-  const { activeDeviceId, allDevices, devices, isLoading, setActiveDevice } = useDevices();
+  const { activeDeviceId, allDevices, devices, hasLoaded, isAsking, isCutOff, isLoading: isFirstLoad, setActiveDevice } = useDevices();
   const hiddenRemovingDeviceIds = useAppUiStore((state) => state.hiddenRemovingDeviceIds);
   const deviceId = normalizeRouteParam(params.deviceId);
   const focused = useIsFocused();
@@ -28,6 +28,9 @@ export function useRouteDevice() {
     [allDevices, deviceId, hiddenRemovingDeviceIds],
   );
   const device = visibleDevice ?? hiddenRemovingDevice ?? null;
+
+  // Boards kept from the last time don't say that this one is gone: only an answer does.
+  const isLoading = isFirstLoad || (!device && !hasLoaded && isAsking && !isCutOff);
 
   useEffect(() => {
     // A link can open a second board over the first: only the one in front may choose.

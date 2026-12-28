@@ -48,6 +48,22 @@ export function hasUnsentChanges({ baseDraft, deviceId, draft, sending }: Pick<D
   return !sent || !areSettingsDraftsEqual(sent, draft);
 }
 
+/**
+ * Takes this board's unsent changes off the page, and returns what puts them back. They only go
+ * back onto the values they were made on: not over something that was changed or saved since.
+ */
+export function setChangesAside(deviceId: string) {
+  const open = useDeviceSettingsDraftStore.getState();
+  const unsent = open.deviceId === deviceId && hasUnsentChanges(open) ? open.draft : null;
+  const madeOn = open.baseDraft;
+  open.resetToBase();
+  return () => {
+    const now = useDeviceSettingsDraftStore.getState();
+    if (!unsent || !madeOn || !now.baseDraft || now.deviceId !== deviceId || hasUnsentChanges(now)) return;
+    if (areSettingsDraftsEqual(now.baseDraft, madeOn)) now.setDraftPatch(unsent);
+  };
+}
+
 /** False once someone signed out: a late answer is then nobody's business here. */
 export const isStillSending = (deviceId: string, sent: DeviceSettingsDraft) => useDeviceSettingsDraftStore.getState().sending[deviceId] === sent;
 

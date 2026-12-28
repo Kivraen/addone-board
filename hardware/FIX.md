@@ -28,7 +28,7 @@ Pick what you see, and find the likely cause, a safe way to check it and the fix
 
 <img src="images/lights/start.svg" width="466" alt="Four lights in the middle, like a small tick: pink, mint, lime and, higher up on the right, orange">
 
-- **They look like this:** the supply, the ESP32, its software, the data wire and the direction of the panel are all fine. If it is dark afterwards, the board only has nothing to show yet.
+- **They look like this:** the supply, the ESP32, its software, the data wire and the direction of the panel are all fine. From firmware 2.2.3 on, a board without a marked day shows white lights and the logo for about 6 seconds after them. That is normal. If it is dark afterwards, the board only has nothing to show yet.
 - **Nothing lights up:** go to [The lights stay dark](#the-lights-stay-dark).
 - **Your days show, but some or all of the four are missing:** go to [Some lights stay dark](#some-lights-stay-dark).
 - **They are in another place, order or colour:** go to [The picture is upside down, mirrored or scattered](#the-picture-is-upside-down-mirrored-or-scattered) or [The colours or the brightness are wrong](#the-colours-or-the-brightness-are-wrong).
@@ -51,7 +51,7 @@ The most likely cause comes first. **Most of these faults have not happened to a
 
 First do the [ten-second test](#start-with-this-ten-second-test). Watch closely, because a new board is dim.
 
-1. **The four start lights appear, and then it is dark: nothing is broken.** The start lights prove that power and data reach the panel. A new board has no days yet, so it has nothing to show. **What to do:** Press the button once. Today's light comes on, in the left column in Goal mode. *(seen on a real board)*
+1. **The four start lights appear, and then it is dark: nothing is broken.** From firmware 2.2.3 on, a start animation can play in between. The start lights prove that power and data reach the panel. A new board has no days yet, so it has nothing to show. **What to do:** Press the button once. Today's light comes on, in the left column in Goal mode. *(seen on a real board)*
 2. **You are on USB and the plugs of wires 5, 6 and 7 are still off: nothing is broken.** The panel has no power then. It stays dark during the whole setup of a new build. **What to do:** Finish the setup, and then follow [First power-on](README.md#first-power-on). *(worked out, not seen yet)*
 3. **You are on USB, and the ESP32 has no light either.** Most ESP32 boards have a small red light that is on while they have power. **What to do:** It is probably the cable. Go to [The computer doesn't find the board](#the-computer-doesnt-find-the-board). *(from [this page](https://learn.adafruit.com/resistor-fixer-case))*
 4. **The software is not on the ESP32 yet.** You never got to the end of the [setup page](https://app.justadd.one/setup/), where it says that your board is ready. **What to do:** Take the supply out of the wall, plug in USB and let the page install it. *(read in the software)*
@@ -113,7 +113,7 @@ If anything is also warm or smells, unplug it and go to [Something is hot, smell
 
 ### The board keeps restarting
 
-The four start lights come back by themselves. Once, after an update or a setup, is normal. It isn't an update by itself: those only start when you tap Install.
+The four start lights come back by themselves. Once, after an update or a setup, is normal. An update can also install by itself. It restarts the board once, or twice if the board goes back to its old version.
 
 1. **It happens when you press the button.** It never happens without a press. **What to do:** Go to [Pressing the button restarts the board](#pressing-the-button-restarts-the-board). *(worked out, not seen yet)*
 2. **It is on USB, and the computer gives too little power.** The computer may warn about it. It happens more when many lights are on. **What to do:** Use a USB port of the computer itself, not a hub, and a short cable. If it goes on, take USB out, and then take the panel's three plugs (**5V**, **GND** and **GPIO 5**) off, as [the guide describes](README.md#if-you-ever-need-usb-again). They must touch nothing while they are off. *(worked out, not seen yet)*
@@ -212,7 +212,7 @@ Nothing on the board is lost by trying again, unless you choose to erase it.
 3. **"This board is not supported"** The metal box must say ESP32, without S2, S3, C3 or C6, and it needs 4 MB of memory. **What to do:** Get a classic ESP32, such as the one in the parts list. *(read in the software)*
 4. **"We could not read the board", "Writing the firmware failed" or "The connection is unreliable"** Something disturbs the connection: a long or bad cable, a hub, or a plug on the pins **RX0** or **TX0**, which USB uses too. **What to do:** Use a short cable in the computer's own port. Unplug, and check that nothing sits on RX0 and TX0: they are right beside D21 and D22, where the clock belongs. Trying again is safe. *(worked out, not seen yet)*
 5. **"The board did not answer"** The software is on it, but it doesn't talk to the page. **What to do:** Unplug USB, wait a few seconds, plug it in and try again. Still silent: another cable, then install again. *(read in the software)*
-6. **"This board belongs to another account"** Somebody set it up before, or you used another email. **What to do:** Sign in with the email it was set up with. If it was somebody else's, [they can remove it in the app](README.md#good-to-know), or you choose **Start fresh**, which erases it. *(read in the software)*
+6. **"This board belongs to another account"** Somebody set it up before, or you used another email. **What to do:** Click **Use another email** and sign in with the one it was set up with. If it was somebody else's, [they can remove it in the app](README.md#good-to-know), or you choose **Start fresh**, which erases it. *(read in the software)*
 7. **"This board's storage is damaged"** The board can't read its own memory. **What to do:** Start over and choose to erase the board. *(read in the software)*
 8. **"The board found no clock chip"** Is the clock not wired yet? Then this is fine. **What to do:** Unplug USB, and check wires 10 to 13 as in [An orange exclamation mark](#an-orange-exclamation-mark). *(tried on a simulated board)*
 9. **"New boards are paused" or "have to wait"** This comes from our server, not from your board. **What to do:** Try again another day. Until then, the board works [without an account](https://justadd.one/setup/). *(read in the software)*

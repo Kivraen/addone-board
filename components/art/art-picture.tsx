@@ -39,6 +39,8 @@ function Panel({ icon }: { icon: IconName }) {
   );
 }
 
+/** A drawing from another phone, or a piece that is no longer here. */
+export const ElsewherePicture = ({ piece }: { piece: string | null }) => <Panel icon={isDrawingId(piece) ? "edit" : "history"} />;
 export const OffPicture = () => <Panel icon="off" />;
 
 /** Four small boards: a different one each day. */
@@ -79,6 +81,5 @@ export function ArtPictureNow({ device }: { device: AddOneDevice }) {
     return <BoardLights draw={(now) => (run ? runFrame({ ...run, startedAt: now - 5000 }, scene, now) : scene.habit)} moving={false} still={Date.now()} />;
   }
   if (settings.show === "off") return <OffPicture />;
-  // A drawing from another phone, or a piece that is no longer here.
-  return <Panel icon={isDrawingId(settings.piece) ? "edit" : "history"} />;
+  return <ElsewherePicture piece={settings.piece} />;
 }

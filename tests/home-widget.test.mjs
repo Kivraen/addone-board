@@ -47,7 +47,7 @@ function board(overrides = {}, weeks = [0b011, 0b0011111, 0b0000001]) {
   };
 }
 
-const options = { graphite: false, link: "addone:///", now: NOW };
+const options = { link: "addone:///", now: NOW };
 const at = (moments, date) => moments.filter((moment) => moment.date <= date).at(-1).content.boards[0];
 
 test("shows the board as it is, with today open and no date", () => {
@@ -162,6 +162,12 @@ test("the accent is the app's accent for this board (lib/accent.ts)", () => {
 test("a missed week in black stays dark, as on the board", () => {
   const shown = widgetBoard(board({ paletteId: "amber" }), NOW);
   assert.equal(shown.rows.join("").includes("m"), false);
+});
+
+test("the Board widget gets the color the case was printed in, and nothing for speckled white", () => {
+  const shown = (caseColor) => widgetTimeline([board({ caseColor })], options)[0].content.boards[0];
+  assert.equal(shown("#5AA9A3").caseColor, "#5AA9A3");
+  assert.equal("caseColor" in shown(null), false);
 });
 
 test("the sample boards never move on or get a date", () => {

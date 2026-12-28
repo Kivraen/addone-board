@@ -20,7 +20,10 @@ const hide = {
 
 function storeWith(reports, hides = []) {
   const marked = [];
+  let running = false;
   return {
+    begin: async () => (running ? false : (running = true)),
+    end: async () => void (running = false),
     listPending: async () => reports,
     listPendingHides: async () => hides,
     markHidesSent: async (ids) => void marked.push(...ids),
@@ -35,6 +38,21 @@ test("a report is emailed once and then marked", async () => {
   assert.deepEqual(await sendPendingReports(store, async (email) => emails.push(email)), { sent: 1 });
   assert.equal(emails.length, 1);
   assert.deepEqual(store.marked, [report.id]);
+});
+
+test("two runs at once send one email, and the next run is free again", async () => {
+  const store = storeWith([report]);
+  const emails = [];
+  const slow = async (email) => {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    emails.push(email);
+  };
+  const [first, second] = await Promise.all([sendPendingReports(store, slow), sendPendingReports(store, slow)]);
+  assert.equal(emails.length, 1);
+  assert.equal(first.sent, 1);
+  assert.equal(second.sent, 0);
+  await assert.rejects(sendPendingReports(store, async () => Promise.reject(new Error("mail is down"))), /mail is down/);
+  assert.equal(await store.begin(), true);
 });
 
 test("nothing to report sends no email", async () => {

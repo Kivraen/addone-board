@@ -171,7 +171,7 @@ bool FirmwareApp::applyArtCommand_(const String& payloadJson, String& failureRea
   }
   if (saved) {
     artSettings_ = wanted;
-    saved = habitTracker_.bumpRevisionForSettings();
+    habitTracker_.bumpRevisionForSettings();
   }
   if (stateMutex_) xSemaphoreGive(stateMutex_);
   if (!saved) {

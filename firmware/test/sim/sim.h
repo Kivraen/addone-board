@@ -43,6 +43,9 @@ public:
 
   volatile bool joined_ = false;  // `{"bench":"join","ms":1}`: a phone on the hotspot
 
+  // `{"bench":"silent"}`: joined, but nothing passes until the next join.
+  volatile bool silent_ = false;
+
   // How the home network in the air protects itself; the radio's own rule (a
   // network below the config's lowest security is not found) is copied here.
   volatile int airAuth_ = WIFI_AUTH_WPA2_PSK;

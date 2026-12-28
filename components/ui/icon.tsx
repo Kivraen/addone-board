@@ -1,6 +1,6 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { SymbolView, type SFSymbol } from "expo-symbols";
-import type { ColorValue } from "react-native";
+import { type ColorValue, View } from "react-native";
 import Svg, { Circle, Path } from "react-native-svg";
 
 type Glyph = keyof typeof Ionicons.glyphMap;
@@ -10,6 +10,7 @@ const ICONS = {
   add: ["plus", "add"],
   alert: ["exclamationmark.circle", "alert-circle-outline"],
   back: ["chevron.backward", "chevron-back"],
+  bell: ["bell", "notifications-outline"],
   block: ["hand.raised", "hand-left-outline"],
   camera: ["camera", "camera-outline"],
   chat: ["bubble.left", "chatbubble-outline"],
@@ -84,5 +85,11 @@ export function Icon(props: { color: ColorValue; name: IconName; size?: number; 
     );
   }
   if (props.name === "offline") return <WifiOff color={props.color as string} size={Math.round(size * 1.08)} />;
-  return <Ionicons color={props.color as string} name={glyph} size={Math.round(size * 1.08)} />;
+  const side = Math.round(size * 1.08);
+  // The icon font arrives after the page and is nothing until then: its place is kept, so no text moves.
+  return (
+    <View style={{ minHeight: side, minWidth: side }}>
+      <Ionicons color={props.color as string} name={glyph} size={side} />
+    </View>
+  );
 }

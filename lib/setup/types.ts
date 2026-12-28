@@ -148,7 +148,17 @@ export interface BoardLink {
   scanNetworks(): Promise<ScannedNetwork[]>;
   // setup_local: run without an account. `utcSeconds` sets the board's clock.
   setUpLocally(settings: LocalSettings, utcSeconds: number, confirmDate: boolean): Promise<LocalAck>;
+  // The parts test: starts the board's bench mode and looks at its clock.
+  // `onSignal` hears the button until endTest(). Null: this board has no test now.
+  startTest?(utcSeconds: number, onSignal: (signal: TestSignal) => void): Promise<ClockVerdict | null>;
+  // Back to setup. When the board does not confirm it, the board is restarted.
+  endTest?(): Promise<void>;
 }
+
+// "missing": no clock chip answers. "stopped": it answers, but cannot be set or does not run.
+export type ClockVerdict = "working" | "missing" | "stopped";
+// "open": this board has the test, and it began. "restarted": it started again in the middle of it.
+export type TestSignal = "open" | "press" | "hold" | "restarted";
 
 // --- Flashing ----------------------------------------------------------------
 
@@ -244,6 +254,7 @@ export interface SessionContext {
 // Why a cloud step failed, when the machine must act on it:
 //   signed_out      the sign-in ended (expired or signed out): sign in again;
 //   not_in_account  a set-up board that is not in this account (design 1.2).
+//   board_limit     the account has as many boards as it can have;
 //   not_owner       the habit step's board is not this account's to name (given
 //                   away or removed): trying again cannot help;
 //   session_gone    the habit step's session is gone or not claimed.
@@ -251,7 +262,7 @@ export interface SessionContext {
 //                   board cannot do it yet (old firmware, recipe_engine 0):
 //                   Goal still works.
 // Anything else is a plain Error.
-export type SetupCloudFailure = "signed_out" | "not_in_account" | "not_owner" | "session_gone" | "simple_unsupported";
+export type SetupCloudFailure = "signed_out" | "not_in_account" | "board_limit" | "not_owner" | "session_gone" | "simple_unsupported";
 
 export class SetupCloudError extends Error {
   constructor(
@@ -296,12 +307,12 @@ export interface SetupCloud {
   // A board started over and claimed by the same account: puts its saved habit
   // and days back and finishes the setup. False: nothing saved, name a habit.
   // ask: the board has days of its own; "ask" comes back and nothing is sent.
-  restoreDays?(sessionId: string, options?: { ask?: boolean }): Promise<boolean | "ask">;
+  restoreDays?(sessionId: string, options?: { ask?: boolean }): Promise<boolean | "ask" | "app">;
   // The answer to that: the board's own days stay, the earlier ones are not sent.
   keepDays?(sessionId: string): Promise<void>;
   // update_active_habit_metadata_from_app for the session's claimed board, safe to repeat.
   // `saved`: the mode as the cloud's answer gives it (recipe_id), when it does.
-  saveHabit?(sessionId: string, habit: HabitToSave): Promise<{ deviceId: string; saved?: { weeklyTarget: number | null } }>;
+  saveHabit?(sessionId: string, habit: HabitToSave, dayReset?: string): Promise<{ deviceId: string; saved?: { weeklyTarget: number | null } }>;
   // The newest of these sessions the board has claimed and nobody finished, or null.
   findClaimed?(sessionIds: string[]): Promise<string | null>;
   // earlier: sessions sent to the board before this one. A claim of one of them

@@ -1,13 +1,14 @@
 import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
 import type { ReactNode } from "react";
 import { ActivityIndicator, Pressable, Text, useWindowDimensions, View } from "react-native";
+import { UpdateDot } from "@/components/settings/update-dot";
 import { Icon, type IconName } from "@/components/ui/icon";
 import { theme } from "@/constants/theme";
 import { withAlpha } from "@/lib/color";
 import { isWideWebLayout } from "@/lib/web-layout";
 
 /** A round button in a page's top bar: back, more, edit. */
-export function BarButton({ disabled, icon, label, onPress }: { disabled?: boolean; icon: IconName; label: string; onPress: () => void }) {
+export function BarButton({ disabled, dot, icon, label, onPress }: { disabled?: boolean; /** Something new waits behind it. */ dot?: boolean; icon: IconName; label: string; onPress: () => void }) {
   return (
     <Pressable
       accessibilityLabel={label}
@@ -30,6 +31,11 @@ export function BarButton({ disabled, icon, label, onPress }: { disabled?: boole
       >
         <Icon color={theme.colors.textPrimary} name={icon} size={18} weight="semibold" />
       </GlassView>
+      {dot ? (
+        <View pointerEvents="none" style={{ position: "absolute", top: 2, right: 2 }}>
+          <UpdateDot />
+        </View>
+      ) : null}
     </Pressable>
   );
 }
@@ -86,6 +92,8 @@ export function StudioTitle({ title, action }: { title: string; action?: ReactNo
     <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
       <Text
         accessibilityRole="header"
+        // Large already: beyond this a long word breaks in the middle.
+        maxFontSizeMultiplier={1.6}
         style={{
           color: theme.colors.textPrimary,
           fontSize: 37,

@@ -301,6 +301,8 @@ export type Database = {
           history_era_started_at: string
           id: string
           last_activity_at: string
+          last_check_in_at: string
+          last_check_in_on: string | null
           owner_user_id: string
           updated_at: string
           visibility: Database["public"]["Enums"]["board_visibility"]
@@ -313,6 +315,8 @@ export type Database = {
           history_era_started_at?: string
           id?: string
           last_activity_at?: string
+          last_check_in_at?: string
+          last_check_in_on?: string | null
           owner_user_id: string
           updated_at?: string
           visibility?: Database["public"]["Enums"]["board_visibility"]
@@ -324,6 +328,8 @@ export type Database = {
           history_era_started_at?: string
           id?: string
           last_activity_at?: string
+          last_check_in_at?: string
+          last_check_in_on?: string | null
           owner_user_id?: string
           updated_at?: string
           visibility?: Database["public"]["Enums"]["board_visibility"]
@@ -1241,6 +1247,7 @@ export type Database = {
             audio_volume_percent: number
             board_id: string | null
             brightness: number
+            case_color: string | null
             created_at: string
             day_reset_time: string
             device_auth_token_hash: string | null
@@ -1614,6 +1621,7 @@ export type Database = {
           audio_volume_percent: number
           board_id: string | null
           brightness: number
+          case_color: string | null
           created_at: string
           day_reset_time: string
           device_auth_token_hash: string | null
@@ -1624,6 +1632,7 @@ export type Database = {
           hardware_profile: string
           hardware_uid: string
           id: string
+          in_app: boolean
           last_factory_reset_at: string | null
           last_runtime_revision: number
           last_seen_at: string | null
@@ -1665,6 +1674,7 @@ export type Database = {
           audio_volume_percent?: number
           board_id?: string | null
           brightness?: number
+          case_color?: string | null
           created_at?: string
           day_reset_time?: string
           device_auth_token_hash?: string | null
@@ -1675,6 +1685,7 @@ export type Database = {
           hardware_profile?: string
           hardware_uid: string
           id?: string
+          in_app?: boolean
           last_factory_reset_at?: string | null
           last_runtime_revision?: number
           last_seen_at?: string | null
@@ -1715,6 +1726,7 @@ export type Database = {
           audio_volume_percent?: number
           board_id?: string | null
           brightness?: number
+          case_color?: string | null
           created_at?: string
           day_reset_time?: string
           device_auth_token_hash?: string | null
@@ -1725,6 +1737,7 @@ export type Database = {
           hardware_profile?: string
           hardware_uid?: string
           id?: string
+          in_app?: boolean
           last_factory_reset_at?: string | null
           last_runtime_revision?: number
           last_seen_at?: string | null
@@ -2795,6 +2808,7 @@ export type Database = {
           audio_volume_percent: number
           board_id: string | null
           brightness: number
+          case_color: string | null
           created_at: string
           day_reset_time: string
           device_auth_token_hash: string | null
@@ -3074,6 +3088,7 @@ export type Database = {
           audio_volume_percent: number
           board_id: string | null
           brightness: number
+          case_color: string | null
           created_at: string
           day_reset_time: string
           device_auth_token_hash: string | null
@@ -3140,6 +3155,7 @@ export type Database = {
           audio_volume_percent: number
           board_id: string | null
           brightness: number
+          case_color: string | null
           created_at: string
           day_reset_time: string
           device_auth_token_hash: string | null
@@ -3520,6 +3536,7 @@ export type Database = {
           audio_volume_percent: number
           board_id: string | null
           brightness: number
+          case_color: string | null
           created_at: string
           day_reset_time: string
           device_auth_token_hash: string | null
@@ -3634,6 +3651,7 @@ export type Database = {
           audio_volume_percent: number
           board_id: string | null
           brightness: number
+          case_color: string | null
           created_at: string
           day_reset_time: string
           device_auth_token_hash: string | null
@@ -3726,6 +3744,7 @@ export type Database = {
           audio_volume_percent: number
           board_id: string | null
           brightness: number
+          case_color: string | null
           created_at: string
           day_reset_time: string
           device_auth_token_hash: string | null
@@ -3780,11 +3799,17 @@ export type Database = {
         Returns: boolean
       }
       follow_person: { Args: { p_user_id: string }; Returns: Json }
+      forget_notification_phone: {
+        Args: { p_token: string }
+        Returns: undefined
+      }
       forget_device_identity_from_app: {
         Args: { p_device_id: string }
         Returns: Json
       }
       generate_share_code: { Args: { p_length?: number }; Returns: string }
+      get_automatic_updates: { Args: { p_device_id: string }; Returns: boolean }
+      set_automatic_updates: { Args: { p_device_id: string; p_enabled: boolean }; Returns: boolean }
       get_community_person: { Args: { p_handle: string }; Returns: Json }
       get_device_firmware_update_summary: {
         Args: { p_app_version?: string; p_device_id: string }
@@ -3858,6 +3883,7 @@ export type Database = {
         Returns: Json
       }
       keep_board_days_from_app: { Args: { p_device_id: string }; Returns: Json }
+      keep_habit_in_app: { Args: { p_device_id: string }; Returns: Json }
       leave_community: { Args: Record<PropertyKey, never>; Returns: Json }
       leave_shared_board: {
         Args: { p_device_id: string; p_membership_id: string }
@@ -3930,6 +3956,7 @@ export type Database = {
           habit_name: string
           handle: string
           is_following: boolean
+          is_new: boolean
           last_activity_at: string
           owner_user_id: string
           palette_custom: Json
@@ -4174,6 +4201,7 @@ export type Database = {
           audio_volume_percent: number
           board_id: string | null
           brightness: number
+          case_color: string | null
           created_at: string
           day_reset_time: string
           device_auth_token_hash: string | null
@@ -4278,6 +4306,7 @@ export type Database = {
           audio_volume_percent: number
           board_id: string | null
           brightness: number
+          case_color: string | null
           created_at: string
           day_reset_time: string
           device_auth_token_hash: string | null
@@ -4604,6 +4633,30 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      get_notification_choices: {
+        Args: never
+        Returns: Json
+      }
+      register_notification_phone: {
+        Args: { p_app: string; p_sandbox: boolean; p_timezone: string; p_token: string }
+        Returns: undefined
+      }
+      cheer_people: {
+        Args: { p_days?: string[]; p_user_ids: string[] }
+        Returns: Json
+      }
+      get_cheers: {
+        Args: never
+        Returns: Json
+      }
+      see_cheers: {
+        Args: { p_ids: string[] }
+        Returns: undefined
+      }
+      set_notification_choices: {
+        Args: { p_checkins: boolean; p_cheer: boolean; p_followers: boolean; p_people: boolean; p_restart: boolean; p_week: boolean }
+        Returns: undefined
+      }
       register_factory_device: {
         Args: {
           p_device_auth_token: string
@@ -4628,6 +4681,7 @@ export type Database = {
           audio_volume_percent: number
           board_id: string | null
           brightness: number
+          case_color: string | null
           created_at: string
           day_reset_time: string
           device_auth_token_hash: string | null
@@ -4728,6 +4782,7 @@ export type Database = {
           audio_volume_percent: number
           board_id: string | null
           brightness: number
+          case_color: string | null
           created_at: string
           day_reset_time: string
           device_auth_token_hash: string | null
@@ -4909,6 +4964,19 @@ export type Database = {
         Args: { p_device_id: string; p_request_id?: string }
         Returns: Json
       }
+      move_app_habit_to_board: {
+        Args: {
+          p_replaces_days?: boolean
+          p_request_id?: string
+          p_source_board_id: string
+          p_target_device_id: string
+        }
+        Returns: Json
+      }
+      show_app_habit: {
+        Args: { p_device_id: string; p_display_name?: string }
+        Returns: Json
+      }
       restore_owned_board_to_device_from_app: {
         Args: {
           p_request_id?: string
@@ -5028,6 +5096,7 @@ export type Database = {
         Args: { p_board_id: string; p_enabled: boolean }
         Returns: Json
       }
+      set_case_color: { Args: { p_color: string; p_device_id: string }; Returns: string }
       set_board_visibility: {
         Args: {
           p_device_id: string
@@ -5149,6 +5218,16 @@ export type Database = {
               isSetofReturn: false
             }
           }
+      start_app_habit: {
+        Args: {
+          p_daily_minimum?: string
+          p_name: string
+          p_palette_preset?: string
+          p_timezone: string
+          p_weekly_target?: number
+        }
+        Returns: Json
+      }
       store_device_auth_token_hash: {
         Args: { p_device_id: string; p_token_hash: string }
         Returns: undefined

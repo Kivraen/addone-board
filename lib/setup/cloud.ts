@@ -3,7 +3,8 @@
 // app could later give it supabase-js. No React, no Supabase SDK here.
 //
 // Calls, in the order the machine asks for them:
-//   createSession  recovery only: devices?hardware_uid=eq.<uid> (owner-only RLS)
+//   createSession  recovery: devices?hardware_uid=eq.<uid> (owner-only RLS)
+//                  a new board: devices (own rows), for the limit of boards
 //                  rpc create_device_onboarding_session
 //   ownsBoard      devices?hardware_uid=eq.<uid> (owner-only RLS), before an erase
 //   bind           rpc bind_device_onboarding_session, through runSessionBindLoop
@@ -26,7 +27,10 @@
 //   restoreDays    device_onboarding_sessions?id=eq.<id>, then devices?id=eq.<id>:
 //                  recovery_state "recovering" (started over, same account, a
 //                  backup exists) means rpc restore_current_board_to_device_from_app
-//                  and complete_device_onboarding_session, with no habit step
+//                  and complete_device_onboarding_session, with no habit step.
+//                  A new, empty board of someone who started a habit in the app
+//                  takes that habit: devices?in_app=is.true, then rpc
+//                  move_app_habit_to_board, which refuses a board with days
 //   keepDays       the same reads, then rpc keep_board_days_from_app: a board
 //                  started over and used without an account keeps its own days
 //   saveHabit      device_onboarding_sessions?id=eq.<id> for the board's id, then
@@ -51,9 +55,11 @@
 //
 // The claim token is returned to the machine and never logged.
 
+import { parseDayLog } from "../board-recipe";
 import { claimedSessionShouldHideDevice, normalizeDeviceOnboardingFlowKind } from "../device-onboarding-session";
 import { runSessionBindLoop } from "../device-session-binding";
 import { resolvePhoneTimezoneForDevice } from "../device-timezone";
+import { BOARD_CAP_MESSAGE, MAX_OWNED_BOARDS } from "../owned-boards";
 import { SetupCloudError } from "./types";
 import type { HabitToSave, SessionContext, SessionStatus, SetupCloud, SetupFlowKind, UnfinishedSetup } from "./types";
 
@@ -83,6 +89,11 @@ export interface SetupCloudOptions {
 }
 
 export const SESSION_POLL_MS = 3_000;
+// How long a new board gets for its first report, as in the app (app/(app)/onboarding/index.tsx).
+const FIRST_REPORT_WAIT_MS = 20_000;
+const FIRST_REPORT_POLL_MS = 1_000;
+const MOVE_CHECK_TRIES = 4;
+const MOVE_CHECK_PAUSE_MS = 2_000;
 const DEFAULT_PROFILE = "addone-v1";
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TIME_PATTERN = /^\d{2}:\d{2}(:\d{2})?$/;
@@ -161,6 +172,15 @@ function errorStatus(error: unknown): number | null {
   return isRecord(error) && typeof error.status === "number" ? error.status : null;
 }
 
+// Whether a report shows a done day: in the 21 weeks, or in the log by date. One that can't be read counts as days.
+function showsDays(report: Record<string, unknown>): boolean {
+  const weeks = report.board_days;
+  if (!Array.isArray(weeks) || weeks.some((week) => !Array.isArray(week) || week.some(Boolean))) return true;
+  if (report.day_log == null) return false;
+  const log = parseDayLog(report.day_log);
+  return !log || Object.values(log.days).some(Boolean);
+}
+
 // The same reading as mapDeviceOnboardingSessionRow in the app's repository:
 // an active session past expires_at counts as expired.
 export function sessionStatusFromRow(row: unknown, nowMs: number): SessionStatus | null {
@@ -184,6 +204,62 @@ export function createSetupCloud(options: SetupCloudOptions): SetupCloud {
   const pollMs = options.pollMs ?? SESSION_POLL_MS;
   const flows = new Map<string, SetupFlowKind>();
   const restored = new Set<string>();
+  const fromApp = new Set<string>();
+
+  // Whether the board reported after it joined, and holds no days. A move replaces what is on it.
+  const saysItIsEmpty = async (deviceId: string, claimedAt: unknown) => {
+    const joined = typeof claimedAt === "string" ? Date.parse(claimedAt) : NaN;
+    if (!Number.isFinite(joined)) return false;
+    for (let waited = 0; ; waited += FIRST_REPORT_POLL_MS) {
+      const report = (await backend.select("device_runtime_snapshots", {
+        device_id: `eq.${deviceId}`,
+        limit: "1",
+        order: "created_at.desc",
+        select: "board_days,created_at,day_log",
+      }))[0];
+      if (isRecord(report) && typeof report.created_at === "string" && Date.parse(report.created_at) > joined) {
+        return !showsDays(report);
+      }
+      if (waited >= FIRST_REPORT_WAIT_MS) return false;
+      await sleep(FIRST_REPORT_POLL_MS);
+    }
+  };
+
+  // After an answer that got lost, the connection may need a moment to come back.
+  const carriesHabit = async (deviceId: string, boardId: string) => {
+    for (let tries = 1; ; tries += 1) {
+      try {
+        const board = (await backend.select("devices", { id: `in.(${deviceId})`, select: "board_id" }))[0];
+        return isRecord(board) && board.board_id === boardId;
+      } catch (error) {
+        if (!backend.isSignedIn() || tries === MOVE_CHECK_TRIES) throw error;
+        await sleep(MOVE_CHECK_PAUSE_MS);
+      }
+    }
+  };
+
+  // The habit someone started in the app moves onto their new board. When it
+  // can't, setup goes on as for any board, and the app offers it again.
+  const takeAppHabit = async (deviceId: string, claimedAt: unknown) => {
+    try {
+      const habit = (await backend.select("devices", { in_app: "is.true", limit: "1", select: "board_id" }))[0];
+      if (!isRecord(habit) || typeof habit.board_id !== "string") return false;
+      if (!(await saysItIsEmpty(deviceId, claimedAt))) return false;
+      const boardId = habit.board_id;
+      try {
+        await backend.rpc("move_app_habit_to_board", { p_replaces_days: false, p_request_id: crypto.randomUUID(), p_source_board_id: boardId, p_target_device_id: deviceId });
+      } catch (error) {
+        if (!backend.isSignedIn()) throw error;
+        // Only the answer may have been lost: then the board carries the habit, and there is nothing left to name.
+        if (!(await carriesHabit(deviceId, boardId))) throw error;
+      }
+      return true;
+    } catch (error) {
+      if (!backend.isSignedIn()) throw error;
+      log("app_habit_not_moved");
+      return false;
+    }
+  };
 
   const requireSignIn = () => {
     if (!backend.isSignedIn()) throw new SetupCloudError("signed_out", "Sign in again.");
@@ -196,6 +272,20 @@ export function createSetupCloud(options: SetupCloudOptions): SetupCloud {
     } catch (error) {
       if (!backend.isSignedIn() || errorStatus(error) === 401) throw new SetupCloudError("signed_out", "Sign in again.");
       throw error;
+    }
+  }
+
+  // Said before the Wi-Fi step: the cloud itself refuses only once the board is online.
+  // A board that is in the account already is not one more. Without an answer the cloud decides.
+  async function isAtBoardLimit(hardwareUid: string | null): Promise<boolean> {
+    try {
+      const rows = await backend.select("devices", { select: "id,hardware_uid" });
+      // A habit in the app has no board.
+      const boards = rows.filter((row) => isRecord(row) && !String(row.hardware_uid).startsWith("app-habit:"));
+      return boards.length >= MAX_OWNED_BOARDS && !boards.some((row) => isRecord(row) && row.hardware_uid === hardwareUid);
+    } catch (error) {
+      log("board_count_failed", { status: errorStatus(error) });
+      return false;
     }
   }
 
@@ -247,6 +337,8 @@ export function createSetupCloud(options: SetupCloudOptions): SetupCloud {
           if (typeof device.day_reset_time === "string" && TIME_PATTERN.test(device.day_reset_time)) {
             dayResetTime = device.day_reset_time.length === 5 ? `${device.day_reset_time}:00` : device.day_reset_time;
           }
+        } else if (await isAtBoardLimit(context.hardwareUid ?? null)) {
+          throw new SetupCloudError("board_limit", BOARD_CAP_MESSAGE);
         }
         const data = await backend.rpc("create_device_onboarding_session", {
           p_bootstrap_day_reset_time: dayResetTime,
@@ -339,11 +431,19 @@ export function createSetupCloud(options: SetupCloudOptions): SetupCloud {
 
     async restoreDays(sessionId: string, { ask = false }: { ask?: boolean } = {}) {
       return guarded(async () => {
-        const session = (await backend.select("device_onboarding_sessions", { id: `eq.${sessionId}`, select: "device_id,status" }))[0];
+        const session = (await backend.select("device_onboarding_sessions", { id: `eq.${sessionId}`, select: "claimed_at,device_id,status" }))[0];
         if (!isRecord(session) || session.status !== "claimed" || typeof session.device_id !== "string") return false;
         if (!restored.has(sessionId)) {
           const device = (await backend.select("devices", { id: `in.(${session.device_id})`, select: "id,recovery_state" }))[0];
-          if (!isRecord(device) || device.recovery_state !== "recovering") return false;
+          if (!isRecord(device) || device.recovery_state !== "recovering") {
+            // A board that has days of its own, or may have, keeps them: the app asks.
+            if (ask || !(await takeAppHabit(session.device_id, session.claimed_at))) return false;
+            fromApp.add(sessionId);
+            restored.add(sessionId);
+            await backend.rpc("complete_device_onboarding_session", { p_session_id: sessionId });
+            log("app_habit_moved");
+            return "app" as const;
+          }
           if (ask) return "ask" as const;
           try {
             await backend.rpc("restore_current_board_to_device_from_app", { p_device_id: session.device_id, p_request_id: crypto.randomUUID() });
@@ -355,7 +455,7 @@ export function createSetupCloud(options: SetupCloudOptions): SetupCloud {
         }
         await backend.rpc("complete_device_onboarding_session", { p_session_id: sessionId });
         log("days_restored");
-        return true;
+        return fromApp.has(sessionId) ? ("app" as const) : true;
       });
     },
 
@@ -372,7 +472,7 @@ export function createSetupCloud(options: SetupCloudOptions): SetupCloud {
       });
     },
 
-    async saveHabit(sessionId: string, habit: HabitToSave) {
+    async saveHabit(sessionId: string, habit: HabitToSave, dayReset?: string) {
       return guarded(async () => {
         const rows = await backend.select("device_onboarding_sessions", {
           id: `eq.${sessionId}`,
@@ -400,6 +500,8 @@ export function createSetupCloud(options: SetupCloudOptions): SetupCloud {
             // the board's current mode, so Goal needs it said. The cloud never
             // forwards recipe_id to the board.
             p_settings_patch: {
+              // A board that ran on its own keeps the start of its day.
+              ...(dayReset ? { day_reset_time: `${dayReset}:00` } : {}),
               recipe_id: habit.weeklyTarget === null ? "simple" : "weekly_goal",
               timezone: boardTimezone(options.timezone?.() ?? null, new Date(now())),
             },

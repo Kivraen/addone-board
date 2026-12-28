@@ -28,7 +28,7 @@ export function DeviceTimezonePicker({
   value,
 }: {
   /** Which zones are offered depends on the board's firmware. */
-  board: { knowsTimeZones?: boolean };
+  board: { inApp?: boolean; knowsTimeZones?: boolean };
   disabled?: boolean;
   errorText?: string | null;
   onChange: (value: string) => void;
@@ -64,7 +64,7 @@ export function DeviceTimezonePicker({
   return (
     <>
       <SettingsGroup
-        footer={errorText ?? currentStatus.warning ?? (phoneResolution.usesFallback ? phoneNote : "The board starts a new day by this clock.")}
+        footer={errorText ?? currentStatus.warning ?? (phoneResolution.usesFallback ? phoneNote : board.inApp ? "A new day starts by this clock." : "The board starts a new day by this clock.")}
         title="Time zone"
       >
         <SettingsRow onPress={disabled ? undefined : () => setIsVisible(true)} title={currentStatus.label} />

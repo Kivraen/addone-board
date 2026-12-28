@@ -5,9 +5,12 @@
 import { memo, type ReactNode, useMemo } from "react";
 import { Text, View } from "react-native";
 
+import { CheerButton } from "@/components/cheers/cheer-button";
 import { theme } from "@/constants/theme";
+import { useCheers } from "@/hooks/use-cheers";
 import { buildBoardCells, getMergedPalette } from "@/lib/board";
 import { boardStatsForMode, type BoardStats } from "@/lib/board-stats";
+import { hasCheered } from "@/lib/cheers";
 import { communityBoardEntity, keptUp } from "@/lib/community/board-entity";
 import { quietBoardText } from "@/lib/community/rules";
 import { checkedInToday } from "@/lib/community/today";
@@ -51,31 +54,62 @@ export function BoardMetrics({ stats }: { stats: BoardStats }) {
 
 const EMPTY_CELLS: PixelCellState[][] = Array.from({ length: 8 }, () => Array.from({ length: 21 }, () => "future"));
 
+function lightsOf(board: CommunityBoard) {
+  const entity = communityBoardEntity(board);
+  return {
+    entity,
+    cells: entity ? buildBoardCells(entity) : EMPTY_CELLS,
+    habit: board.habitName ?? "",
+    palette: getMergedPalette(entity?.paletteId ?? "classic", entity?.customPalette),
+  };
+}
+
+function PersonCheer({ board, day }: { board: CommunityBoard; day: string }) {
+  const { cheers } = useCheers();
+  if (!cheers.available) return null;
+  return <CheerButton cheered={hasCheered(cheers, board.ownerUserId, day)} day={day} name={board.displayName} userId={board.ownerUserId} />;
+}
+
+const NO_OTHERS: CommunityBoard[] = [];
+
 export const CommunityBoardCard = memo(function CommunityBoardCard(props: {
   board: CommunityBoard;
+  /** The person's other boards, beside this one on the card. */
+  others?: CommunityBoard[];
   onOpenPerson?: () => void;
+  /** Far down the list: its "New" mark stands still. */
+  isCalm?: boolean;
   action?: ReactNode;
   /** On the person's own page: the board as large as Home, without who it is. */
   onPersonPage?: boolean;
+  /** I follow this person: their page offers a cheer. */
+  isFollowed?: boolean;
 }) {
   const { board } = props;
-  const entity = useMemo(() => communityBoardEntity(board), [board]);
-  const cells = useMemo(() => (entity ? buildBoardCells(entity) : EMPTY_CELLS), [entity]);
-  const palette = useMemo(() => getMergedPalette(entity?.paletteId ?? "classic", entity?.customPalette), [entity]);
-  const stats = useMemo(() => (entity ? boardStatsForMode(entity) : null), [entity]);
-  const shown = { cells, habit: board.habitName ?? "", palette, stats };
-  const quiet = entity ? quietBoardText(board.lastActivityAt) : null;
+  const { isCalm, onPersonPage, others = NO_OTHERS } = props;
+  const { entity, ...shown } = useMemo(() => lightsOf(board), [board]);
+  const stats = useMemo(() => (onPersonPage && entity ? boardStatsForMode(entity) : null), [entity, onPersonPage]);
+  const boards = useMemo(
+    () =>
+      [board, ...others].map((theirs) => {
+        const { entity: read, ...lights } = lightsOf(theirs);
+        return { ...lights, id: theirs.boardId, isNew: theirs.isNew && isCalm ? ("still" as const) : theirs.isNew, keptUp: read ? keptUp(read) : null };
+      }),
+    [board, isCalm, others],
+  );
 
-  if (props.onPersonPage) {
-    return <PersonHero {...shown} done={entity && !quiet ? checkedInToday(entity) : undefined} note={entity ? quiet : "Nothing on this board yet."} />;
+  if (onPersonPage) {
+    const quiet = entity ? quietBoardText(board.lastActivityAt) : null;
+    const done = entity && !quiet ? checkedInToday(entity) : undefined;
+    const day = done && props.isFollowed ? entity?.logicalToday : undefined;
+    return <PersonHero {...shown} cheer={day ? <PersonCheer board={board} day={day} /> : null} stats={stats} done={done} note={entity ? quiet : "Nothing on this board yet."} />;
   }
   return (
     <MeetCard
-      {...shown}
       action={props.action}
       avatarUrl={board.avatarUrl}
+      boards={boards}
       handle={board.handle}
-      keptUp={entity ? keptUp(entity) : null}
       name={board.displayName}
       onOpen={props.onOpenPerson}
     />

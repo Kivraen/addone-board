@@ -72,6 +72,21 @@ void clockChip() {
   check(keeper.due(later) && keeper.compare(later, 1000, false, 1010) == Step::FollowChip, "an old one does not");
 }
 
+void refusingChip() {
+  using Step = ClockKeeper::Step;
+  ClockKeeper keeper;
+  const uint32_t t = ClockKeeper::kCompareMs;
+  keeper.serverAnswered(0);
+  check(keeper.due(1) && keeper.compare(1, 1000, false, 5) == Step::SetChip, "the chip gets the server's time");
+  keeper.chipRefused();
+  check(!keeper.due(2), "a chip that did not take it is left alone");
+  check(keeper.due(1 + t), "until the next comparison");
+  const uint32_t later = 3 * ClockKeeper::kServerTimeMs;
+  check(keeper.due(later) && keeper.compare(later, 1000, false, 1100) == Step::SetChip, "and it is never followed");
+  keeper.serverAnswered(later + 1);
+  check(keeper.due(later + 1), "a new answer goes to it at once");
+}
+
 std::string dateOf(int32_t day) {
   char text[11];
   DayLog::formatDate(day, text);
@@ -143,6 +158,7 @@ void refusals() {
 
 int main(int argc, char** argv) {
   clockChip();
+  refusingChip();
   if (argc < 2) {
     std::printf("usage: %s <tests/fixtures>\n", argv[0]);
     return 2;

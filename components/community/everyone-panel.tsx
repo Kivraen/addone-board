@@ -15,7 +15,7 @@ import { useBoardSearch, useEveryone } from "@/hooks/use-community";
 import { withAlpha } from "@/lib/color";
 import { personRoute } from "@/lib/community/links";
 import { BOARD_SEARCH_MAX, searchText } from "@/lib/community/rules";
-import { toMeet } from "@/lib/community/today";
+import { boardsOnCard, onePerOwner, toMeet } from "@/lib/community/today";
 import type { CommunityBoard } from "@/lib/community/types";
 import { triggerNavigationHaptic } from "@/lib/haptics";
 
@@ -28,20 +28,34 @@ import { EveryoneLoading } from "./people-loading";
 const SEARCH_AFTER_MS = 400;
 /** Fewer new people than this, and the next page is read without being asked. */
 const ENOUGH = 4;
+/** So many cards at the top may move. */
+const LIVELY = 6;
 /** The list waits for them, but not past this many boards read. */
 const WAIT_UP_TO = 60;
 // The whole field shows the focus; the browser would frame the text alone.
 const NO_OUTLINE = Platform.OS === "web" ? ({ outlineStyle: "none" } as unknown as TextStyle) : null;
 
-function BoardList({ boards }: { boards: CommunityBoard[] }) {
+/** One card for each person, the board they used last in front. `boards` holds all of theirs that were read. */
+function PeopleList({ boards, people }: { boards: CommunityBoard[]; people: CommunityBoard[] }) {
   const router = useRouter();
+  // The boards of each card, in the order it showed them.
+  const before = useRef(new Map<string, string[]>());
+  const cards = useMemo(
+    () =>
+      people.map((first) => {
+        const theirs = boardsOnCard(first, boards, before.current.get(first.ownerUserId) ?? []);
+        before.current.set(first.ownerUserId, theirs.map((board) => board.boardId));
+        return theirs;
+      }),
+    [boards, people],
+  );
   return (
     <BoardGrid>
-      {boards.map((board) => (
+      {cards.map(([board, ...others], index) => (
         <CommunityBoardCard
           action={
             <FollowButton
-              boardCount={boards.filter((other) => other.ownerUserId === board.ownerUserId && !other.isFollowing).length}
+              boardCount={[board, ...others].filter((theirs) => !theirs.isFollowing).length}
               compact
               isFollowing={board.isFollowing}
               name={board.displayName}
@@ -49,7 +63,8 @@ function BoardList({ boards }: { boards: CommunityBoard[] }) {
             />
           }
           board={board}
-          key={board.boardId}
+          isCalm={index >= LIVELY}
+          key={board.ownerUserId}
           onOpenPerson={
             board.handle
               ? () => {
@@ -60,6 +75,7 @@ function BoardList({ boards }: { boards: CommunityBoard[] }) {
                 }
               : undefined
           }
+          others={others}
         />
       ))}
     </BoardGrid>
@@ -123,7 +139,7 @@ function Found({ query, search }: { query: string; search: ReturnType<typeof use
   if (search.boards.length === 0) {
     return <StateCard body="Check the spelling. Hidden boards don’t show up in search." icon="search" title={`Nobody found for “${query}”`} />;
   }
-  return <BoardList boards={search.boards} />;
+  return <PeopleList boards={search.boards} key={query} people={onePerOwner(search.boards)} />;
 }
 
 function AllBoards() {
@@ -133,14 +149,16 @@ function AllBoards() {
   // Followed from here, a person stays in place until this list opens again.
   const before = useRef<string[]>([]);
   const people = useMemo(() => {
-    const list = toMeet(everyone.boards, before.current);
+    const list = onePerOwner(toMeet(everyone.boards, before.current));
     before.current = list.map((board) => board.boardId);
     return list;
   }, [everyone.boards]);
 
-  // The server lists who I follow first: read on until there is someone new.
+  // The server lists who I follow first, and a page can hold only more boards of
+  // people already here: read on until there is someone new.
   const { hasMore, isFetchingMore, loadMore, loadMoreProblem } = everyone;
-  const isLooking = people.length < ENOUGH && hasMore && !loadMoreProblem;
+  const [wanted, setWanted] = useState(ENOUGH);
+  const isLooking = people.length < wanted && hasMore && !loadMoreProblem;
   useEffect(() => {
     if (isLooking && !isFetchingMore) loadMore();
   }, [isFetchingMore, isLooking, loadMore]);
@@ -149,32 +167,47 @@ function AllBoards() {
   const [hasShown, setHasShown] = useState(false);
   const isReady = hasShown || (!everyone.isLoading && !(isLooking && (people.length === 0 || everyone.boards.length < WAIT_UP_TO)));
   if (isReady && !hasShown) setHasShown(true);
+
+  const showMore = () => {
+    setWanted(people.length + 1);
+    loadMore();
+  };
   return (
     <Reveal placeholder={<EveryoneLoading />} ready={isReady}>
-      <People everyone={everyone} people={people} />
+      <People everyone={everyone} isLoadingMore={isFetchingMore || isLooking} onShowMore={showMore} people={people} />
     </Reveal>
   );
 }
 
-function People({ everyone, people }: { everyone: ReturnType<typeof useEveryone>; people: CommunityBoard[] }) {
+function People({
+  everyone,
+  isLoadingMore,
+  onShowMore,
+  people,
+}: {
+  everyone: ReturnType<typeof useEveryone>;
+  isLoadingMore: boolean;
+  onShowMore: () => void;
+  people: CommunityBoard[];
+}) {
   if (everyone.problem && (everyone.boards.length === 0 || (people.length === 0 && !everyone.loadMoreProblem))) {
     return <ProblemCard onRetry={() => void everyone.refetch()} problem={everyone.problem} />;
   }
   if (people.length === 0 && !everyone.loadMoreProblem) {
     return everyone.boards.length > 0 ? (
-      <StateCard body="New people show up here once they have logged a day." icon="people" title="You follow everyone" />
+      <StateCard body="New people show up here as soon as they show a board." icon="people" title="You follow everyone" />
     ) : (
-      <StateCard body="Other people’s boards show up here once they have logged a day." icon="grid" title="Nobody else here yet" />
+      <StateCard body="Other people’s boards show up here as soon as they show them." icon="grid" title="Nobody else here yet" />
     );
   }
 
   return (
     <View style={{ gap: 28 }}>
       {everyone.problem && !everyone.loadMoreProblem ? <Notice text={`${everyone.problem.title}. This list may be out of date.`} tone="error" /> : null}
-      <BoardList boards={people} />
+      <PeopleList boards={everyone.boards} people={people} />
       {everyone.loadMoreProblem ? <Notice text={everyone.loadMoreProblem.title} tone="error" /> : null}
       {everyone.hasMore ? (
-        <Button label="Show more" loading={everyone.isFetchingMore} onPress={everyone.loadMore} tone="secondary" />
+        <Button label="Show more" loading={isLoadingMore} onPress={onShowMore} tone="secondary" />
       ) : null}
     </View>
   );

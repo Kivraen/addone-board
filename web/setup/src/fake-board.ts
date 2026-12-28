@@ -23,6 +23,7 @@ import type { FirmwarePart, FirmwareRelease } from "../../../lib/setup/types";
 export const FAKE_SCENARIOS = [
   "fresh", // bare, erased chip: install, erase pre-ticked
   "new_board", // the same with today's firmware: every step, with or without an account (the practice copy starts here)
+  "test_no_clock", // the same, and its test finds no clock chip
   "update", // AddOne board on an older version: update without erase
   "same", // already on this version: nothing to write, reinstall offered
   "own_firmware", // the owner's own build (-mine), lower number: it stays, replacing is a choice
@@ -61,17 +62,30 @@ export const FAKE_SCENARIOS = [
   "old_firmware", // firmware that answers not_available to setup_provision
   "wrong_password_saved", // a set-up board in this account: wrong password, back on its saved network
   "name_refused", // the server refuses the first name to show the board under
+  "username_taken", // somebody has the first @username
+  "username_elsewhere", // a username was chosen in the app while the question was open
+  "username_refused", // no username is allowed
+  "two_boards", // has a name others can see, and an earlier board: asked about both boards
+  "habit_stays_fails", // the same, and the first answer to the question is not saved
+  "habit_stays", // a habit stays in the app beside the new board
+  "shown_before", // answered "Show" before: not asked again
+  "private_before", // answered "Keep private" before: not asked again
+  "show_lost", // the answer is saved, but the page does not hear of it
+  "show_fails", // the answer cannot be saved the first time
   "late_join", // the first tries fail, then the board is claimed and nothing on USB says so
   "claim_deadline", // on the Wi-Fi, but AddOne never confirms it
   "board_stopped", // the attempt ends on the board with no failure first (cancelled elsewhere)
   "busy", // the board is busy the first time (update check, reset, bench test)
   "storage_failed", // the board cannot save the first setup
   "no_networks", // the board's Wi-Fi scan finds nothing: type the name
+  "scan_late", // the board joins its saved Wi-Fi first: no networks, then a refusal, then the list
+  "scan_never", // every scan is refused: type the name
   // The habit step after the claim (practice cloud).
   "name_save_fails", // saving the habit fails the first time: try again
   "finalize_fails", // the habit saves, finishing the setup fails the first time: try again
   "started_over", // a board of this account that was reset: its days come back, no habit step
-  "unfinished_days", // the same, closed at the question which days to keep
+  "app_habit", // a new board of someone who started a habit in the app: it moves over, no habit step
+  "unfinished_days", // started over, closed at the question which days to keep
   "unfinished", // a board in this account whose habit was never named: finish it
   "another_unfinished", // a fresh board, while another board of this account waits for its habit: it must not interrupt
   "no_longer_owned", // an old unfinished board was given away (not offered); this one leaves the account before its habit
@@ -81,6 +95,7 @@ export const FAKE_SCENARIOS = [
   // older firmware as far as this goes: they do not report `standalone`.
   "no_account", // a new board: habit, save, done
   "no_account_again", // already running without an account: change its habit or clock
+  "no_account_back", // runs without an account, was in one before: only its email (any but other@example.com) takes it back
   "no_account_no_clock", // no clock chip: it forgets the time without power
   "no_account_storage_failed", // the board cannot save the first time
   "no_account_wrong_password", // its home Wi-Fi refuses the first password
@@ -108,9 +123,12 @@ const ON_RELEASE: ReadonlySet<string> = new Set([
   "busy",
   "storage_failed",
   "no_networks",
+  "scan_late",
+  "scan_never",
   "name_save_fails",
   "finalize_fails",
   "started_over",
+  "app_habit",
   "unfinished",
   "unfinished_days",
   "another_unfinished",
@@ -119,12 +137,14 @@ const ON_RELEASE: ReadonlySet<string> = new Set([
   "no_simple",
   "no_account",
   "no_account_again",
+  "no_account_back",
   "no_account_no_clock",
   "no_account_date_check",
   "no_account_storage_failed",
   "no_account_wrong_password",
 ]);
-const NO_ACCOUNT: ReadonlySet<string> = new Set(["new_board", "no_account", "no_account_again", "no_account_date_check", "no_account_no_clock", "no_account_storage_failed", "no_account_wrong_password"]);
+// Boards with the button and clock test. The others answer that they have none.
+const HAS_TEST: ReadonlySet<string> = new Set(["new_board", "test_no_clock"]);
 // Boards that are set up (an owner, an operating token, a saved network).
 const SET_UP: ReadonlySet<string> = new Set(["update", "same", "newer", "own_firmware", "other_account", "wrong_password_saved", "unfinished", "unfinished_days"]);
 
@@ -246,6 +266,8 @@ export interface FakeBoard {
   fetchPart(part: FirmwarePart): Promise<Uint8Array>;
   openLoader(port: SerialPortLike): Promise<EspLoader>;
   port: FakeSerialPort;
+  // Its button, pressed and let go. Heard only while the parts are tested.
+  pressButton(): void;
   release: FirmwareRelease;
   requestPort(): Promise<SerialPortLike>;
   readonly scenario: FakeScenario;
@@ -324,6 +346,7 @@ export async function createFakeBoard(options: FakeBoardOptions = {}): Promise<F
   switch (scenario) {
     case "fresh":
     case "new_board":
+    case "test_no_clock":
     case "no_port":
     case "blocked":
     case "port_busy":
@@ -358,7 +381,7 @@ export async function createFakeBoard(options: FakeBoardOptions = {}): Promise<F
     cancels: 0,
     claimed: false,
     commandsReceived: [] as string[],
-    local: (scenario === "no_account_again"
+    local: (scenario === "no_account_again" || scenario === "no_account_back"
       ? { day_reset: "03:00", habit_name: "Read", recipe: "weekly_goal", timezone: "Europe/Paris", weekly_target: 4 }
       : null) as Record<string, unknown> | null,
     homeNetwork: "",
@@ -378,6 +401,9 @@ export async function createFakeBoard(options: FakeBoardOptions = {}): Promise<F
     scans: 0,
     writes: 0,
   };
+
+  // Erasing takes the account, the network and the habit with it.
+  const isSetUp = () => (SET_UP.has(scenario) && world.erased === 0) || world.claimed;
 
   // --- The serial port -------------------------------------------------------------------
   let isOpen = false;
@@ -428,6 +454,9 @@ export async function createFakeBoard(options: FakeBoardOptions = {}): Promise<F
 
   async function boot() {
     world.resets += 1;
+    bench.active = bench.button = false;
+    // As the firmware: it reads commands only after it has said its version.
+    answersFrom = Infinity;
     const token = ++bootToken;
     await emit("ets Jun  8 2016 00:22:57\r\n\r\nrst:0x1 (POWERON_RESET),boot:0x13 (SPI_FAST_FLASH_BOOT)\r\n");
     await emit("configsip: 0, SPIWP:0xee\r\nmode:DIO, clock div:2\r\nload:0x3fff0030,len:1184\r\nentry 0x400805e4\r\n");
@@ -446,13 +475,43 @@ export async function createFakeBoard(options: FakeBoardOptions = {}): Promise<F
       world.identityCreated = true;
       flashState.storage.fill(0x00, 0, 0x60);
     }
-    answersFrom = Date.now() + (options.startMs ?? 0);
     await emit(`AddOne firmware ${flashState.version}\r\n`);
+    answersFrom = Date.now() + (options.startMs ?? 0);
     await emit(noise());
   }
 
   let answersFrom = 0;
   const addOneRunning = () => !inLoader && flashState.app === "addone" && !(scenario === "no_info" && world.writes > 0);
+
+  // The bench mode (FirmwareApp::processFactoryQaCommand_), as far as the page uses it.
+  const bench = { active: false, button: false, rtcSetAt: null as { epoch: number; ms: number } | null };
+  function benchAnswer(cmd: string, parsed: Record<string, unknown>): Record<string, unknown> {
+    const available = HAS_TEST.has(scenario) && !world.claimed && world.local === null;
+    if (cmd === "qa_status") return { ok: true, result: { active: bench.active, available } };
+    if (!available) return { error: "Factory QA access is unavailable on this boot.", ok: false };
+    if (cmd === "qa_exit") {
+      bench.active = bench.button = false;
+      return { ok: true, result: { active: false } };
+    }
+    bench.active = true;
+    const present = scenario !== "test_no_clock";
+    const epoch = bench.rtcSetAt ? bench.rtcSetAt.epoch + Math.floor((Date.now() - bench.rtcSetAt.ms) / 1000) : null;
+    switch (cmd) {
+      case "button_test":
+        bench.button = parsed.enabled !== false;
+        return { ok: true, result: { enabled: bench.button } };
+      case "rtc_status":
+        return { ok: true, result: { lost_power: epoch === null, present, rtc_epoch: epoch } };
+      case "rtc_set":
+        if (!present) return { error: "RTC time could not be written.", ok: false };
+        bench.rtcSetAt = { epoch: Number(parsed.epoch), ms: Date.now() };
+        return { ok: true, result: { rtc_epoch: parsed.epoch } };
+      case "rtc_read":
+        return epoch === null ? { error: "RTC time is not available.", ok: false } : { ok: true, result: { lost_power: false, rtc_epoch: epoch } };
+      default:
+        return { error: "Unsupported QA command.", ok: false };
+    }
+  }
 
   async function answer(line: string) {
     let parsed: Record<string, unknown>;
@@ -466,9 +525,10 @@ export async function createFakeBoard(options: FakeBoardOptions = {}): Promise<F
     world.commandsReceived.push(cmd);
     if (!addOneRunning()) return;
     const early = answersFrom - Date.now();
+    if (early === Infinity) return;
     if (early > 0) await new Promise<void>((resolve) => setTimeout(resolve, early));
-    if (cmd === "qa_status") {
-      await emit(`${JSON.stringify({ cmd, id, ok: true, result: { active: false, available: false }, type: "qa_response" })}\n`);
+    if (cmd.startsWith("qa_") || cmd.startsWith("rtc_") || cmd === "button_test") {
+      await emit(`${JSON.stringify({ cmd, id, type: "qa_response", ...benchAnswer(cmd, parsed) })}\n`);
       return;
     }
     if (!cmd.startsWith("setup_")) return;
@@ -495,12 +555,12 @@ export async function createFakeBoard(options: FakeBoardOptions = {}): Promise<F
       await reply(provision(parsed));
       return;
     }
-    if (cmd === "setup_local" && NO_ACCOUNT.has(scenario)) {
+    if (cmd === "setup_local" && scenario !== "old_firmware") {
       await new Promise((resolve) => setTimeout(resolve, options.saveMs ?? 0));
       await reply(setUpLocally(parsed));
       return;
     }
-    if (cmd === "setup_home" && NO_ACCOUNT.has(scenario)) {
+    if (cmd === "setup_home" && scenario !== "old_firmware") {
       const at = world.homeNetwork ? { address: "192.168.1.23", key: "5d0a97c1e4b86f23a1d47be09c35f682" } : { address: "", key: "" };
       await reply({ ok: true, result: { network: world.homeNetwork, name: "addone-4f2a.local", ...at } });
       return;
@@ -530,21 +590,21 @@ export async function createFakeBoard(options: FakeBoardOptions = {}): Promise<F
       firmware_version: flashState.version,
       hardware_profile: "addone-v1",
       hardware_uid: damaged ? "" : FAKE_UID,
-      has_operating_token: SET_UP.has(scenario) || world.claimed,
+      has_operating_token: isSetUp(),
       identity_env: scenario === "test_id" ? "dev" : "prod",
       identity_scheme: "hmac-sha256-v1",
       identity_state: damaged ? "error" : "ready",
       pending_claim: world.pendingClaim,
       protocol: 1,
       provisioning_state: world.pendingClaim ? "busy" : "ready",
-      ready_for_tracking: SET_UP.has(scenario) || world.claimed,
+      ready_for_tracking: isSetUp(),
       registered: false,
       // As the firmware names its states (firmware_app.cpp stateName): in
       // setup (hotspot or an attempt) until it is set up, then tracking.
-      ...(NO_ACCOUNT.has(scenario)
+      ...(scenario !== "old_firmware" && scenario !== "own_firmware"
         ? { local: world.local, rtc_present: scenario !== "no_account_no_clock", standalone: world.local !== null, time_set: world.local !== null }
         : {}),
-      state: world.local ? "Tracking" : world.pendingClaim || !(SET_UP.has(scenario) || world.claimed) ? "SetupRecovery" : "Tracking",
+      state: world.local ? "Tracking" : world.pendingClaim || !isSetUp() ? "SetupRecovery" : "Tracking",
       wifi_connected: false,
     };
     await emit(`\n${JSON.stringify({ cmd, id, ok: true, result, rx, type: "setup_response" })}\n`);
@@ -591,10 +651,20 @@ export async function createFakeBoard(options: FakeBoardOptions = {}): Promise<F
     { auth_mode: "wpa2", rssi: -82, secure: true, ssid: scenario === "new_board" ? "Neighbour" : "<b>Neighbour</b> & \"Co\"" },
     { auth_mode: "wpa", rssi: -88, secure: true, ssid: "Printer-Setup" },
   ];
+  let scansRefused = 0;
   let lastScan: { at: number; networks: typeof NEARBY } | null = null;
   async function scan(): Promise<Record<string, unknown>> {
     const result = (networks: typeof NEARBY) => ({ ok: true, result: { networks, schema_version: 1, truncated: false } });
     if (lastScan && Date.now() - lastScan.at < 10_000 * speed) return result(lastScan.networks);
+    if (scenario === "scan_late" && scansRefused === 0) {
+      scansRefused += 1;
+      lastScan = { at: Date.now(), networks: [] };
+      return result([]);
+    }
+    if (scenario === "scan_never" || (scenario === "scan_late" && scansRefused === 1)) {
+      scansRefused += 1;
+      return { error: "scan_failed", message: "The board could not scan for Wi-Fi; try again.", ok: false };
+    }
     world.scans += 1;
     await wait(2500);
     // A real board lists each name once; this one keeps the duplicate so the
@@ -651,7 +721,7 @@ export async function createFakeBoard(options: FakeBoardOptions = {}): Promise<F
 
   // What a real board sends once an attempt ended (ProvisioningCore::revert_):
   // back on its saved network, or, with none (a new board), the hotspot.
-  const hasSavedNetwork = () => SET_UP.has(scenario) || world.claimed;
+  const hasSavedNetwork = () => isSetUp();
   async function afterAttempt(reason: string, wifiReason?: number) {
     const extra = wifiReason ? { wifi_reason: wifiReason } : {};
     if (hasSavedNetwork()) await event({ event: "reverted", reason, ...extra });
@@ -857,6 +927,8 @@ export async function createFakeBoard(options: FakeBoardOptions = {}): Promise<F
         await wait(900);
         check();
         world.erased += 1;
+        world.claimed = false;
+        world.local = null;
         flashState.app = null;
         flashState.version = null;
         flashState.table = new Uint8Array(0xc00).fill(0xff);
@@ -944,6 +1016,9 @@ export async function createFakeBoard(options: FakeBoardOptions = {}): Promise<F
     },
     openLoader,
     port,
+    pressButton() {
+      if (bench.active && bench.button) void emit(`${JSON.stringify({ at_ms: 5000, event: "button", kind: "short_press", type: "qa_event" })}\n`);
+    },
     release,
     async requestPort() {
       await wait(400);

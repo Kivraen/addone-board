@@ -7,6 +7,7 @@ import { useDeviceActions, useDevices } from "@/hooks/use-devices";
 import { useFriends } from "@/hooks/use-friends";
 import { getCelebrationPreviewPlaybackMs } from "@/lib/celebration-transitions";
 import { classifyCommunityError } from "@/lib/community/rules";
+import { sanitizeCustomPalette } from "@/lib/device-settings";
 import { showToast } from "@/lib/dialog";
 import { triggerPrimaryActionFailureHaptic, triggerPrimaryActionSuccessHaptic } from "@/lib/haptics";
 import type { CelebrationTransitionSpeed, CelebrationTransitionStyle, SharedBoard } from "@/types/addone";
@@ -65,7 +66,8 @@ export function useBoardReveal() {
         currentWeekStart: board.dateGrid?.[0]?.[0] ?? null,
         dwellSeconds,
         habitStartedOnLocal: board.habitStartedOnLocal,
-        paletteCustom: board.customPalette,
+        // Without the color of their case, which is only for the app.
+        paletteCustom: sanitizeCustomPalette(board.customPalette),
         palettePreset: board.paletteId,
         // A community board has no device id (its id is a board id): send
         // none, so the payload says "preview" as for any other preview.

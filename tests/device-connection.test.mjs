@@ -90,3 +90,10 @@ test("connectionGraceState still turns offline when all activity is stale", () =
 test.after(async () => {
   await cleanup();
 });
+
+test("a habit in the app is never offline for want of a board, and gone once it is being removed", () => {
+  const quiet = { lastSeenAt: null, lastSnapshotAt: isoMsAgo(30 * 86_400_000), lastSyncAt: null };
+  assert.equal(connectionGraceState(quiet), "offline");
+  assert.equal(connectionGraceState({ ...quiet, inApp: true }), "online");
+  assert.equal(connectionGraceState({ ...quiet, accountRemovalState: "pending_device_reset", inApp: true }), "offline");
+});

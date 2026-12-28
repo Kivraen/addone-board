@@ -100,6 +100,14 @@ for (const [sent, kept] of [
   });
 }
 
+test("a message that could not be kept is asked for again, one that is known already is not", async () => {
+  rpcAnswer = { error: { message: "database is away" } };
+  assert.equal((await fromBrevo({ email: "a@example.test", event: "unsubscribed" })).status, 500);
+  rpcAnswer = { data: "user-1" };
+  rows = { "brevo_webhook_events.insert": { error: { code: "23505" } } };
+  assert.equal((await fromBrevo({ email: "a@example.test", event: "unsubscribed" })).status, 200);
+});
+
 test("a delivery that worked or only waits stops nothing, and an unknown message is not kept", async () => {
   await fromBrevo([{ email: "a@example.test", event: "delivered" }, { email: "a@example.test", event: "soft_bounce" }, { email: "a@example.test", event: "opened" }]);
   assert.deepEqual(suppressions(), []);

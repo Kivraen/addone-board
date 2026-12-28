@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 
+import { BoardCase } from "@/components/board/board-case";
 import { BoardPhoto } from "@/components/board/board-photo";
 import { buildBoardCells, getMergedPalette } from "@/lib/board";
 import type { AddOneDevice } from "@/types/addone";
@@ -8,5 +9,9 @@ import type { AddOneDevice } from "@/types/addone";
 export function OwnBoard({ device }: { device: AddOneDevice }) {
   const cells = useMemo(() => buildBoardCells(device), [device]);
   const palette = useMemo(() => getMergedPalette(device.paletteId, device.customPalette), [device]);
-  return <BoardPhoto cells={cells} palette={palette} />;
+  return (
+    <BoardCase device={device}>
+      <BoardPhoto cells={cells} palette={palette} />
+    </BoardCase>
+  );
 }

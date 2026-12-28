@@ -190,11 +190,11 @@ function simpleDemoDevice(device: AddOneDevice): AddOneDevice {
 }
 
 /**
- * The first `count` demo boards (1 to MAX_OWNED_BOARDS). With more than one, the second
+ * The first `count` demo boards (0 to MAX_OWNED_BOARDS; 0 is someone without a board). With more than one, the second
  * board is Simple; the single default board stays the Goal sample App Review has seen.
  */
 export function demoDevicesForCount(count: number, now = new Date()): AddOneDevice[] {
-  const clamped = Math.max(1, Math.min(MAX_OWNED_BOARDS, Math.floor(count) || 1));
+  const clamped = Math.max(0, Math.min(MAX_OWNED_BOARDS, Math.floor(count)));
   return demoBoards
     .slice(0, clamped)
     .map((board) => demoDevice(board, now))
@@ -202,10 +202,26 @@ export function demoDevicesForCount(count: number, now = new Date()): AddOneDevi
     .map((device) => ({ ...device, animationCaps: 1, artCaps: 1 }));
 }
 
+/** A habit started in the app in demo mode: no days yet, no board. */
+export function demoAppHabit(habit: { dailyMinimum: string; habitName: string; weeklyTarget: number | null }, now = new Date()): AddOneDevice {
+  const device: AddOneDevice = {
+    ...demoDevice(
+      { dailyMinimum: habit.dailyMinimum, habitWeeks: 1, id: "app-habit", name: habit.habitName, ownedDaysAgo: 0, paletteId: "classic", weeklyTarget: habit.weeklyTarget ?? 5, weeks: Array.from({ length: 21 }, () => 0) },
+      now,
+    ),
+    // No new animations and no art, as for a real one: those play on a board.
+    inApp: true,
+    knowsTimeZones: true,
+    recipeCaps: 1,
+  };
+  return { ...device, habitStartedOnLocal: device.logicalToday };
+}
+
 /**
  * How many boards demo mode shows. One by default (the demo and the App Review preview stay as
  * they were). `EXPO_PUBLIC_DEMO_BOARD_COUNT` sets another number at build time, and in a web
- * build `?demoBoards=3` in the address overrides it, so one export can show every case.
+ * build `?demoBoards=3` in the address overrides it, so one export can show every case. 0 starts
+ * without a board.
  */
 export function resolveDemoBoardCount(input: { env?: string | null; search?: string | null }): number {
   const fromSearch = input.search ? /(?:^|[?&])demoBoards=(\d+)/.exec(input.search)?.[1] : undefined;
@@ -214,5 +230,5 @@ export function resolveDemoBoardCount(input: { env?: string | null; search?: str
     return 1;
   }
 
-  return Math.max(1, Math.min(MAX_OWNED_BOARDS, raw));
+  return Math.max(0, Math.min(MAX_OWNED_BOARDS, raw));
 }

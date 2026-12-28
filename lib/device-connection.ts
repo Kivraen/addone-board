@@ -9,6 +9,7 @@ export const DEVICE_OFFLINE_CONFIRMATION_MS = DEVICE_HEARTBEAT_INTERVAL_MS + DEV
 type DeviceConnectionTimestamps = Pick<AddOneDevice, "lastSeenAt" | "lastSnapshotAt" | "lastSyncAt">;
 type DeviceConnectionStateInput = Pick<AddOneDevice, "lastSeenAt" | "lastSnapshotAt" | "lastSyncAt"> & {
   accountRemovalState?: AddOneDevice["accountRemovalState"];
+  inApp?: boolean;
 };
 
 export function newestActivityTimestamp(...timestamps: Array<string | null | undefined>) {
@@ -49,6 +50,11 @@ export function connectionGraceState(
 ): "online" | "checking" | "offline" {
   if ((device.accountRemovalState ?? "active") !== "active") {
     return "offline";
+  }
+
+  // No board has to answer for a habit in the app.
+  if (device.inApp) {
+    return "online";
   }
 
   const lastActivityAt = latestConnectionActivityAt(device);

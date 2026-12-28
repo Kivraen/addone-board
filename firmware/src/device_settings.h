@@ -101,7 +101,7 @@ private:
   static RewardTrigger parseRewardTrigger_(const String& input);
   static RewardType parseRewardType_(const String& input);
 
-  bool persist_() const;
+  static bool persist_(const DeviceSettingsState& settings);
   void load_();
 
   DeviceSettingsState settings_{};

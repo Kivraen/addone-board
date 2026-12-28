@@ -45,7 +45,9 @@ export function HistoryWeek({
   refresh: () => void;
   refreshing: boolean;
 }) {
-  const { fontScale } = useWindowDimensions();
+  const { fontScale, width: windowWidth } = useWindowDimensions();
+  // A computer or a tablet with a tall window comes here too, and has nothing to turn.
+  const widen = process.env.EXPO_OS === "web" && windowWidth >= 600 ? "Make the window wider" : "Turn the phone sideways";
   const [boardWidth, setBoardWidth] = useState(0);
   // Wide enough for "Wed" at every text size, so a weekday never breaks in two.
   const weekdayWidth = Math.round(63 * Math.max(1, fontScale / 1.3));
@@ -117,10 +119,10 @@ export function HistoryWeek({
         <SettingsGroup
           footer={
             simple
-              ? "Turn the phone sideways to edit all 21 columns."
+              ? `${widen} to edit all 21 columns.`
               : dates.some((_, row) => isCellBeforeHabitStart(device, row, col))
                 ? "Dimmed days are before your habit started. Tap one to start earlier."
-                : "Turn the phone sideways to edit all 21 weeks."
+                : `${widen} to edit all 21 weeks.`
           }
         >
           {rowDates.map((date, row) => {

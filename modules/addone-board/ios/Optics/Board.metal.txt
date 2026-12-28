@@ -112,6 +112,7 @@ float3 spill(int col,constant uint *weeks) {
 
 fragment float4 illuminate(Surface in [[stage_in]],constant float4 &state [[buffer(0)]],
                            constant uint *weeks [[buffer(1)]],
+                           constant float4 &body [[buffer(2)]],
                            texture2d<float> shell [[texture(0)]],texture2d<float> setPlate [[texture(1)]],
                            texture2d<float> weekly [[texture(2)]],texture2d<float> daily [[texture(3)]]) {
     float3 p=in.point;
@@ -129,6 +130,8 @@ fragment float4 illuminate(Surface in [[stage_in]],constant float4 &state [[buff
             float3 stone=shell.sample(linearSampler,uv-float2(.099,0)).rgb;
             rgb=mix(rgb,stone*(1-contact),mask);
         }
+        // The plain shell holds only light and shadow; the color is the one it was printed in.
+        if(in.part==0) rgb*=mix(float3(1),body.rgb,body.a);
         if(in.part==1 && p.y<-.29) {
             float highlight=scrim(eye,p)-scrim(eye0,p);
             // A second, narrow softbox travels across the front glass.

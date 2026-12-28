@@ -147,12 +147,15 @@ export function ScreenView({
 
 // How much stays free under the field in use, for its hint.
 const FIELD_ROOM = 44;
+// Above a bar with buttons there is less of it.
+const FIELD_ROOM_ABOVE_BAR = 12;
 
 /**
  * iOS keeps only the line being typed above its keyboard. This brings up the whole field and its
- * hint, together with the keyboard, and again when a field of several lines grows.
+ * hint, together with the keyboard, and again when a field of several lines grows. With a bar above
+ * the keyboard the page itself gets shorter, and its own end is the limit.
  */
-function useWholeFieldAboveKeyboard(active: boolean) {
+function useWholeFieldAboveKeyboard(active: boolean, hasBar: boolean) {
   const scroll = useRef<ScrollViewInstance>(null);
   const content = useRef<ViewInstance>(null);
   const offset = useRef(0);
@@ -165,18 +168,21 @@ function useWholeFieldAboveKeyboard(active: boolean) {
     const page = content.current;
     if (!field || !page) return;
     // Measured within the page, so it doesn't matter how far iOS has already scrolled.
-    field.measureLayout(
-      page,
-      (_x, y, _width, height) => {
-        page.measureInWindow((_pageX, pageY) => {
-          const pageTop = pageY + offset.current;
-          const wanted = Math.min(pageTop + y - 100, pageTop + y + height + FIELD_ROOM - top);
-          if (wanted > offset.current + 1) scroll.current?.scrollTo({ animated: true, y: wanted });
-        });
-      },
-      () => undefined,
-    );
-  }, [active]);
+    const revealAbove = (limit: number, room: number) =>
+      field.measureLayout(
+        page,
+        (_x, y, _width, height) => {
+          page.measureInWindow((_pageX, pageY) => {
+            const pageTop = pageY + offset.current;
+            const wanted = Math.min(pageTop + y - 100, pageTop + y + height + room - limit);
+            if (wanted > offset.current + 1) scroll.current?.scrollTo({ animated: true, y: wanted });
+          });
+        },
+        () => undefined,
+      );
+    if (!hasBar) return revealAbove(top, FIELD_ROOM);
+    scroll.current?.measureInWindow((_x, y, _width, height) => revealAbove(y + height, FIELD_ROOM_ABOVE_BAR));
+  }, [active, hasBar]);
 
   useEffect(() => {
     if (!active) return;
@@ -242,7 +248,7 @@ export const ScreenScrollView = forwardRef<ScrollViewInstance, ScreenScrollViewP
   // The page keeps its size and makes room at its end, in step with the keyboard. Only a bar at the
   // bottom has to be lifted above it.
   const liftsForKeyboard = Boolean(footer || bottomOverlay);
-  const { content, offset, reveal, scroll } = useWholeFieldAboveKeyboard(IS_IOS && keepsFieldVisible && !liftsForKeyboard);
+  const { content, offset, reveal, scroll } = useWholeFieldAboveKeyboard(IS_IOS && keepsFieldVisible, liftsForKeyboard);
   useImperativeHandle(ref, () => scroll.current as ScrollViewInstance, [scroll]);
   const shellEdges = scrollsUnderHomeIndicator
     ? (safeAreaEdges ?? DEFAULT_SAFE_AREA_EDGES).filter((edge) => edge !== "bottom")
@@ -275,6 +281,11 @@ export const ScreenScrollView = forwardRef<ScrollViewInstance, ScreenScrollViewP
           onContentSizeChange={(contentWidth, contentHeight) => {
             scrollViewProps.onContentSizeChange?.(contentWidth, contentHeight);
             reveal();
+          }}
+          onLayout={(event) => {
+            scrollViewProps.onLayout?.(event);
+            // The bar was lifted, or grew by a message.
+            if (liftsForKeyboard) reveal();
           }}
           onScroll={(event) => {
             offset.current = event.nativeEvent.contentOffset.y;

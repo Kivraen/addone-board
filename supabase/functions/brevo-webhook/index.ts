@@ -216,8 +216,9 @@ Deno.serve(async (request) => {
     });
   }
 
+  // Only an error makes the mail provider send the message again. A second one of the same changes nothing.
   return jsonResponse({
     count: results.length,
     results,
-  });
+  }, results.some((result) => "error" in result) ? 500 : 200);
 });

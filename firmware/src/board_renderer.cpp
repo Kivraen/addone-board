@@ -4,6 +4,7 @@
 #include <stdlib.h>
 
 #include "config.h"
+#include "led_reboot_guard.h"
 
 namespace {
 const CRGB kRecoveryCenterColor = CRGB(70, 146, 255);
@@ -171,15 +172,19 @@ void BoardRenderer::begin() {
   FastLED.show();
 }
 
+void BoardRenderer::show_() {
+  if (!LedRebootGuard::isDark()) FastLED.show();
+}
+
 void BoardRenderer::playStartupAnimation(uint8_t brightness) {
   clear_();
   FastLED.setBrightness(brightness);
-  FastLED.show();
+  show_();
 
   for (uint8_t index = 0; index < 4; ++index) {
     const RecoveryPixel& pixel = kStartupCheckPixels[index];
     setPixel_(pixel.row, pixel.col, kStartupCheckColors[index]);
-    FastLED.show();
+    show_();
     delay(kStartupPixelDelayMs);
   }
 
@@ -187,12 +192,12 @@ void BoardRenderer::playStartupAnimation(uint8_t brightness) {
 
   for (int level = static_cast<int>(brightness); level >= 0; level -= kStartupFadeStep) {
     FastLED.setBrightness(static_cast<uint8_t>(level));
-    FastLED.show();
+    show_();
     delay(kStartupFadeDelayMs);
   }
 
   clear_();
-  FastLED.show();
+  show_();
 }
 
 void BoardRenderer::clear_() {
@@ -320,7 +325,7 @@ void BoardRenderer::renderResetHoldState(ResetHoldVisualStage stage, uint8_t bri
   }
 
   FastLED.setBrightness(brightness);
-  FastLED.show();
+  show_();
 }
 
 void BoardRenderer::renderQaPattern(QaLedPattern pattern, uint8_t brightness, unsigned long elapsedMs) {
@@ -354,7 +359,7 @@ void BoardRenderer::renderQaPattern(QaLedPattern pattern, uint8_t brightness, un
   }
 
   FastLED.setBrightness(brightness);
-  FastLED.show();
+  show_();
 }
 
 void BoardRenderer::paintLayout_(const uint8_t cells[BoardLayout::kRows][BoardLayout::kCols],
@@ -521,7 +526,7 @@ void BoardRenderer::renderFrame(const BoardFrame& frame, uint8_t brightness) {
   }
 
   FastLED.setBrightness(brightness);
-  FastLED.show();
+  show_();
 }
 
 void BoardRenderer::render(const HabitTracker& tracker, const DeviceSettingsState& settings, const tm* localNow, uint8_t brightness) {
@@ -594,7 +599,7 @@ void BoardRenderer::renderRecoveryState(RecoveryVisualStage stage, uint8_t brigh
   setPixel_(centerRow, centerCol, centerColor);
 
   FastLED.setBrightness(brightness);
-  FastLED.show();
+  show_();
 }
 
 void BoardRenderer::renderPairingState(PairingCore::Display display,
@@ -652,7 +657,7 @@ void BoardRenderer::renderPairingState(PairingCore::Display display,
       break;
   }
   FastLED.setBrightness(brightness);
-  FastLED.show();
+  show_();
 }
 
 void BoardRenderer::renderOnboardingHoldState(bool wifiConnected, uint8_t brightness) {
@@ -663,7 +668,7 @@ void BoardRenderer::renderOnboardingHoldState(bool wifiConnected, uint8_t bright
   }
 
   FastLED.setBrightness(brightness);
-  FastLED.show();
+  show_();
 }
 
 void BoardRenderer::renderTimeErrorState(bool apRunning, bool wifiConnected, uint8_t brightness) {
@@ -685,7 +690,7 @@ void BoardRenderer::renderTimeErrorState(bool apRunning, bool wifiConnected, uin
   }
 
   FastLED.setBrightness(brightness);
-  FastLED.show();
+  show_();
 }
 
 void BoardRenderer::setPixel_(uint8_t row, uint8_t col, const CRGB& color) {

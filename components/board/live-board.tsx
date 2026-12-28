@@ -3,6 +3,7 @@ import { requireNativeView, requireOptionalNativeModule } from "expo";
 import { useEffect, useMemo, useState } from "react";
 import { View, ViewProps } from "react-native";
 
+import { useBoardCase } from "./board-case";
 import { BoardLights, Lights } from "./board-lights";
 import { BoardPhoto } from "./board-photo";
 import type { Frame } from "@/lib/board-art/draw";
@@ -14,7 +15,7 @@ type NativeProps = ViewProps & {
   frameData: number[];
   focused: boolean;
   tilt: boolean;
-  graphite: boolean;
+  caseColor: string | null;
   onUnavailable: () => void;
 };
 
@@ -53,7 +54,9 @@ export function LiveBoard({
   today: TodayPointer;
 }) {
   const focused = useIsFocused() && active;
-  const { tilt, graphite } = useBoardStyle();
+  const tilt = useBoardStyle((state) => state.tilt);
+  const boardCase = useBoardCase();
+  const caseColor = palette.caseColor ?? boardCase;
   const [failed, setFailed] = useState(false);
   const playing = art !== null;
   const [tableLight, setTableLight] = useState(1);
@@ -86,7 +89,7 @@ export function LiveBoard({
         // The lights over it don't tilt along.
         focused={focused && !playing}
         tilt={tilt}
-        graphite={graphite}
+        caseColor={caseColor}
         onUnavailable={() => setFailed(true)}
         style={{ width: "100%", height: "100%" }}
       />

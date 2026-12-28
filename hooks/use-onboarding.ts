@@ -1,9 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useIsFocused } from "expo-router/react-navigation";
+import { useEffect, useRef, useState } from "react";
 
 import { useAuth } from "@/hooks/use-auth";
 import { addOneQueryKeys } from "@/lib/addone-query-keys";
 import { sessionEndsWithin } from "@/lib/device-onboarding-session";
+import { markSetupFinishedInList } from "@/lib/finished-setup";
 import {
   bindDeviceOnboardingSession,
   cancelDeviceOnboardingSession,
@@ -19,7 +21,7 @@ import {
 } from "@/lib/supabase/addone-repository";
 import { useAddOneStore } from "@/store/addone-store";
 import { useAppUiStore } from "@/store/app-ui-store";
-import { DeviceOnboardingFlowKind, DeviceOnboardingSession } from "@/types/addone";
+import { AddOneDevice, DeviceOnboardingFlowKind, DeviceOnboardingSession } from "@/types/addone";
 
 const ONBOARDING_POLL_INTERVAL_MS = 3000;
 const DEMO_ONBOARDING_CLAIM_TOKEN = "demo-claim-token";
@@ -280,6 +282,13 @@ export function useOnboarding(options?: {
     return () => clearTimeout(timeoutId);
   }, [demoDeviceId, demoSession?.status, flowKind, mode]);
 
+  // Only the page in front may change which board is on screen.
+  const isInFront = useRef(false);
+  const isFocused = useIsFocused();
+  useEffect(() => {
+    isInFront.current = isFocused;
+  }, [isFocused]);
+
   useEffect(() => {
     if (session?.status !== "claimed" || !session.deviceId) {
       return;
@@ -299,7 +308,7 @@ export function useOnboarding(options?: {
       });
     }
 
-    setActiveDeviceId(session.deviceId);
+    if (isInFront.current) setActiveDeviceId(session.deviceId);
     ignoreCancelledError(
       () => queryClient.invalidateQueries({ queryKey: addOneQueryKeys.devices(user?.id) }, { cancelRefetch: false }),
       "invalidate devices",
@@ -329,6 +338,8 @@ export function useOnboarding(options?: {
   ]);
 
   const createSessionMutation = useMutation({
+    // Without a connection it fails, and the page says so. Else setup would wait without a word.
+    networkMode: "always",
     mutationFn: async (params?: Parameters<typeof createDeviceOnboardingSession>[0]) => {
       if (mode === "demo") {
         return buildDemoSession({
@@ -476,6 +487,8 @@ export function useOnboarding(options?: {
       }
 
       queryClient.setQueryData(addOneQueryKeys.onboardingSession(nextSession.id), nextSession);
+      // Home must not ask to finish this setup until the next list is here.
+      await markSetupFinishedInList(queryClient, addOneQueryKeys.devices(user?.id), nextSession.id);
       ignoreCancelledError(
         () => queryClient.invalidateQueries({ queryKey: addOneQueryKeys.devices(user?.id) }, { cancelRefetch: false }),
         "invalidate devices",

@@ -1,4 +1,4 @@
-// Who sees this board: everyone, or only the people I follow. Next to it, who
+// Who sees this board, or this habit without one: everyone, or only the people I follow. Next to it, who
 // follows the board now, and whether it plays friends' flashes.
 
 import { useState } from "react";
@@ -7,7 +7,7 @@ import { View } from "react-native";
 import { useRoutedDevice } from "@/components/devices/device-route-context";
 import { useBoardChoice, useBoardFlash, useBoardVisibility, useCommunityActions, useCommunityMe, useFollowers } from "@/hooks/use-community";
 import { deviceSettingsPath } from "@/lib/device-routes";
-import { BOARD_FLASH_COPY, classifyCommunityError, isShown, SHOW_BOARD_COPY } from "@/lib/community/rules";
+import { BOARD_FLASH_COPY, classifyCommunityError, isShown, SHOW_BOARD_COPY, SHOW_HABIT_COPY, whoSeesTitle } from "@/lib/community/rules";
 import { askFirst } from "@/lib/dialog";
 import { triggerPrimaryActionFailureHaptic, triggerPrimaryActionSuccessHaptic } from "@/lib/haptics";
 
@@ -26,6 +26,8 @@ export function BoardVisibilityScreen() {
   const { removeAllFollowers, setBoardFlash, setVisibility } = useCommunityActions();
   const [problemText, setProblemText] = useState<string | null>(null);
 
+  const thing = device.inApp ? "habit" : "board";
+  const copy = device.inApp ? SHOW_HABIT_COPY : SHOW_BOARD_COPY;
   const info = visibility.byDeviceId[device.id];
   const shown = isShown(info?.visibility);
   const boardId = info?.boardId ?? null;
@@ -49,7 +51,7 @@ export function BoardVisibilityScreen() {
       board={me?.available ? <OwnBoard device={device} /> : undefined}
       boardOnPhone={false}
       fallbackHref={deviceSettingsPath(device.id)}
-      title="Who sees this board"
+      title={whoSeesTitle(device)}
     >
       {loadingMe || visibility.isLoading ? (
         <LoadingCard label="Loading…" />
@@ -67,16 +69,17 @@ export function BoardVisibilityScreen() {
         <>
           <Body>{device.name}</Body>
           {me.status === "suspended" ? (
-            <Notice text="Showing your boards is paused, so this board stays hidden." tone="info" />
-          ) : !me.joined && choice ? (
-            // The first "show" may need a name, so it is asked the same way as on People.
+            <Notice text={`Showing your boards is paused, so this ${thing} stays hidden.`} tone="info" />
+          ) : choice && (!me.joined || (!device.inApp && !choice.answered && !shown)) ? (
+            // The first "show" may need a name, so it is asked the same way as on People. Also of someone
+            // who has shown only a habit so far: with a switch here, People would ask once more.
             <ShowBoardQuestion choice={choice} settingsOf={device} />
           ) : (
             <SwitchRow
-              body={shown ? SHOW_BOARD_COPY.shown : SHOW_BOARD_COPY.hidden}
+              body={shown ? copy.shown : copy.hidden}
               disabled={setVisibility.isPending || !me.joined}
               onChange={(value) => void run(() => setVisibility.mutateAsync({ deviceId: device.id, visibility: value ? "public" : "private" }))}
-              title={SHOW_BOARD_COPY.title}
+              title={copy.title}
               value={setVisibility.isPending ? setVisibility.variables?.visibility === "public" : shown}
             />
           )}
@@ -86,7 +89,7 @@ export function BoardVisibilityScreen() {
           {followerCount > 0 ? (
             <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
               <View style={{ flex: 1 }}>
-                <Body>{followerCount === 1 ? "1 person follows this board." : `${followerCount} people follow this board.`}</Body>
+                <Body>{followerCount === 1 ? `1 person follows this ${thing}.` : `${followerCount} people follow this ${thing}.`}</Body>
               </View>
               <Button
                 compact
@@ -95,7 +98,7 @@ export function BoardVisibilityScreen() {
                 onPress={() =>
                   void askFirst({
                     title: "Remove all followers?",
-                    body: "They stop following this board. People you follow can still see it, and so can everyone if it is shown to everyone.",
+                    body: `They stop following this ${thing}. People you follow can still see it, and so can everyone if it is shown to everyone.`,
                     confirm: "Remove all",
                     destructive: true,
                   }).then((yes) => (yes ? run(() => removeAllFollowers.mutateAsync(device.id)) : undefined))
@@ -105,7 +108,7 @@ export function BoardVisibilityScreen() {
             </View>
           ) : null}
 
-          {typeof flash === "boolean" && boardId ? (
+          {typeof flash === "boolean" && boardId && !device.inApp ? (
             <SwitchRow
               body={BOARD_FLASH_COPY.body}
               disabled={setBoardFlash.isPending}

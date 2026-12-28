@@ -103,6 +103,7 @@ private:
   void drawWifiGlyph_(const CRGB& color);
   uint16_t logicalToIndex_(uint8_t row, uint8_t col) const;
   void clear_();
+  void show_();
   void setPixel_(uint8_t row, uint8_t col, const CRGB& color);
 
   CRGB leds_[kTotalLeds];  // black from the start: the one renderer is a global

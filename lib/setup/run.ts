@@ -14,7 +14,7 @@ import { detectAddOne } from "./firmware-plan";
 import { initialSetupState, reduce } from "./machine";
 import type { SetupEffect, SetupEvent, SetupState } from "./machine";
 import { SetupCloudError } from "./types";
-import type { BoardLink, FirmwareRelease, Flasher, ProbeResult, SetupCloud } from "./types";
+import type { BoardLink, FirmwareRelease, Flasher, ProbeResult, SetupCloud, TestSignal } from "./types";
 
 export interface RunnerDevice {
   // Ends the adapter's work in flight (Start over); the next call waits for
@@ -65,6 +65,16 @@ export interface SetupRunner {
 // What a board without an account takes in place of a claim token.
 export const HOME_NETWORK_TOKEN = "addone-home-network";
 
+// A board joining its saved Wi-Fi can't scan: it refuses, or says "no networks".
+// Measured on a real board: the list came 20 seconds after its start. So the
+// page asks again: soon after a refusal, and after an empty list once the board
+// no longer repeats that one (it keeps its last list for 10 seconds). This long
+// in all; then the page says what the last answer was.
+export const SCAN_REPEAT_MS = 5_000;
+export const SCAN_EMPTY_REPEAT_MS = 10_500;
+export const SCAN_ASK_FOR_MS = 32_000;
+const SCAN_QUICK_MS = 5_000;
+
 // States after the board's claim, and the first screen (nothing in flight).
 const NAMING_STATES: ReadonlySet<string> = new Set(["checking_days", "naming", "saving_habit", "finalizing"]);
 const AFTER_CLAIM: ReadonlySet<string> = new Set(["local_setup", "sending_local", "checking_home", "home_wifi", "joining_home", "done", "checking_days", "naming", "saving_habit", "finalizing", "checking_account", "choose_path"]);
@@ -102,6 +112,8 @@ export function createSetupRunner(options: RunnerOptions): SetupRunner {
   // part way leaves no app to answer, but the storage is still the user's
   // (design 4.3): the retry probe is read with that sign.
   let rememberedSign: { chipId: string | null; version: string | null } | null = null;
+  // The newest scan: an older one stops asking.
+  let scanRun = 0;
   const timers = new Set<unknown>();
   const subscribers = new Set<(snapshot: RunnerSnapshot) => void>();
   const queue: SetupEvent[] = [];
@@ -265,18 +277,62 @@ export function createSetupRunner(options: RunnerOptions): SetupRunner {
         timers.add(handle);
         return;
       }
-      case "scan":
+      case "startTest": {
+        const { link } = device;
+        const signal = (heard: TestSignal) => emit({ signal: heard, type: "TEST_SIGNAL" });
         try {
-          emit({ networks: await device.link.scanNetworks(), type: "NETWORKS" });
+          const clock = (await link.startTest?.(Math.floor((options.now ?? Date.now)() / 1000), signal)) ?? null;
+          emit(clock ? { clock, type: "TEST_READY" } : { type: "TEST_ENDED" });
         } catch (error) {
-          // No list is not an error: the page asks for the name instead. A
-          // refusal is not recorded as the page's fault (it would colour a
-          // later failure message); a pulled cable is reported by onDisconnect.
-          if (faultOf(error) === "disconnected") noteFault(error);
-          const refused = boardErrorOf(error);
-          emit({ ...(refused ? { reason: refused } : {}), type: "SCAN_FAILED" });
+          if (noteFault(error) === "disconnected") return emit({ type: "DISCONNECTED" });
+          emit({ type: "TEST_ENDED" }); // never in the way of the setup
         }
         return;
+      }
+      case "endTest":
+        try {
+          await device.link.endTest?.();
+        } catch (error) {
+          if (noteFault(error) === "disconnected") return emit({ type: "DISCONNECTED" });
+        }
+        emit({ type: "TEST_ENDED" });
+        return;
+      case "scan": {
+        const asking = () => startedIn === epoch && state.ctx.scan === "scanning" && (state.name === "choosing_wifi" || state.name === "home_wifi");
+        // The effects before it took a while, and the scan is not asked for any
+        // more: it must not take the place of a newer one.
+        if (!asking()) return;
+        const run = (scanRun += 1);
+        const wanted = () => run === scanRun && asking();
+        for (let waited = 0, pause = 0; ; ) {
+          const askedAt = (options.now ?? Date.now)();
+          try {
+            const networks = await device.link.scanNetworks();
+            // A newer scan reports for itself.
+            if (run !== scanRun) return;
+            pause = SCAN_EMPTY_REPEAT_MS;
+            if (networks.length > 0 || waited + pause > SCAN_ASK_FOR_MS || !wanted()) return emit({ networks, type: "NETWORKS" });
+          } catch (error) {
+            // No list is not an error: the page asks for the name instead. A
+            // refusal is not recorded as the page's fault (it would colour a
+            // later failure message); a pulled cable is reported by onDisconnect.
+            const lost = faultOf(error) === "disconnected";
+            if (lost) noteFault(error);
+            if (run !== scanRun) return;
+            const refused = boardErrorOf(error);
+            // Only a quick refusal: a scan that ran out of time would do so again.
+            const quick = (options.now ?? Date.now)() - askedAt < SCAN_QUICK_MS;
+            pause = SCAN_REPEAT_MS;
+            if (lost || !refused || refused === "not_available" || !quick || waited + pause > SCAN_ASK_FOR_MS || !wanted()) {
+              return emit({ ...(refused ? { reason: refused } : {}), type: "SCAN_FAILED" });
+            }
+          }
+          waited += pause;
+          await new Promise<void>((resolve) => setTimer(resolve, pause));
+          // Another step, or another run, by now.
+          if (!wanted()) return;
+        }
+      }
       case "setUpLocally":
         try {
           const ack = await device.link.setUpLocally(effect.settings, Math.floor((options.now ?? Date.now)() / 1000), effect.confirmDate);
@@ -382,7 +438,7 @@ export function createSetupRunner(options: RunnerOptions): SetupRunner {
       case "saveHabit":
         if (!cloud?.saveHabit) return emit({ message: "cloud_unavailable", sessionId: effect.sessionId, step: "save_habit", type: "CLOUD_FAILED" });
         try {
-          const saved = await cloud.saveHabit(effect.sessionId, effect.habit);
+          const saved = await cloud.saveHabit(effect.sessionId, effect.habit, effect.dayReset);
           emit({ deviceId: saved.deviceId, ...(saved.saved ? { saved: saved.saved } : {}), sessionId: effect.sessionId, type: "HABIT_SAVED" });
         } catch (error) {
           emit({ ...cloudFailure(error), sessionId: effect.sessionId, step: "save_habit", type: "CLOUD_FAILED" });
@@ -437,6 +493,7 @@ export function createSetupRunner(options: RunnerOptions): SetupRunner {
       send({ type: "CANCEL" });
     },
     dispose() {
+      scanRun += 1;
       clearTimers();
       unwatch?.();
       stopDisconnect?.();

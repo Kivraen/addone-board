@@ -1,6 +1,6 @@
 # What was tested, and what was not
 
-Versions 2.0.0 to 2.2.1, December 2026. The release is 2.2.1. Older results stand here with their own version number. An honest list, so you know where to be careful.
+Versions 2.0.0 to 2.2.3, December 2026. The release is 2.2.3. It has run on real boards only since 27 December 2026, and 2.2.2, the version before it, was never released. Older results stand here with their own version number. An honest list, so you know where to be careful.
 
 ## Passed on a real board
 
@@ -85,6 +85,14 @@ One test board, in an account, on the real server:
 - Left alone without a phone: closed by itself after ten minutes, and took a command afterwards.
 - Not tried on a real board. A press during the pairing code and the 30 minutes with a phone joined: host tests only.
 
+## Supabase's new publishable key, simulated boards (2026-12-26)
+
+The code of 2.2.1, built as "2.2.2" with a new public key (`sb_publishable_...`), against a practice server that refuses the old keys. This is not a release.
+
+- Large and small file: updated over the internet from 2.2.1 with the old key, days kept. After the old keys were switched off, a press and a change from the app still arrived, also after a restart. Large file only: set up from empty.
+- With a key the server refuses: after 16 minutes the board went back to 2.2.1 with its days. The simulator hung at that restart and was power-cycled.
+- Not tried: a real board, and Supabase's own server.
+
 ## 2.2.1 `7c8fee02`, simulated boards (2026-12-24)
 
 Same code as the release, with throwaway signature keys and the simulator's server. All files were signed.
@@ -97,6 +105,77 @@ Same code as the release, with throwaway signature keys and the simulator's serv
 - An open copy of the saved network: not joined, the board stayed offline and counted presses. When the protected network came back, it reconnected and the days arrived.
 - A signed version that crashes at the start: it started, crashed, and the board went back to 2.2.1 by itself with its days. The simulator hung at the restart into it, so its boot record was set back to "new" and the board started cold.
 - While restarting into an update, the simulator sometimes crashed in its own network task or in the light driver, which it replaces only in part (1.0.0 and 2.2.1). Both are repaired in `test/sim`. Not seen on a real board.
+
+## Years of life in fast time (after 2.2.1), on a computer and simulated boards (2026-12-26)
+
+These changes come with version 2.2.2. Everything in this list ran on a computer or a simulated board; what a real board has shown stands in the next part.
+
+- Days: 260 made-up boards for 8 years each, with restarts, time servers that are wrong or silent, a clock chip that fails now and then, year ends, leap days and clock changes. 771,489 days and 484,892 presses came out as a second program, written separately, says they must.
+- Time zones: every zone the board knows against the public zone tables, every half hour from 2026 to 2037. Different only in Cuba (one hour, until 14 March 2027) and Gaza and Hebron (three weeks around October 2036 and 2037).
+- Power cut at every single write, about 97,000 times on a computer and 48,000 times with the ESP32's own storage code on a simulated board: no day lost, and every press the lights had shown was still there.
+- Storage that refuses a write: the press is tried again for about an hour; an answer says "stored" only when it is. Starting a board over tries up to five times to clear the old days.
+- Wear: at three changes a day the storage uses less than one hundredth of its rated life in ten years.
+- The whole firmware on a simulated board against a server and a network that fail: answers that stop halfway, drip or never come, errors, a wrong certificate, no names, a live connection that dies, a Wi-Fi that carries nothing, no internet for minutes, a wrong time server, tasks that stand still, and the plug pulled 25 times around a press. Counting went on through all of it, and afterwards the server had the right state. How to repeat it: `test/sim/README.md`. Waiting times were shortened for this.
+- The final code on simulated boards: the update from 2.2.1 with the large and the small file, and with the large file back to 2.2.1 and forward again over USB. Every day and setting stayed, presses and changes from the app arrived. With the normal waiting times, a board on a Wi-Fi that carries nothing joined again after about 20 minutes. An earlier build with a wrong key went back to 2.2.1 after about 18 minutes; the simulated board hung at that restart and needed the plug pulled once.
+
+## Automatic updates on simulated boards (2026-12-27)
+
+A practice server with the rules for automatic updates, signed files, and nobody tapping Install:
+
+- A 2.2.1 board (large slots) whose owner had turned automatic updates off was only offered 2.2.2. Turned on, it installed 2.2.2 by itself after its next start.
+- The plug pulled while the new version was still on trial: 2.2.1 came back with its day and did not fetch the file again that day. A day later (the practice server's clock entry was moved back) it installed 2.2.2 again and kept it. The day was the same and a press reached the server.
+- Another 2.2.1 board kept running and nobody restarted it: it asked by itself, installed 2.2.2 and kept it. It asked after 2.5 minutes instead of an hour, shortened for this test.
+- A version that crashes at its start, given to a 2.2.2 board: the old version came back, and the file was not fetched again that day. The next day it is tried again, three times in all.
+- The simulated board hangs at a restart, so it was switched off and on there. The boards had no day or one day marked. Not tried: a real board, and the small file.
+
+## 2.2.2 on a real board, before its release (2026-12-27)
+
+One test board with a clock chip and the large slots. Test builds of the 2.2.2 code with the new server key, installed over USB without erasing. The first one also had another light show for new boards, which is not in 2.2.2; the presses right after a start ran without any.
+
+- Update from 2.2.1: it started as 2.2.2, was back on the home Wi-Fi in about 7 seconds, and the live server answered every call. No crash.
+- 12 minutes without any power, USB and 5 V supply both out: it showed the days one second after the start, before it had Wi-Fi, so the clock chip had kept the time.
+- A button press marked the right day and reached the server, and the celebration and the art played.
+- Starting over by holding the button for 12 seconds, on a board that belongs to an account. Then a new habit saved from a phone over the board's own Wi-Fi, without a home Wi-Fi. A marked day was still there after pulling the plug.
+- Six times: plug pulled, plugged in, one short press as soon as the start logo was gone. Every press counted, about two seconds after the start, and every change was still there after the next pull.
+- Five times: one press, then the plug pulled, four of the times 0.2 to 0.6 seconds after the press was counted. Every press was still there after the next start.
+- Not explained: in a round of quick starts, the board's log has no press for two of them, with the plug pulled about 2.4 seconds after the start. Whether the button was pressed then can't be told from the log. Repeated with five starts and a press 2.0 to 2.7 seconds after each: all five counted.
+- The start animation of a new board, watched on its lights in a build that plays it at every start: it looked right. That it ends with a press and stays away once a day is marked ran on a simulated board only; a restart by software and the trial of an update are checked by the host test only.
+- Not tried on a real board: everything that 2.2.2 repairs when Wi-Fi, internet or server fail, hours or days without power, an update over the internet to 2.2.2, and the small file.
+
+## 2.2.3 on a real board (2026-12-27)
+
+Two boards in accounts, on the live server. The first one, an original board with large slots, got the signed full file:
+
+- It installed 2.2.3 by itself: it asked, downloaded, restarted and had reported to the server within about 85 seconds. It kept the version only after the server had taken that report. The marked days stayed the same.
+- All its connections worked after the update, and again after one ordinary restart. No call failed.
+- In a test build of the same day, a press on the button during a friend's cheer counted the day at once, ended the cheer and played the check-in celebration. With the released file itself nobody has pressed the button yet.
+- Not tried: many hours on 2.2.3, a midnight, going back because the server can't be reached, and setting up an empty board with it over USB.
+- The signed small file: one board that is in use every day installed it by itself over the internet, was confirmed, and is back online with its days. Also only since 27 December 2026.
+- Before the update, on 2.2.1, the first of the two boards had no traffic three times for some minutes, although it stayed on the Wi-Fi with a strong signal. It came back by itself or with a restart, and its days were safe. The cause is not known, and 2.2.3 is not shown to change it.
+- The file under Releases is the same source, built by GitHub and not signed. It is for USB and for the board's own Wi-Fi.
+
+## 2.2.2 over the internet: failed, never released (2026-12-27)
+
+- The same test board, on 2.2.1, installed the signed 2.2.2 by itself: no tap, about a minute, all days kept.
+- After that start it was on the Wi-Fi but reached nothing: every secure connection failed for 20 minutes. It kept the new version all the same, after 45 seconds. Then it left the Wi-Fi and joined it again, by its own rule for a silent network, and everything worked at once.
+- The cause is not known. The same file reached the server after an ordinary restart.
+- Repeated on the same board, six times with 2.2.1 and five times with 2.2.2: a full copy of the update (download, writing, restart on trial, going back). The fault did not come back in either version. In all 22 starts one call failed for lack of memory while two secure connections were open, and the next try worked.
+- 2.2.3 changes the rule: a version from the internet is kept only once the server has taken a report from it, and during that time the board joins the Wi-Fi again every 4 minutes.
+- Found while repeating it: when the board goes back to its old version, the last three or four columns can blink white for a moment. A plain restart does not show it. 2.2.3 stops drawing and turns the lights off first. On the next day the blink did not come back in several tries, with the old way either, so nobody can say yet that this cures it.
+- In the first 10 to 15 seconds after a start, a search for Wi-Fi networks over USB can come back empty while the board joins its own network. Ask again after about 20 seconds. 2.2.3 no longer repeats an empty list.
+
+### 2.2.3 on simulated boards (2026-12-27)
+
+Three 2.2.1 boards installed it by themselves from a practice server, two with the full file and one with the small one.
+
+- Nothing reachable after the update: the board joined the Wi-Fi again seven times, went back to 2.2.1 after 30 minutes, was online again, and did not fetch the file a second time that day. Two changes of today made with the button during those 30 minutes were still there, and a goal changed in the app meanwhile arrived afterwards.
+- A version whose secure connections all fail: the old version came back after 30 minutes, every day the same.
+- Six minutes without any answer, then the server again, whose first answer was thrown away: joined again by itself, reported again, kept.
+- The plug pulled after 10 minutes of trial: 2.2.1 came back, every day the same.
+- During the trial, holding the button for 5 seconds does not open the Wi-Fi setup. In a home whose network changed just then, wait until the old version is back, or unplug the board for a moment.
+- The full and the small file, 30 minutes without a server: both went back, and both installed and kept the update a day later. Once 2.2.1 could not open the download that next day; it tried again the day after.
+- The simulated board often hangs at a restart, so it was switched off and on there.
+- On the real board, a test build whose restart hangs on purpose: the chip's own limit cut it off after 10 seconds, twice, and the days were the same.
 
 ## 2.2.1 on real boards (since 2026-12-24)
 
@@ -158,7 +237,8 @@ A self-built board in an account, on USB, with the small file and the old slot l
 
 ## Never tested on a real board
 
-- The self-help of 2.2.0 above: a new version going back because the server refuses it, the restart of a stuck board, and the one restart in the night. The list to try: Part E of `tools/bench-setup/CHECKLIST.md`.
+- Everything in "Years of life in fast time" above. Most important: the clock chip keeps the time without power after this firmware has set it.
+- The self-help: a new version going back because it can't reach the server, the restart of a stuck board, and the one restart in the night.
 - A board in an account, started over with the 12-second hold and then used without the account; adding it from a second account, which should be refused; and the full erase by button, which should give a new ID.
 - Power going away for more than a few minutes, and in the middle of an update. How long the clock chip keeps the time depends on its battery.
 - Running for days or weeks. The final version ran only for a short test.
@@ -171,9 +251,12 @@ A self-built board in an account, on USB, with the small file and the old slot l
 - The Wi-Fi rule of 2.2.1 with a real radio: a network saved with a password is not joined when it is open. The simulator only copies the rule. To try: a second access point with the same name and no password; a board saved with a password for an open network (it should stay off that network and say so in the USB log).
 - The signature check of 2.2.1 refusing a file from the server (see the simulated boards above).
 
+- What the supply gives during the start animation of a new board (`src/start_show.h`). By calculation it is little at the usual brightness.
+
 ## Known limits
 
-- After a network fault a board can take hours to come back online by itself. Unplug it for a moment and plug it in again. The days are on the board and stay. Read in the code of 2.2.1, not seen on a board.
+- Up to 2.2.1, a board can take hours to come back online by itself after a network fault. Unplug it for a moment and plug it in again. The days are on the board and stay. Read in the code, not seen on a board. The version after it comes back within about 20 minutes to an hour.
+- The rules for time zones and clock changes are part of the firmware. When a country changes them, its boards are an hour off until an update.
 - Up to 2.2.0, Wi-Fi setup opened with a 5-second hold stays open on a board in an account, also after unplugging (five blue dots). To close it, go through "Wi-Fi and recovery" in the app with the same Wi-Fi. From 2.2.1, one press closes it.
 - From 2.2.1, WEP routers don't work, and a board saved with a password for a network that has none goes offline after the update. Way out: hold the button 5 seconds and enter the Wi-Fi again without a password.
 - After a firmware file is uploaded, holding the button does not cancel it. Without a press the board drops it after 3 minutes.
@@ -181,7 +264,7 @@ A self-built board in an account, on USB, with the small file and the old slot l
 - A clock that jumps more than 30 days ahead is believed after 10 minutes, and old days can scroll away. If the board shows a wrong date, save on its Wi-Fi page within those 10 minutes.
 - After more than 30 days without power, a press in the first 10 minutes is lost if the power goes again in that time.
 - An update that starts but then hangs is not kept. Up to 2.1.3 the board does not restart by itself: unplug it, plug it in, and the old version is back. From 2.2.0 it restarts after 15 minutes.
-- An update that can't talk to the server goes back after 15 minutes (from 2.2.0).
+- An update from the internet that can't reach the server goes back after 30 minutes, also when only the home's internet failed (from 2.2.3). The board tries it again another day.
 
 ## If something goes wrong
 

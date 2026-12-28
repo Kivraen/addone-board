@@ -4,11 +4,11 @@
 // Docs/plans/r5-browser-setup-design.md 4.1). Copy to cloud_config.public.h.
 //
 // Only values that are already public may go here: the Supabase project URL
-// and its anon (public) key, the broker host, and the CA certificates. These
-// placeholders are not real values.
+// and its public key (sb_publishable_..., or the older anon key), the broker
+// host, and the CA certificates. These placeholders are not real values.
 //
 // MUST stay empty, and CI fails the build otherwise
-// (.github/workflows/firmware-public.yml, tools/firmware-release/):
+// (tools/firmware-release/):
 //   - kMqttBrokerUsername / kMqttBrokerPassword: boards fetch their own
 //     per-device broker credentials over HTTPS.
 //   - kBootstrapWifiSsid / kBootstrapWifiPassword (BS-04): boards get Wi-Fi

@@ -27,6 +27,8 @@ export interface WidgetBoard {
   colors: [day: string, goal: string, missed: string];
   /** For the progress line and "Done today". */
   accent: string;
+  /** What the case was printed in; left out for speckled white. */
+  caseColor?: string;
   /** Eight rows of 21 lights (WidgetLight), as on the board. */
   rows: string[];
   /** Eight large lights: the week and its goal, or the last eight days of a board without a goal. */
@@ -41,7 +43,6 @@ export interface WidgetBoard {
 
 export interface WidgetContent {
   boards: WidgetBoard[];
-  graphite: boolean;
   /** The app's own address, for a tap. */
   link: string;
 }
@@ -195,6 +196,7 @@ export function widgetBoard(device: AddOneDevice, now: Date, at: Date | null = n
   return {
     ...(from ? { asOf: from } : {}),
     accent: accentOf(palette),
+    ...(device.caseColor ? { caseColor: device.caseColor } : {}),
     colors: [palette.dayOn, palette.weekSuccess, palette.weekFail],
     // A streak doesn't end on days the app heard nothing about.
     count: stats.mode === "goal" ? stats.thisWeek : simpleBoardStats({ ...shown, logicalToday: lastKnownDay }).streak,
@@ -249,13 +251,13 @@ export function widgetsNext(input: { hasLoaded: boolean; keptOwner?: string; mod
 /** Everything the widgets show from now on, until the app runs again. */
 export function widgetTimeline(
   devices: readonly AddOneDevice[],
-  options: { graphite: boolean; link: string; now: Date; sample?: boolean },
+  options: { link: string; now: Date; sample?: boolean },
 ): WidgetMoment[] {
-  const { graphite, link, now, sample = false } = options;
+  const { link, now, sample = false } = options;
   if (sample) {
     // The sample boards live in their own fixed week and never move on.
     const boards = devices.map((device) => widgetBoard(device, now, null));
-    return [{ content: { boards, graphite, link }, date: now }];
+    return [{ content: { boards, link }, date: now }];
   }
 
   // Each board changes only at its own times, so it is worked out only then.
@@ -267,7 +269,6 @@ export function widgetTimeline(
   });
   const content = (time: number): WidgetContent => ({
     boards: changes.map((states) => states.filter((state) => state.time <= time)).map((states) => states[states.length - 1].board),
-    graphite,
     link,
   });
 

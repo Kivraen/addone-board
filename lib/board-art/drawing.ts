@@ -1,11 +1,17 @@
 // Somebody's own picture for the board: 168 lights, each one of 16 colors. It goes to the board as a
 // piece with one picture (firmware/src/board_art.h).
 
+import { decodePiece } from "./pictures";
+
 export interface Drawing {
   id: string;
   name: string;
   /** Row by row, one hex digit a light: its place in DRAWING_COLORS. */
   lights: string;
+  /** Its own 16 colors, if somebody adjusted any. */
+  colors?: readonly string[];
+  /** Read back from a board, not drawn or changed in this app. */
+  fromBoard?: true;
 }
 
 /** The first one is a light that is off. All are strong: at a board's usual brightness fine shades look the same. */
@@ -17,6 +23,14 @@ export const DRAWING_COLOR_NAMES = [
   "Off", "White", "Gray", "Yellow", "Orange", "Red orange", "Red", "Pink",
   "Purple", "Violet", "Blue", "Light blue", "Turquoise", "Green", "Dark green", "Brown",
 ] as const;
+
+/** Changes one color for every light drawn in it. The first one always stays off. */
+export function adjustColor(colors: readonly string[], index: number, hex: string): readonly string[] {
+  const wanted = hex.toUpperCase();
+  if (index === 0 || colors[index] === wanted || !/^#[0-9A-F]{6}$/.test(wanted)) return colors;
+  return colors.map((color, at) => (at === index ? wanted : color));
+}
+export const sameColors = (one: readonly string[], other: readonly string[]) => one.every((color, at) => color === other[at]);
 
 const COLS = 21;
 const ROWS = 8;
@@ -59,12 +73,28 @@ export function fillFrom(lights: string, start: Light, color: number): string {
   return next.join("");
 }
 
+/** The drawing in what a board was sent, for a phone that doesn't have it. Null when it is no drawing. */
+export function readDrawing(id: string, name: string, data: string): Drawing | null {
+  const piece = decodePiece(data);
+  if (!piece || !isDrawingId(id) || piece[1] !== 1) return null;
+  const hex = [...piece].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  const colors = DRAWING_COLORS.map((_, at) => `#${hex.slice(10 + at * 6, 16 + at * 6).toUpperCase()}`);
+  return { ...(sameColors(colors, DRAWING_COLORS) ? {} : { colors }), fromBoard: true, id, lights: hex.slice(106), name };
+}
+
+export function nextDrawingName(drawings: readonly Drawing[]) {
+  const taken = new Set(drawings.map(({ name }) => name));
+  let number = 1;
+  while (taken.has(`Drawing ${number}`)) number += 1;
+  return `Drawing ${number}`;
+}
+
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
 /** The drawing as the board takes it. */
-export function drawingData(lights: string): string {
+export function drawingData(lights: string, colors: readonly string[] = DRAWING_COLORS): string {
   const bytes = [1, 1, 0xe8, 0x03, 0]; // one picture, for a second, again and again
-  for (const color of DRAWING_COLORS) bytes.push(...[1, 3, 5].map((at) => Number.parseInt(color.slice(at, at + 2), 16)));
+  for (const color of colors) bytes.push(...[1, 3, 5].map((at) => Number.parseInt(color.slice(at, at + 2), 16)));
   for (let i = 0; i < lights.length; i += 2) bytes.push(Number.parseInt(lights.slice(i, i + 2), 16));
   let data = "";
   let held = 0;

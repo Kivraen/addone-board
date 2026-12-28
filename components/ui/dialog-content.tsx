@@ -9,12 +9,12 @@ import { SECTION_HEADING } from "@/lib/web-a11y";
 // The title takes the focus only so it is read first: a ring around it would look like a field.
 const QUIET_FOCUS = process.env.EXPO_OS === "web" ? ({ outlineStyle: "none" } as unknown as TextStyle) : null;
 
-export function DialogHeading({ children, message }: { children: string; message?: string }) {
+export function DialogHeading({ children, message, takesFocus = true }: { children: string; message?: string; /** False for a second heading of the same page. */ takesFocus?: boolean }) {
   const title = useRef<TextInstance>(null);
   // In a browser the keyboard starts at the question, not on a button that acts.
   useEffect(() => {
-    if (process.env.EXPO_OS === "web") (title.current as unknown as { focus?: (options: object) => void } | null)?.focus?.({ preventScroll: true });
-  }, []);
+    if (takesFocus && process.env.EXPO_OS === "web") (title.current as unknown as { focus?: (options: object) => void } | null)?.focus?.({ preventScroll: true });
+  }, [takesFocus]);
   return (
     <View style={{ gap: 8 }}>
       <Text

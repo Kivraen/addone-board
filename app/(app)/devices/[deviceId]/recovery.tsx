@@ -20,6 +20,7 @@ import {
 } from "@/components/setup/setup-flow";
 import { HomeWifiStep } from "@/components/setup/home-wifi-step";
 import { HotspotPairingActionBar, HotspotPairingScene } from "@/components/setup/hotspot-pairing-scene";
+import { LocalNetworkHelp } from "@/components/setup/local-network-help";
 import { WifiNetworkPicker } from "@/components/ui/wifi-network-picker";
 import { theme } from "@/constants/theme";
 import { useDeviceActions, useDevices } from "@/hooks/use-devices";
@@ -595,6 +596,7 @@ export default function DeviceRecoveryRoute() {
                 <NumberedSteps
                   steps={RECOVERY_JOIN_DEVICE_AP_STEPS}
                 />
+                <LocalNetworkHelp />
                 {wasReset ? null : <Text style={{ color: theme.colors.textSecondary, fontSize: 15, lineHeight: 21 }}>{wifiChangeWayOut(device.firmwareVersion)}</Text>}
               </SetupStageLayout>
             </SetupStageScene>

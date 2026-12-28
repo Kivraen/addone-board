@@ -96,6 +96,36 @@ body {
   display: none;
 }
 
+/* Until the script has built the page: the name stands where it will stay, and the
+   last line, which moves into the step, waits. */
+body > .top {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding-inline: 48px;
+}
+
+body > .foot {
+  visibility: hidden;
+}
+
+/* Only a slow connection gets to see this. */
+.opening {
+  grid-column: 1 / -1;
+  animation: fade 260ms ease 2s backwards;
+}
+
+@media (scripting: none) {
+  .opening {
+    display: none;
+  }
+}
+
+/* The page comes in once, as a whole. */
+.bench,
+.side {
+  animation: fade 260ms ease;
+}
+
 .top .link {
   font-size: 14px;
 }
@@ -285,6 +315,11 @@ h2.sub-next {
 
 .steps li.current::before {
   background: var(--accent);
+}
+
+/* The page or the board works on it. */
+.steps li[data-working]::before {
+  animation: led-pulse 1.5s ease-in-out infinite;
 }
 
 /* The step a failure happened on. */
@@ -758,8 +793,232 @@ details.note summary {
   cursor: pointer;
 }
 
-details.note > p {
-  margin-top: 8px;
+details.note > p,
+details.note > .facts {
+  margin-top: 12px;
+}
+
+/* --- With the app or without: the first question, on the whole page -------------------- */
+
+.layout[data-wide="true"] {
+  grid-template:
+    "top" auto
+    "practice" auto
+    "side" auto
+    / minmax(0, 1fr);
+}
+
+.layout[data-wide="true"] .bench {
+  display: none;
+}
+
+.layout[data-wide="true"] .side {
+  max-width: none;
+}
+
+.ways {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  gap: 20px;
+  margin-top: 16px;
+}
+
+.way {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  padding: 36px;
+  background: var(--bg-surface);
+  border-radius: 28px;
+}
+
+.way h2 {
+  margin: 0;
+  font-size: 26px;
+  line-height: 32px;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+}
+
+.way .actions {
+  margin-top: auto;
+  padding-top: 12px;
+}
+
+.way-app {
+  position: relative;
+  flex-direction: row;
+  gap: 32px;
+  padding-bottom: 0;
+  overflow: hidden;
+  background: linear-gradient(#1f2024, #17181b);
+}
+
+.way-text {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-bottom: 36px;
+}
+
+/* A phone that goes on below the card. */
+.way-picture {
+  flex: none;
+  align-self: flex-end;
+  width: 232px;
+  height: 410px;
+  object-fit: cover;
+  object-position: top;
+  border: 5px solid #2c2d31;
+  border-bottom: 0;
+  border-radius: 34px 34px 0 0;
+}
+
+.way-points {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 4px 0;
+  padding: 0;
+  font-size: 16px;
+  line-height: 23px;
+}
+
+.way-points li {
+  position: relative;
+  padding-left: 22px;
+}
+
+/* A light, as on the board. */
+.way-points li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.45);
+}
+
+.way-app .way-points li::before {
+  background: #4dff00;
+}
+
+/* --- Who sees the board: what others will see ------------------------------------------- */
+
+.person {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) minmax(0, 224px);
+  gap: 14px;
+  align-items: center;
+  padding: 14px 16px;
+  background: var(--bg-surface);
+  border-radius: 22px;
+}
+
+.person p {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.person-name {
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.person-name span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.person-name .person-username,
+.person-habit {
+  color: var(--text-tertiary);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 19px;
+}
+
+.person-habit {
+  color: var(--text-secondary);
+}
+
+.face {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  color: #111;
+  font-size: 20px;
+  font-weight: 600;
+  background: var(--control);
+  border-radius: 50%;
+}
+
+.mini-board {
+  display: block;
+  width: 100%;
+  background: #050506;
+  border-radius: 9px;
+}
+
+/* Today's light comes on. */
+@media (prefers-reduced-motion: no-preference) {
+  .mini-board .today {
+    animation: light-on 700ms ease-out both;
+    animation-delay: 700ms;
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+}
+
+@keyframes light-on {
+  0% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.7);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (max-width: 480px) {
+  .person {
+    grid-template-columns: 40px minmax(0, 1fr) minmax(0, 132px);
+    gap: 10px;
+    padding: 12px;
+  }
+  .face {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+/* Something else this board can do, on a surface of its own. */
+.offer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 20px 22px;
+  background: var(--bg-surface);
+  border-radius: 20px;
+}
+
+.offer h2.sub {
+  margin: 0;
 }
 
 .qr {
@@ -905,6 +1164,51 @@ details.note > p {
   overflow: hidden;
 }
 
+/* The button and clock test: a row each, with its result on the right. */
+.tests {
+  list-style: none;
+  margin: 0;
+  padding: 0 16px;
+  background: var(--bg-surface);
+  border-radius: 16px;
+}
+
+.tests li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 16px;
+  padding: 14px 0;
+}
+
+.tests li + li {
+  border-top: 1px solid var(--line-soft);
+}
+
+.test-name {
+  font-weight: 600;
+}
+
+.test-status {
+  font-size: 15px;
+  color: var(--text-secondary);
+}
+
+.tests .ok .test-status {
+  color: #8fd36a;
+}
+
+.tests .warn .test-status {
+  color: var(--amber);
+}
+
+.test-said {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--text-secondary);
+}
+
 .networks li + li .network {
   border-top: 1px solid var(--line-soft);
 }
@@ -1013,6 +1317,30 @@ details.note > p {
   border-radius: 16px;
 }
 
+/* The person only waits: large enough to be seen at once. */
+.busy {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 60px;
+  margin: 4px 0 0;
+  padding: 14px 20px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  background: var(--bg-surface);
+  border-radius: 16px;
+}
+
+.busy .spinner {
+  width: 22px;
+  height: 22px;
+}
+
+.busy .waited {
+  margin-left: auto;
+  color: var(--text-tertiary);
+}
+
 .working {
   display: flex;
   align-items: center;
@@ -1119,6 +1447,9 @@ details.note > p {
     column-gap: 40px;
     padding: 0 32px 48px;
   }
+  body > .top {
+    padding-inline: 32px;
+  }
   .bench {
     padding: 28px 24px 12px;
   }
@@ -1128,6 +1459,23 @@ details.note > p {
   h1 {
     font-size: 34px;
     line-height: 40px;
+  }
+  .way {
+    padding: 28px;
+  }
+  .way-app {
+    padding-bottom: 0;
+    gap: 24px;
+  }
+  .way-picture {
+    width: 190px;
+    height: 336px;
+  }
+}
+
+@media (max-width: 960px) {
+  .ways {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -1147,6 +1495,9 @@ details.note > p {
     flex-wrap: wrap;
     min-height: 60px;
     padding: 14px 0;
+  }
+  body > .top {
+    padding-inline: 20px;
   }
   .top-label {
     display: none;
@@ -1217,6 +1568,20 @@ details.note > p {
   .narrow-only {
     display: block;
   }
+  .way {
+    padding: 24px 20px;
+    border-radius: 24px;
+  }
+  .way-app {
+    flex-direction: column;
+    gap: 0;
+    padding-bottom: 0;
+  }
+  .way-picture {
+    align-self: center;
+    width: 210px;
+    height: 250px;
+  }
   .actions .btn {
     flex: 1 1 100%;
   }
@@ -1246,6 +1611,9 @@ details.note > p {
   *::after {
     transition: none !important;
     animation: none !important;
+  }
+  .opening {
+    animation: fade 1ms linear 2s backwards !important;
   }
   .btn:active,
   .network:active {

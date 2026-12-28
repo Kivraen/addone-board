@@ -117,6 +117,7 @@ export function SettingsRow({
   destructive = false,
   detail,
   holdsName = false,
+  leading,
   onPress,
   plain = false,
   title,
@@ -129,6 +130,8 @@ export function SettingsRow({
   detail?: string;
   /** The title is something a person typed. */
   holdsName?: boolean;
+  /** A mark before the title, only for something new that waits. */
+  leading?: ReactNode;
   onPress?: () => void;
   /** Acts on the spot, so it has no arrow. */
   plain?: boolean;
@@ -139,9 +142,10 @@ export function SettingsRow({
 }) {
   const opens = Boolean(onPress) && !destructive && !plain;
   // A short value is always whole: beside a long title, the title takes a second line. A long one is cut.
-  const keepsValue = Boolean(value && !trailing && (holdsName || value.length <= 12));
+  const keepsValue = Boolean(value && !trailing && (holdsName || value.length <= 14));
   const body = (
     <View style={{ minHeight: 54, paddingVertical: 11, flexDirection: "row", alignItems: "center", gap: 14 }}>
+      {leading}
       <View style={{ flexGrow: 1, flexShrink: detail || !value || keepsValue ? 1 : 0, gap: 2, maxWidth: "100%" }}>
         <Text style={{ color: destructive ? theme.colors.statusErrorMuted : theme.colors.textPrimary, fontSize: 17, lineHeight: 22, letterSpacing: -0.35 }}>{title}</Text>
         {detail ? <SettingsNote>{detail}</SettingsNote> : null}
@@ -235,9 +239,11 @@ export function DeviceSettingsScaffold({
   device,
   headerLeft,
   largeTitle = false,
+  page,
   showHeaderApply = true,
   subtitle,
   title,
+  underTitle,
 }: {
   /** The board these settings change. It stands beside them on a computer. */
   board?: (settings: ReturnType<typeof useDeviceSettingsDraft>) => ReactNode;
@@ -246,14 +252,18 @@ export function DeviceSettingsScaffold({
   device: AddOneDevice;
   headerLeft?: () => ReactNode;
   largeTitle?: boolean;
+  /** Stands in place of the board and its settings. */
+  page?: ReactNode;
   showHeaderApply?: boolean;
   subtitle?: string;
   title: string;
+  /** Stays under the title, whichever part of the page is open. */
+  underTitle?: ReactNode;
 }) {
   const router = useRouter();
   const settings = useDeviceSettingsDraft(device);
   // Says why Apply stays off when the only thing missing is the board.
-  const needsBoard = settings.isDirty && settings.validation.isValid && !settings.canApply && !settings.isSavingSettings && !isDeviceControlReady(device);
+  const needsBoard = !device.inApp && settings.isDirty && settings.validation.isValid && !settings.canApply && !settings.isSavingSettings && !isDeviceControlReady(device);
   const applyLabel = settings.isSavingSettings ? "Applying…" : "Apply";
   const resolvedHeaderLeft =
     headerLeft ??
@@ -284,12 +294,22 @@ export function DeviceSettingsScaffold({
       <View style={{ gap: SETTINGS_PAGE_GAP }}>{children(settings)}</View>
     </>
   );
-  const content = board ? (
+  const part = page ? (
+    <View style={wide ? { maxWidth: 600 } : undefined}>{page}</View>
+  ) : board ? (
     <BoardBeside board={board(settings)} gap={SETTINGS_PAGE_GAP} onPhone={boardOnPhone}>
       {fields}
     </BoardBeside>
   ) : (
     <View style={{ gap: SETTINGS_PAGE_GAP }}>{fields}</View>
+  );
+  const content = underTitle ? (
+    <View style={{ gap: wide ? SETTINGS_PAGE_GAP : 24 }}>
+      <View style={wide ? { width: 420 } : undefined}>{underTitle}</View>
+      {part}
+    </View>
+  ) : (
+    part
   );
 
   if (hasPageHeader) {

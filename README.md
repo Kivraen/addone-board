@@ -66,7 +66,7 @@ Kivraen
 - **Shows up in the app.** See your days anywhere, fix one you forgot, change the habit, the goal, the colours and the brightness. A press on the board shows up in the app, and a change in the app reaches the board.
 - **Celebrates with you.** A short animation plays when you mark the day, a bigger one when you reach the week's goal. If you like, a piece of art then stays until the next day. Pick one in the app, take a new one each day, or draw your own.
 - **On your Home Screen and Lock Screen.** The iPhone app has widgets for the board and this week's count.
-- **See how others are doing.** Follow anyone, with no codes and no requests. A new board is shown to everyone on AddOne, and the setup tells you so. Hide yours whenever you like. [Who sees what](SECURITY.md#who-sees-your-board)
+- **See how others are doing.** Follow anyone, with no codes and no requests. Others can see your board too, if you like: the setup says who will see it, and you can hide it whenever you want. [Who sees what](SECURITY.md#who-sees-your-board)
 - **Works without all that.** You can set a board up with no account. On your home Wi-Fi it then has a small page of its own for the basics. Without Wi-Fi it just counts.
 
 <p align="center">
@@ -82,7 +82,7 @@ You need a 3D printer with a 256 mm bed (for the acrylic front it must also chan
 2. **Print the case.** The print files are in [`hardware/`](hardware/README.md#2-print-the-case), also as a Bambu Studio project. Try your parts in the small test pieces first.
 3. **Assemble it.** Cut the LED panel to 21 columns before anything is connected, then put the parts together and connect the wires. The case stays open, with the front half beside it, and the three wires from the panel to the ESP32 stay off until setup is done.
 4. **Connect it to a computer.** Take the 5 V supply out of the wall first, then plug a USB cable into the ESP32. The guide shows [which line to choose](hardware/README.md#choose-your-board-in-the-small-window) when the browser asks for your board.
-5. **Set it up.** Open [the setup page](https://app.justadd.one/setup/) in Chrome or Edge. It installs the software, so you install nothing on your computer. Sign in with your email, pick your home Wi-Fi and name your habit. The board joins your account by itself, and there it is in the app. You can also choose to set it up without an account. Then unplug USB, follow the guide's [first power-on](hardware/README.md#first-power-on), test the board and close it.
+5. **Set it up.** Open [the setup page](https://app.justadd.one/setup/) in Chrome or Edge. First choose how to use the board. **With the app**, you sign in with your email and the board joins your free account. **Without an account**, it has a simple page on your home Wi-Fi, and you can add it to an account later without losing a day. The page then installs the software, so you install nothing on your computer, and asks for your home Wi-Fi and your habit. Then unplug USB, follow the guide's [first power-on](hardware/README.md#first-power-on), test the board and close it.
 6. **Use it.** Press the button once a day.
 
 To plug USB into a finished board later, unplug its 5 V supply first. The other plugs stay on. Don't run a finished board from a computer's USB port at full brightness. The guide explains [how](hardware/README.md#if-you-ever-need-usb-again).
@@ -106,11 +106,11 @@ Built one, or stuck halfway? Post it in [Discussions](../../discussions). Differ
 | **The firmware: days, button, dates, lights** | Tried on a real board, one of the older ones. The final version ran there only for a short test, not for days. [What was tested and what was not](firmware/TESTED.md) |
 | **Setting it up in the browser** | Worked on a real board, in Chrome on a Mac. Other browsers and computers are not tried |
 | **Without an account: the board's own Wi-Fi** | Changing settings and installing an update worked on a real board. Read [what protects it](SECURITY.md#the-boards-own-wi-fi) |
-| **Unplugging it** | A real board came back with its habit and the right time after about ten seconds without power. Longer is not tried |
+| **Unplugging it** | A real board came back with its habit and the right time after about ten seconds without power, and another one after more than a minute. Hours are not tried |
 | **The 3D model, print files and wiring** | Checked on a computer. The wiring follows the boards I built. One board has been printed from this project, and it works. The light grid and the wire clips were corrected on 24 December 2026, probably after that print. Nobody has built one with the guide from start to finish. It lists [what nobody has tested](hardware/README.md#what-nobody-has-tested-yet), so print the small test pieces first |
 | **Without an account: the board's page on your home Wi-Fi** | Worked on a real board, from a phone and a laptop, in one home and for a short time. Read [what protects it](SECURITY.md#on-your-home-wi-fi) |
 | **Joining an account, and the app** | Worked on a real board on 23 December 2026. It joined an account from the setup page by itself. A press on the button showed in the app, and a change in the app reached the board, each within about a second. That was one board, on one evening |
-| **Updates over the internet** | One of the first boards went from version 1.0.0 to 2.0.0 this way and kept its habit, settings and days. It got a smaller build, made for those boards. Another one went from 2.1.3 to 2.2.0 and then to 2.2.1, and kept its days each time. The full build, the one you install here, went onto one board this way too, as version 2.2.0. In 2.0.0 an update can get stuck: tap Install once, unplug the board and plug it in again. Nobody has pulled the plug on a real board during an update |
+| **Updates over the internet** | One of the first boards went from version 1.0.0 to 2.0.0 this way and kept its habit, settings and days. It got a smaller build, made for those boards. Another one went from 2.1.3 to 2.2.0 and then to 2.2.1, and kept its days each time. The full build, the one you install here, went onto one board this way too, as version 2.2.0 and as 2.2.3. Version 2.2.3 is new: it installed itself on two boards, which kept their days, and has run on real boards only since 27 December 2026. In 2.0.0 an update can get stuck: tap Install once, unplug the board and plug it in again. Nobody has pulled the plug on a real board during an update |
 | **The app in a browser** | Tried in Chrome on a Mac. Android phones, Safari and Firefox are not tried |
 | **The iPhone app** | The App Store version shows and controls a board that is in your account. Version 2.0.1 also added a board: one of the first boards, erased and with the firmware from here, joined a home Wi-Fi and an account from an iPhone. That was one board, once, with the test version of 2.0.1. The firmware itself goes on over USB, with the setup page. Nobody has built the app from this copy yet |
 | **Following people** | New, and nobody has used it for long yet. It is in the browser app, and in the iPhone app since version 2.0.1 |
@@ -166,7 +166,7 @@ You need Node 22 (22.13 or newer) or Node 24 (24.3 or newer).
 npm ci                           # it lists known problems in packages; you can go on
 npm test                         # app, setup page and gateway, about a minute
 npm run typecheck
-firmware/test/host/run.sh        # firmware logic on your computer, needs a C++ compiler
+firmware/test/host/run.sh        # firmware logic on your computer, needs a C++ compiler and Python 3
 tools/run-security-sql-tests.sh  # database rules, needs Docker
 ```
 
@@ -191,7 +191,7 @@ One person made this, in their free time, and is not working on it every day any
 
 - **Code:** [MIT](LICENSE), which is open source.
 - **3D model, print files, photos and build guide** (everything in `hardware/`, and the pictures in `assets/readme/`, except Apple's App Store badge): [CC BY-NC-SA 4.0](hardware/LICENSE). Free for personal use: print it, change it, and build boards for yourself and your friends. Credit "AddOne by Kivraen" with a link to https://github.com/Kivraen/addone-board, and share your changed version under the same licence. **Please do not sell** boards, kits, prints or files made from it. Want to do something commercial? Ask first in [Discussions](../../discussions).
-- Third-party code keeps its own licence. For example, `web/setup/vendor/esptool-js/` is Apache-2.0 and the Rubik font in `assets/fonts/` is under the SIL Open Font License. The firmware file contains the Arduino core for ESP32 (LGPL-2.1), parts of ESP-IDF (Apache-2.0), and ArduinoJson, FastLED, PubSubClient, RTClib and Adafruit BusIO (MIT). `firmware/platformio.ini` names the exact versions.
+- Third-party code keeps its own licence. For example, `web/setup/vendor/esptool-js/` is Apache-2.0 and the Rubik font in `assets/fonts/` is under the SIL Open Font License. The firmware file contains the Arduino core for ESP32 (LGPL-2.1), parts of ESP-IDF (Apache-2.0), and ArduinoJson, FastLED and PubSubClient (MIT); up to version 2.2.1 also RTClib and Adafruit BusIO (MIT). `firmware/platformio.ini` names the exact versions.
 - Apple, the Apple logo and iPhone are trademarks of Apple Inc. App Store is a service mark of Apple Inc. The badge in `assets/readme/app-store.svg` belongs to Apple and is not covered by the licences above.
 
 Found a security problem? Please read [SECURITY.md](SECURITY.md) first.

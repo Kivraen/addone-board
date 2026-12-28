@@ -30,8 +30,6 @@ export interface BoardChoice {
   boards: number;
   /** The account has no name yet, so one is asked for with the answer. */
   needsName: boolean;
-  /** The account's only board ever, added just now. */
-  firstBoard: boolean;
 }
 
 /** A board's grid as the community may show it: a snapshot, never a live device view. */
@@ -61,8 +59,11 @@ export interface CommunityBoard {
   anchorDate: string | null;
   /** The board's dated day log, as sent (parsed by the shared board code). */
   dayLog: unknown;
+  /** Under Everyone the hour of its last check-in, elsewhere of its last report. */
   lastActivityAt: string | null;
   isFollowing: boolean;
+  /** In its first week; only Everyone and its search say so. */
+  isNew?: boolean;
 }
 
 /**

@@ -108,6 +108,11 @@ export function plainProblem(error: unknown, fallback: string) {
   }
 }
 
+/** As plainProblem, for signing in: the app's own sentences (auth-provider) stay as they are. */
+export function plainAuthError(text: string, fallback: string) {
+  return /AddOne|internet connection|Your account/.test(text) ? text : plainProblem(new Error(text), fallback);
+}
+
 /**
  * What the History page says when saving fails. After a lost connection or no answer the days may
  * still arrive, so those don't claim that nothing was saved.

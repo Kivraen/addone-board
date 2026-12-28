@@ -23,8 +23,9 @@ export function useFollow(props: {
   const { follow, unfollow } = useCommunityActions();
   const { entries } = useFollowing();
   const { choice } = useBoardChoice();
-  const { devices } = useDevices();
-  const { byDeviceId, isLoaded: isVisibilityLoaded } = useBoardVisibility(devices.map((device) => device.id));
+  // A follow also shows a board whose setup isn't finished, so the question counts it.
+  const { allDevices, devices, hasLoaded } = useDevices();
+  const { byDeviceId, isLoaded: isVisibilityLoaded } = useBoardVisibility(allDevices.map((device) => device.id));
   const [busy, setBusy] = useState(false);
 
   async function toggle() {
@@ -32,9 +33,12 @@ export function useFollow(props: {
     if (props.isFollowing) {
       if (!(await askFirst({ title: `Unfollow ${props.name}?`, body: UNFOLLOW_COPY, confirm: "Unfollow", destructive: true }))) return;
     } else {
+      const hidden = allDevices.filter((device) => byDeviceId[device.id] && !isShown(byDeviceId[device.id].visibility));
+      const isKnown = hasLoaded && isVisibilityLoaded;
       const notice = followShowsBoardCopy({
+        appHabit: !hasLoaded || allDevices.some((device) => device.inApp),
         choice,
-        hiddenBoard: Object.values(byDeviceId).some((board) => !isShown(board.visibility)) ? "yes" : isVisibilityLoaded ? "no" : "unknown",
+        hiddenBoard: hidden.some((device) => !device.inApp) ? "yes" : !isKnown ? "unknown" : hidden.length > 0 ? "habit" : "no",
         name: props.name,
       });
       if (notice && !(await askFirst({ ...notice, confirm: "Follow" }))) return;
@@ -54,7 +58,7 @@ export function useFollow(props: {
           tell(message.text);
           return;
         }
-        if (devices.length > 0 && status !== "requested") showToast(FOLLOWED_FLASH_NOTICE);
+        if (devices.some((device) => !device.inApp) && status !== "requested") showToast(FOLLOWED_FLASH_NOTICE);
       }
       triggerPrimaryActionSuccessHaptic();
     } catch (error) {

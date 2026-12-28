@@ -51,7 +51,7 @@ cp firmware/include/cloud_config.public.example.h firmware/include/cloud_config.
 
 Fill it in:
 
-- `kSupabaseProjectUrl` and `kSupabaseAnonKey`: your project's address and its **anon** key, in the long form that starts with `eyJ`. Never use the service-role key: anyone can read what is inside a firmware file.
+- `kSupabaseProjectUrl` and `kSupabaseAnonKey`: your project's address and its public key: the **publishable** key (`sb_publishable_...`), or the older **anon** key (starts with `eyJ`). Supabase plans to end the older keys in early 2027, so take the publishable one. Never use a secret key (`sb_secret_...`) or the service-role key: anyone can read what is inside a firmware file.
 - `kSupabaseRootCaPem`: leave it as it is. It already trusts the certificate authorities Supabase uses.
 - `kMqttBrokerHost`: set it to `""` unless you run a broker (step 6).
 
@@ -64,16 +64,16 @@ Then build it and pack it for the setup page:
 node tools/firmware-release/make-web-release.mjs \
   --build-dir firmware/.pio/build/addone-esp32dev-public \
   --boot-app0 ~/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin \
-  --version 2.2.1 --out web-release/2.2.1
+  --version 2.2.3 --out web-release/2.2.3
 node tools/firmware-release/make-web-release.mjs point-latest \
-  --firmware-dir web-release --version 2.2.1
+  --firmware-dir web-release --version 2.2.3
 ```
 
 Use the version set for `addone-esp32dev-public` in `firmware/platformio.ini`.
 
 ## 4. Setup page
 
-Put your project's address and anon key in `web/setup/setup-config.json`, then:
+Put your project's address and the same public key in `web/setup/setup-config.json`, then:
 
 ```sh
 node web/setup/build.mjs
@@ -91,7 +91,9 @@ Open `http://localhost:5174` in Chrome or Edge, plug in a board and follow the s
 cp .env.development.example .env
 ```
 
-Fill in `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY`. Delete the PostHog and Sentry lines unless you use those services. Run `npm run web` for the browser version, or `npm run ios` on a Mac with Xcode. To install it on a phone for longer, change the bundle identifiers in `app.config.js` to your own and sign it with your own Apple account.
+Fill in `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY`. Delete the Sentry lines unless you use those services. Run `npm run web` for the browser version, or `npm run ios` on a Mac with Xcode. To install it on a phone for longer, change the bundle identifiers in `app.config.js` to your own and sign it with your own Apple account.
+
+Notifications are off in your own database, and the app then doesn't mention them. They need a paid Apple developer account, your own Apple push key, and your bundle identifiers in the table `notification_phones`.
 
 ## 6. Instant changes (optional)
 
@@ -109,4 +111,4 @@ Boards built this way do not update themselves unless you publish releases in yo
 
 - **The board joins Wi-Fi but never finishes setup:** check the project address and key in the firmware. Watch the board's log with `pio device monitor`. That needs USB, so [take the power supply off first](#4-setup-page).
 - **The email has a link instead of a code:** one of the two templates in step 2 is unchanged.
-- **The setup page refuses the key:** it accepts only the long anon key, and it must belong to the same project as the address.
+- **The setup page refuses the key:** it accepts only a public key (`sb_publishable_...`, or the older anon key of the same project as the address), never a secret one.

@@ -53,7 +53,7 @@ export default function DeviceSettingsAppearanceRoute() {
     <DeviceSettingsScaffold
       board={(settings) => <BoardPhoto cells={cells} palette={getMergedPalette(settings.draft.paletteId, settings.draft.customPalette)} />}
       device={device}
-      title="Appearance"
+      title="Colors and brightness"
     >
       {(settings) => (
         <>
@@ -78,32 +78,34 @@ export default function DeviceSettingsAppearanceRoute() {
             })}
           </SettingsGroup>
 
-          <SettingsGroup title="Brightness">
-            <SettingsSwitchRow
-              detail="The board follows the light in the room."
-              disabled={settings.isSavingSettings}
-              onChange={(value) => settings.setDraftPatch({ autoBrightness: value })}
-              title="Automatic"
-              value={settings.draft.autoBrightness}
-            />
-            {settings.draft.autoBrightness ? null : (
-              <View style={{ paddingBottom: 12 }}>
-                <SettingsRow title="Level" value={`${settings.draft.brightness}%`} />
-                <Slider
-                  disabled={settings.isSavingSettings}
-                  label="Brightness"
-                  max={100}
-                  maximumTrackTintColor={withAlpha(theme.colors.textPrimary, 0.16)}
-                  min={0}
-                  minimumTrackTintColor={theme.colors.textPrimary}
-                  onChange={(brightness) => settings.setDraftPatch({ brightness })}
-                  thumbTintColor={theme.colors.textPrimary}
-                  value={settings.draft.brightness}
-                />
-                {settings.validation.brightness ? <SettingsNote tone="error">{settings.validation.brightness}</SettingsNote> : null}
-              </View>
-            )}
-          </SettingsGroup>
+          {device.inApp ? null : (
+            <SettingsGroup title="Brightness">
+              <SettingsSwitchRow
+                detail="The board follows the light in the room."
+                disabled={settings.isSavingSettings}
+                onChange={(value) => settings.setDraftPatch({ autoBrightness: value })}
+                title="Automatic"
+                value={settings.draft.autoBrightness}
+              />
+              {settings.draft.autoBrightness ? null : (
+                <View style={{ paddingBottom: 12 }}>
+                  <SettingsRow title="Level" value={`${settings.draft.brightness}%`} />
+                  <Slider
+                    disabled={settings.isSavingSettings}
+                    label="Brightness"
+                    max={100}
+                    maximumTrackTintColor={withAlpha(theme.colors.textPrimary, 0.16)}
+                    min={0}
+                    minimumTrackTintColor={theme.colors.textPrimary}
+                    onChange={(brightness) => settings.setDraftPatch({ brightness })}
+                    thumbTintColor={theme.colors.textPrimary}
+                    value={settings.draft.brightness}
+                  />
+                  {settings.validation.brightness ? <SettingsNote tone="error">{settings.validation.brightness}</SettingsNote> : null}
+                </View>
+              )}
+            </SettingsGroup>
+          )}
         </>
       )}
     </DeviceSettingsScaffold>

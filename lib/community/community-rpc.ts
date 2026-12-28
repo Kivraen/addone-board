@@ -191,6 +191,7 @@ export function mapBoardRow(row: Row, owner?: { userId: string; handle: string |
     dayLog: row.day_log ?? null,
     lastActivityAt: text(row, "last_activity_at"),
     isFollowing: bool(row, "is_following"),
+    isNew: bool(row, "is_new"),
   };
 }
 
@@ -309,7 +310,6 @@ export const communityRpc = {
         shown: bool(row, "shown"),
         boards: Math.max(0, int(row, "boards") ?? 0),
         needsName: bool(row, "needs_name"),
-        firstBoard: bool(row, "first_board"),
       };
     },
   }),
@@ -317,6 +317,12 @@ export const communityRpc = {
   setMyBoardsShown: spec<{ shown: boolean; displayName: string | null }, ProfileResult>({
     name: "set_my_boards_shown",
     args: (input) => ({ p_shown: input.shown, p_display_name: input.displayName }),
+    map: mapProfileResult,
+  }),
+
+  showAppHabit: spec<{ deviceId: string; displayName: string | null }, ProfileResult>({
+    name: "show_app_habit",
+    args: (input) => ({ p_device_id: input.deviceId, p_display_name: input.displayName }),
     map: mapProfileResult,
   }),
 

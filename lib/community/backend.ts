@@ -23,6 +23,8 @@ export interface CommunityBackend {
   fetchBoardChoice(): Promise<BoardChoice>;
   /** Shows or hides every board of mine, now and for boards added later. */
   setBoardsShown(input: { shown: boolean; displayName: string | null }): Promise<ProfileResult["status"]>;
+  /** Shows my habit without a board to people who look me up. Says nothing about boards. */
+  showAppHabit(input: { deviceId: string; displayName: string | null }): Promise<ProfileResult["status"]>;
   updateProfile(input: { handle?: string | null; displayName?: string | null }): Promise<ProfileResult>;
 
   fetchBoardVisibility(deviceIds: string[]): Promise<Record<string, { boardId: string | null; visibility: BoardVisibility }>>;

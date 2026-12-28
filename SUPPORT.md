@@ -9,12 +9,13 @@ AddOne is a personal project that is shared as it is. One person made it, looks 
 | A question about your build, or an idea | [Discussions](../../discussions). Other builders read them too. Add a photo, and leave out your email, Wi-Fi name and board ID |
 | Something that is broken or wrong | [A new issue](../../issues/new/choose) |
 | A result: it worked, or it did not | [A short report](../../issues/new?template=tried-it.yml). It goes into the list of what is tested |
-| A problem in the app | In the app: Profile, **Support**, **Report a problem** |
+| A problem in the app | In the app: Settings, **Support**, **Report a problem** (in version 2.3.0 and older Support is in Profile) |
 | A security problem | [Privately, please](SECURITY.md) |
 
 Try these first, because they are faster:
 
 - [Fix your board](hardware/FIX.md): pick what you see, and find the likely cause, a safe check and the fix. It is easier to read on [the website](https://justadd.one/fix/).
+- [Good to know](hardware/README.md#good-to-know), in the build guide: moving, giving the board away, the night.
 - [What was tested, and what was not](firmware/TESTED.md). Perhaps nobody has done what you are doing yet.
 - Claude, Codex or a similar tool, opened in a copy of this repository. [AGENTS.md](AGENTS.md) tells it how everything works. It cannot see your wiring, so use a multimeter.
 

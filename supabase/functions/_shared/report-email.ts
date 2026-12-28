@@ -14,6 +14,9 @@ export type PendingHide = {
 };
 
 type ReportStore = {
+  /** False while another run mails them: a report is marked only after its mail. */
+  begin: () => Promise<boolean>;
+  end: () => Promise<void>;
   listPending: () => Promise<PendingReport[]>;
   listPendingHides: () => Promise<PendingHide[]>;
   markHidesSent: (ids: number[]) => Promise<void>;
@@ -63,13 +66,21 @@ export async function sendPendingReports(
   store: ReportStore,
   sendEmail: (email: { subject: string; textContent: string }) => Promise<unknown>,
 ) {
-  const [reports, hides] = await Promise.all([store.listPending(), store.listPendingHides()]);
-  if (reports.length + hides.length === 0) {
-    return { sent: 0 };
+  if (!(await store.begin())) {
+    return { sent: 0, skipped: "another run is not finished" };
   }
+  try {
+    const [reports, hides] = await Promise.all([store.listPending(), store.listPendingHides()]);
+    if (reports.length + hides.length === 0) {
+      return { sent: 0 };
+    }
 
-  await sendEmail(buildReportEmail(reports, hides));
-  if (reports.length) await store.markSent(reports.map((report) => report.id));
-  if (hides.length) await store.markHidesSent(hides.map((hide) => hide.id));
-  return { sent: reports.length + hides.length };
+    await sendEmail(buildReportEmail(reports, hides));
+    if (reports.length) await store.markSent(reports.map((report) => report.id));
+    if (hides.length) await store.markHidesSent(hides.map((hide) => hide.id));
+    return { sent: reports.length + hides.length };
+  } finally {
+    // One that can't be ended ends by itself after five minutes.
+    await store.end().catch(() => {});
+  }
 }

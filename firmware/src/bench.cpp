@@ -31,6 +31,9 @@ bool buttonDown() {
 //                              highest brightness until the button is pressed; "ms":0 ends it
 // {"bench":"clock_back","days":N}  the running clock that far back, not the clock chip
 // {"bench":"drop"}             loses the home Wi-Fi, as when the router restarts
+// {"bench":"silent"}           simulator only: joined, but nothing passes until the next join
+// {"bench":"hang","ms":N}      what stands still from now on: 1 the main loop, 2 the network task,
+//                              3 both
 // {"bench":"lights"}           168 colours as the panel is wired, and the brightness
 bool handle(const String& line) {
   if (line.indexOf("\"bench\"") < 0) return false;
@@ -58,6 +61,15 @@ bool handle(const String& line) {
     settimeofday(&clock, nullptr);
   } else if (what == "drop") {
     WiFi.disconnect(false, false);
+#if defined(WiFi)  // the simulator's stand-in
+  } else if (what == "silent") {
+    WiFi.silent_ = true;
+#endif
+  } else if (what == "hang") {
+    Serial.printf("BENCH {\"bench\":\"hang\",\"at\":%lu}\n", millis());
+    if (ms >= 2) vTaskSuspend(xTaskGetHandle("addone_sync"));
+    while (ms != 2) delay(1000);
+    return true;
   } else if (what == "lights") {
     Serial.printf("BENCH {\"bench\":\"lights\",\"brightness\":%u,\"rgb\":\"", FastLED.getBrightness());
     const CRGB* leds = FastLED[0].leds();

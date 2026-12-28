@@ -53,6 +53,18 @@ export function toMeet<T extends { boardId: string; isFollowing: boolean }>(boar
   return [...before.flatMap((boardId) => byId.get(boardId) ?? []), ...boards.filter((board) => !board.isFollowing && !kept.has(board.boardId))];
 }
 
+/**
+ * The boards on one person's card: the one that stands for them, then their
+ * others in this list. `before` is the card as it was: a newer order from the
+ * server doesn't move a board under the reader, and one read later goes last.
+ */
+export function boardsOnCard<T extends { boardId: string; ownerUserId: string }>(first: T, boards: T[], before: string[]): T[] {
+  const theirs = new Map(boards.filter((board) => board.ownerUserId === first.ownerUserId).map((board) => [board.boardId, board]));
+  theirs.set(first.boardId, first);
+  const order = new Set([first.boardId, ...before, ...theirs.keys()]);
+  return [...order].flatMap((boardId) => theirs.get(boardId) ?? []);
+}
+
 /** First names in a small space; the @username where two people share one. */
 export function shortName(person: { handle: string | null; name: string }, everyone: string[]): string {
   const first = (name: string) => name.trim().split(/\s+/)[0] ?? name;

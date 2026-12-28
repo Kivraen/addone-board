@@ -57,7 +57,7 @@ export default function AccountDeletionRoute() {
   const [confirmText, setConfirmText] = useState("");
   const signedInEmail = userEmail ?? user?.email ?? null;
   const signedInUserId = user?.id ?? null;
-  const ownedDeviceIds = useMemo(() => devices.map((device) => device.id), [devices]);
+  const ownedDeviceIds = useMemo(() => devices.filter((device) => !device.inApp).map((device) => device.id), [devices]);
   const confirmReady = confirmText.trim().toUpperCase() === CONFIRM_PHRASE;
 
   async function requestDeletion() {
@@ -181,11 +181,12 @@ export default function AccountDeletionRoute() {
   }
 
   return (
-    <CommunityScreen fallbackHref="/support" title="Delete account">
+    <CommunityScreen fallbackHref="/profile" title="Delete account">
       <View style={{ gap: 14 }}>
         <LegalBodyCopy>
           At once, and for good: you are signed out, and your name, username, photo, the people you follow and your followers are removed. Your boards
           leave the account and reset to how they were when new, without habit, history and colors. A board that is offline resets when it reconnects.
+          A habit in the app is removed too.
         </LegalBodyCopy>
         <LegalBodyCopy>
           After 7 days: the account itself is erased. Until then you can keep it by writing to {ADDONE_SUPPORT_EMAIL}, but it comes back empty.

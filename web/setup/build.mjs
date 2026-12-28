@@ -94,6 +94,16 @@ export function checkVendoredEsptool() {
   return actual;
 }
 
+// The modules main.js imports from its first line on; import() is left for later.
+function preloads(outDir, appDir) {
+  const first = `${appDir}/web/setup/src/main.js`, seen = new Set([first]);
+  for (const file of seen) {
+    for (const [, name] of readFileSync(path.join(outDir, file), "utf8").matchAll(/^(?:import|export)\b[^;"]*"(\.[^"]+)"/gm)) seen.add(path.posix.join(path.posix.dirname(file), name));
+  }
+  seen.delete(first);
+  return [...seen].map((file) => `    <link rel="modulepreload" href="./${file}" />\n`).join("");
+}
+
 const CSP_META = /(<meta\s+http-equiv="Content-Security-Policy"\s+content=")([^"]*)(")/;
 
 // appSignIn: the copy the web app serves at /setup/ on its own address (web/app/build.mjs).
@@ -129,6 +139,8 @@ export function buildPage(outDir = path.join(HERE, "dist"), { appSignIn = false,
   if (practice && !marked.includes('<html lang="en" data-practice="yes">')) throw new Error("index.html must start with <html lang=\"en\">.");
   const page = marked
     .replace(`src="${MAIN_SCRIPT}"`, `src="./${appDir}/web/setup/src/main.js"`)
+    // Every module the page starts with at once, instead of one level of imports after the other.
+    .replace("  </head>", `${preloads(outDir, appDir)}  </head>`)
     .replace("</head>", measure ? `  <script src="./${measure.name}" defer></script>\n  </head>` : "</head>")
     .replace(CSP_META, (_, lead, _old, tail) => `${lead}${setupCsp(config?.origin ?? null, { measure: Boolean(measure) })}${tail}`);
   writeFileSync(path.join(outDir, "index.html"), page, "utf8");
@@ -139,6 +151,7 @@ export function buildPage(outDir = path.join(HERE, "dist"), { appSignIn = false,
   );
   copyFileSync(path.join(HERE, "styles.css"), path.join(outDir, "styles.css"));
   copyFileSync(path.join(REPO_ROOT, "assets/board/board-front.webp"), path.join(outDir, "board-front.webp"));
+  copyFileSync(path.join(HERE, "app-home.webp"), path.join(outDir, "app-home.webp"));
   const vendorOut = path.join(outDir, `vendor/esptool-js-${ESPTOOL_VERSION}`);
   mkdirSync(vendorOut, { recursive: true });
   copyFileSync(path.join(ESPTOOL_VENDOR_DIR, "bundle.js"), path.join(vendorOut, "bundle.js"));

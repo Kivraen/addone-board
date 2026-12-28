@@ -37,7 +37,7 @@ function ReportProblem() {
     canSend ? "your email address" : null,
     "the app version",
     isBrowser ? "your browser" : "your phone’s system version",
-    devices.length > 0 ? "your boards’ firmware" : null,
+    devices.some((device) => !device.inApp) ? "your boards’ firmware" : null,
     failure ? "the last error" : null,
   ].filter((item) => item !== null);
 

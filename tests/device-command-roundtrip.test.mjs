@@ -1115,6 +1115,27 @@ test("run: requireRevisionAdvance blocks a matching snapshot whose revision did 
   assert.ok(relaxedRun.elapsedMs < 500);
 });
 
+test("run: asked again for something the board already reported, its yes to the first request is enough", async () => {
+  // The report is in, so no newer one comes: only the command row still changes.
+  const again = (signals) => {
+    const world = createWorld({ behaviour: { commandRowDelayMs: 1_000, publishSnapshots: false }, device: { boardId: "habit-days" } });
+    return world.clock.settle(
+      world.runner.run({
+        plan: () => ({
+          confirm: { matches: (device) => device.recoveryState === "ready", signals },
+          send: async () => ({ commandId: world.queueCommand("restore", { mutate: () => undefined }), receipt: { status: "queued" } }),
+        }),
+        target: { deviceId: DEVICE_ID, requireLive: true },
+      }),
+    );
+  };
+  const waited = await again("snapshot");
+  assert.equal(waited.value.status, "unconfirmed");
+  const { elapsedMs, value: outcome } = await again("snapshot_or_command");
+  assert.equal(outcome.status, "confirmed");
+  assert.ok(elapsedMs < 2_000);
+});
+
 test("run: a conflict reported by the RPC itself is retried with the refreshed revision", async () => {
   const world = createWorld({ behaviour: { rpcErrorOnce: new Error("Runtime revision conflict.") }, board: { revision: 11 }, cloud: { runtimeRevision: 10 } });
   let resolves = 0;

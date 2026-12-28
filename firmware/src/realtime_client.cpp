@@ -13,6 +13,7 @@ constexpr uint32_t kReconnectJitterMs = 5000;
 constexpr size_t kCommandJsonCapacityFloor = 12288;
 constexpr size_t kCommandJsonCapacityHeadroom = 2048;
 constexpr uint16_t kMqttBufferSize = 12288;
+constexpr size_t kSnapshotRestBytes = 512;
 
 String escapeJson(const String& input) {
   String output;
@@ -256,7 +257,14 @@ bool RealtimeClient::publishRuntimeSnapshot(const String& deviceAuthToken,
     return false;
   }
 
-  String payload = "{";
+  // Text that finds no memory is left out silently, and nothing answers this
+  // message: without room for all of it the state goes over HTTPS or waits.
+  String payload;
+  if (!payload.reserve(boardDaysJson.length() + weekTargetsJson.length() + settingsJson.length() +
+                       extraMembersJson.length() + kSnapshotRestBytes)) {
+    return false;
+  }
+  payload = "{";
   payload += "\"device_auth_token\":\"";
   payload += escapeJson(deviceAuthToken);
   payload += "\",\"revision\":";

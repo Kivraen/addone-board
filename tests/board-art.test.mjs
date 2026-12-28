@@ -240,6 +240,21 @@ test("a drawing is a piece the board takes, and drawing on it works", async () =
   const frame = pictures.drawPiece(piece, 123_456);
   const color = (i) => `#${[0, 1, 2].map((k) => frame[i * 3 + k].toString(16).padStart(2, "0")).join("")}`;
   assert.deepEqual([color(0 + 7 * 21), color(1), color(20)], [drawing.DRAWING_COLORS[15], drawing.DRAWING_COLORS[3], "#000000"].map((c) => c.toLowerCase()));
+  // Any color in place of one of the 15, for every light drawn in it. "Off" stays off.
+  const own = drawing.adjustColor(drawing.DRAWING_COLORS, 15, "#ff5a00");
+  assert.equal(own[15], "#FF5A00");
+  assert.equal(drawing.DRAWING_COLORS[15], "#8C4600");
+  assert.equal(drawing.adjustColor(own, 0, "#FFFFFF"), own);
+  assert.equal(drawing.adjustColor(own, 15, "red"), own);
+  const adjusted = pictures.drawPiece(pictures.decodePiece(drawing.drawingData(lights, own)), 0);
+  assert.deepEqual([...adjusted.slice(7 * 21 * 3, 7 * 21 * 3 + 3)], [255, 90, 0]);
+  assert.deepEqual([...adjusted.slice(3, 6)], [255, 210, 0]);
+  // Another phone gets the same drawing back from what the board was sent.
+  assert.deepEqual(drawing.readDrawing("my-1", "Drawing 1", drawing.drawingData(lights)), { fromBoard: true, id: "my-1", lights, name: "Drawing 1" });
+  assert.deepEqual(drawing.readDrawing("my-1", "Drawing 1", drawing.drawingData(lights, own)), { colors: [...own], fromBoard: true, id: "my-1", lights, name: "Drawing 1" });
+  assert.equal(drawing.readDrawing("starry", "Starry night", drawing.drawingData(lights)), null);
+  assert.equal(drawing.readDrawing("my-1", "Drawing 1", "nonsense"), null);
+  assert.equal(drawing.nextDrawingName([{ name: "Drawing 1" }, { name: "Drawing 3" }]), "Drawing 2");
   assert.match(drawing.newDrawingId(1_800_000_000_000), /^my-[a-z0-9]{1,29}$/);
 });
 
