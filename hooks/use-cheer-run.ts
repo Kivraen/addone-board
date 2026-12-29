@@ -5,7 +5,7 @@ import { useCheers } from "@/hooks/use-cheers";
 import { getMergedPalette, isSimpleBoard, resolveSimpleAnchor } from "@/lib/board";
 import { simpleCellForDate } from "@/lib/board-layout";
 import { drawPiece } from "@/lib/board-art/pictures";
-import { CHEER_PICTURE_MS, CHEER_PICTURES, cheerPiece, cheerScene, landingCheers, ON_SCREEN } from "@/lib/cheer-picture";
+import { CHEER_PICTURE_MS, CHEER_PICTURES, cheerPiece, cheerScene, isForBoard, landingCheers, ON_SCREEN } from "@/lib/cheer-picture";
 import type { AddOneDevice, PixelCellState } from "@/types/addone";
 
 /** The board stands still for this long first. */
@@ -37,7 +37,7 @@ export function useCheerRun(device: AddOneDevice, cells: PixelCellState[][], act
   useEffect(() => {
     cheers.received.forEach((cheer) => (cheer.seen || played.has(cheer.id) ? undefined : waiting.add(cheer.id)));
     if (!active || still || run || !cheers.available) return;
-    const news = cheers.received.filter((cheer) => waiting.has(cheer.id) && Date.now() - Date.parse(cheer.at) < DAY_MS);
+    const news = cheers.received.filter((cheer) => waiting.has(cheer.id) && isForBoard(cheer, device.boardId) && Date.now() - Date.parse(cheer.at) < DAY_MS);
     // The others wait for the board that shows their day.
     const landing = landingCheers(news, cells, (day) => cellOfDay(device, day));
     if (landing.length === 0) return;

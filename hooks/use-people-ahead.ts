@@ -3,7 +3,6 @@ import { useEffect, useMemo } from "react";
 
 import { useCommunityMe, useFollowers, useFollowing, usePeopleGate, usePrefetchEveryone } from "@/hooks/use-community";
 import { useFriends } from "@/hooks/use-friends";
-import { useFriendsBoardOrder } from "@/hooks/use-friends-board-order";
 
 /** After the first tab has drawn itself. */
 const EVERYONE_AFTER_MS = 1_500;
@@ -15,7 +14,6 @@ export function usePeopleAhead() {
   useFollowing(hasCommunity);
   useFollowers(hasCommunity, { poll: false });
   const { sharedBoards } = useFriends({ live: false });
-  useFriendsBoardOrder(sharedBoards);
 
   const faces = useMemo(
     () => [...new Set(sharedBoards.map((board) => board.ownerAvatarUrl).filter((url): url is string => Boolean(url?.startsWith("http"))))].join("\n"),

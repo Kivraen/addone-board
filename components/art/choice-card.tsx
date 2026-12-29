@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
-import { Pressable, Text, useWindowDimensions, View } from "react-native";
+import { Text, useWindowDimensions, View } from "react-native";
 
 import { GlassCard } from "@/components/ui/glass-card";
 import { Icon } from "@/components/ui/icon";
+import { Press } from "@/components/ui/press";
 import { theme } from "@/constants/theme";
 import { withAlpha } from "@/lib/color";
 
@@ -13,7 +14,7 @@ export function ChoiceCard({ detail, onPress, picture, title, value }: { detail:
   // On the narrowest phones the words need the room.
   const pictureWidth = useWindowDimensions().width < 350 ? 92 : 132;
   return (
-    <Pressable accessibilityHint={detail} accessibilityLabel={`${title}: ${value}`} accessibilityRole="button" onPress={onPress} style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}>
+    <Press accessibilityHint={detail} accessibilityLabel={`${title}: ${value}`} accessibilityRole="button" onPress={onPress}>
       <GlassCard style={{ paddingHorizontal: 18, paddingVertical: 16 }}>
         <View style={{ alignItems: "center", flexDirection: "row", gap: 14 }}>
           <View style={{ flex: 1, gap: 3 }}>
@@ -27,6 +28,6 @@ export function ChoiceCard({ detail, onPress, picture, title, value }: { detail:
           <Icon color={withAlpha(c.textPrimary, 0.34)} name="chevron" size={13} weight="semibold" />
         </View>
       </GlassCard>
-    </Pressable>
+    </Press>
   );
 }

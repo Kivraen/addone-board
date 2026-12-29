@@ -69,9 +69,9 @@ export function parseCommunityLink(input: string): CommunityLink | null {
   return { kind: "person", handle };
 }
 
-/** The in-app route for a person. */
-export function personRoute(handle: string) {
-  return `${COMMUNITY_PERSON_PATH}/${encodeURIComponent(handle.toLowerCase())}`;
+/** The in-app route for a person. `boardId`: the board that is in front when their page opens. */
+export function personRoute(handle: string, boardId?: string | null) {
+  return `${COMMUNITY_PERSON_PATH}/${encodeURIComponent(handle.toLowerCase())}${boardId ? `?board=${encodeURIComponent(boardId)}` : ""}`;
 }
 
 /** A link to share: the web path, which the app also opens. */

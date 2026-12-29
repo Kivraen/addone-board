@@ -16,7 +16,6 @@ const TITLES: Record<string, string> = {
   edit: "Edit profile",
   firmware: "Firmware",
   friends: "People",
-  "friends-arrange": "Manage boards",
   "friends-board": "Shared board",
   history: "History",
   "legal-consent": "Terms and privacy",

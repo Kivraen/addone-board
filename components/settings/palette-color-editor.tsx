@@ -6,6 +6,7 @@ import { BoardPhoto } from "@/components/board/board-photo";
 import { BoardBeside } from "@/components/layout/board-beside";
 import { SETTINGS_PAGE_GAP, SettingsSectionTitle } from "@/components/settings/device-settings-scaffold";
 import { Button } from "@/components/ui/button";
+import { Press } from "@/components/ui/press";
 import { TextField } from "@/components/ui/text-field";
 import { theme } from "@/constants/theme";
 import { buildBoardCells, isSimpleBoard } from "@/lib/board";
@@ -260,14 +261,14 @@ export function PaletteColorEditor({
           const color = getEditablePaletteRoleColor(editorDraft, role);
           const selected = role === activeRole;
           return (
-            <Pressable
+            <Press
               accessibilityLabel={`${label}, ${color}`}
               accessibilityRole="radio"
               accessibilityState={{ checked: selected }}
               aria-checked={selected}
               key={role}
               onPress={() => onSelectRole(role)}
-              style={({ pressed }) => ({
+              style={{
                 flex: 1,
                 alignItems: "center",
                 gap: 10,
@@ -275,14 +276,13 @@ export function PaletteColorEditor({
                 borderRadius: 18,
                 borderCurve: "continuous",
                 backgroundColor: withAlpha(theme.colors.textPrimary, selected ? 0.13 : 0.045),
-                opacity: pressed ? 0.7 : 1,
-              })}
+              }}
             >
               <View style={{ width: 30, height: 30, borderRadius: 8, borderCurve: "continuous", borderWidth: 1, borderColor: withAlpha(theme.colors.textPrimary, 0.16), backgroundColor: color }} />
               <Text numberOfLines={1} style={{ color: selected ? theme.colors.textPrimary : theme.colors.textSecondary, fontSize: 13, lineHeight: 17, fontWeight: "500" }}>
                 {label}
               </Text>
-            </Pressable>
+            </Press>
           );
         })}
       </View>

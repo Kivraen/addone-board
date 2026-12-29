@@ -3798,6 +3798,7 @@ export type Database = {
         Args: { p_firmware_version: string }
         Returns: boolean
       }
+      follow_boards: { Args: { p_board_ids: string[]; p_user_id: string }; Returns: Json }
       follow_person: { Args: { p_user_id: string }; Returns: Json }
       forget_notification_phone: {
         Args: { p_token: string }
@@ -4016,8 +4017,10 @@ export type Database = {
           flash_transition: string
           flash_transition_speed: string
           handle: string
+          only_these: boolean
           owner_user_id: string
           since: string
+          source: string
           status: string
         }[]
       }
@@ -4038,6 +4041,7 @@ export type Database = {
           habit_name: string
           handle: string
           last_activity_at: string
+          last_check_in_at: string
           owner_user_id: string
           palette_custom: Json
           palette_preset: string
@@ -4066,6 +4070,7 @@ export type Database = {
           display_name: string
           follower_user_id: string
           handle: string
+          only_these: boolean
           since: string
           source: string
         }[]
@@ -4642,7 +4647,7 @@ export type Database = {
         Returns: undefined
       }
       cheer_people: {
-        Args: { p_days?: string[]; p_user_ids: string[] }
+        Args: { p_boards?: string[]; p_days?: string[]; p_user_ids: string[] }
         Returns: Json
       }
       get_cheers: {

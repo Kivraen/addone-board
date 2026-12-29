@@ -145,7 +145,8 @@ function watch(container: HTMLElement) {
       if (closed) {
         old.remove();
       } else {
-        previous.inert = wasInert;
+        // Someone who went back during the move is on it again: then nothing may hold it.
+        previous.inert = shown !== previous && wasInert;
         previous.removeAttribute("aria-hidden");
         previous.style.zIndex = "";
         // It may be on screen again already, when someone went back during the move.

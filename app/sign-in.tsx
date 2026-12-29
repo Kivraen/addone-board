@@ -18,6 +18,7 @@ import { LegalConsentRow } from "@/components/app/legal-consent-row";
 import { AddOneLogoWordmark } from "@/components/branding/addone-logo";
 import { ScreenScrollView } from "@/components/layout/screen-frame";
 import { Button } from "@/components/ui/button";
+import { Press } from "@/components/ui/press";
 import { TextField } from "@/components/ui/text-field";
 import { ADDONE_LEARN_MORE_URL, ADDONE_SUPPORT_EMAIL } from "@/constants/external-links";
 import { theme } from "@/constants/theme";
@@ -125,9 +126,9 @@ function focusField(field: TextInputInstance | null) {
 
 function QuietLink({ label, onPress }: { label: string; onPress: () => void }) {
   return (
-    <Pressable accessibilityRole="link" onPress={onPress} style={({ pressed }) => ({ minHeight: 44, minWidth: 44, alignItems: "center", justifyContent: "center", opacity: pressed ? 0.6 : 1 })}>
+    <Press accessibilityRole="link" onPress={onPress} style={{ minHeight: 44, minWidth: 44, alignItems: "center", justifyContent: "center" }}>
       <Text style={{ color: theme.colors.textSecondary, fontSize: 14, lineHeight: 20, fontWeight: "500" }}>{label}</Text>
-    </Pressable>
+    </Press>
   );
 }
 
@@ -519,13 +520,13 @@ export default function SignInScreen() {
                       loading={isSendingOtp}
                       onPress={() => void handleSendOtp()}
                     />
-                    <Pressable
+                    <Press
                       accessibilityRole="button"
                       onPress={openSample}
-                      style={({ pressed }) => ({ minHeight: 44, alignItems: "center", justifyContent: "center", opacity: pressed ? 0.6 : 1 })}
+                      style={{ minHeight: 44, alignItems: "center", justifyContent: "center" }}
                     >
                       <Text style={{ color: theme.colors.textSecondary, fontSize: 15, lineHeight: 20, letterSpacing: -0.15 }}>Look around with a sample board</Text>
-                    </Pressable>
+                    </Press>
                     <View style={{ alignItems: "center", gap: 4 }}>
                       <Text style={{ color: theme.colors.textTertiary, fontSize: 14, lineHeight: 20, textAlign: "center" }}>
                         AddOne tracks a habit, one light for each day, on a board you build yourself.

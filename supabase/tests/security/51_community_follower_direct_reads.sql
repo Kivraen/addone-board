@@ -197,7 +197,7 @@ select pg_temp.assert(
    from information_schema.parameters p
    join information_schema.routines r on r.specific_name = p.specific_name
    where r.routine_schema = 'public' and r.routine_name = 'list_following_boards' and p.parameter_mode = 'OUT')
-  = 'board_id,owner_user_id,handle,display_name,avatar_url,habit_name,weekly_target,palette_preset,palette_custom,board_days,current_week_start,today_row,last_activity_at,recipe_id,day_log,anchor_date,flash_enabled,flash_transition,flash_transition_speed,flash_dwell_seconds,since',
+  = 'board_id,owner_user_id,handle,display_name,avatar_url,habit_name,weekly_target,palette_preset,palette_custom,board_days,current_week_start,today_row,last_activity_at,recipe_id,day_log,anchor_date,flash_enabled,flash_transition,flash_transition_speed,flash_dwell_seconds,since,last_check_in_at',
   'list_following_boards columns changed');
 
 select pg_temp.try_as('51000000-0000-4000-8000-00000000000c',

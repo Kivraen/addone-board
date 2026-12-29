@@ -1,5 +1,6 @@
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 
+import { Press } from "@/components/ui/press";
 import { theme } from "@/constants/theme";
 import { withAlpha } from "@/lib/color";
 import type { BoardMode } from "@/types/addone";
@@ -15,7 +16,7 @@ export function DayCountPicker({ disabled, onChange, value }: { disabled?: boole
       {DAYS.map((day) => {
         const selected = day === value;
         return (
-          <Pressable
+          <Press
             accessibilityLabel={day === 1 ? "1 day a week" : `${day} days a week`}
             accessibilityRole="radio"
             accessibilityState={{ checked: selected, disabled }}
@@ -23,7 +24,8 @@ export function DayCountPicker({ disabled, onChange, value }: { disabled?: boole
             disabled={disabled}
             key={day}
             onPress={() => onChange(day)}
-            style={({ pressed }) => ({
+            feedback="push"
+            style={{
               flex: 1,
               height: 44,
               alignItems: "center",
@@ -31,11 +33,11 @@ export function DayCountPicker({ disabled, onChange, value }: { disabled?: boole
               borderRadius: 12,
               borderCurve: "continuous",
               backgroundColor: selected ? theme.colors.control : withAlpha(theme.colors.textPrimary, 0.08),
-              opacity: disabled ? 0.45 : pressed ? 0.7 : 1,
-            })}
+              opacity: disabled ? 0.45 : 1,
+            }}
           >
             <Text style={{ color: selected ? theme.colors.textInverse : theme.colors.textPrimary, fontSize: 17, fontWeight: selected ? "600" : "500", fontVariant: ["tabular-nums"] }}>{day}</Text>
-          </Pressable>
+          </Press>
         );
       })}
     </View>

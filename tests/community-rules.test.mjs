@@ -150,6 +150,10 @@ test("someone with a hidden board is told before every follow, also while it isn
   assert.match(rules.followShowsBoardCopy(base).body, /^Your board is hidden/);
   assert.match(rules.followShowsBoardCopy({ ...base, choice: null, hiddenBoard: "unknown" }).body, /also when it is hidden/);
   assert.equal(rules.followShowsBoardCopy({ ...base, hiddenBoard: "no" }), null);
+  // Several, and the hidden one is seen too.
+  const several = { ...base, choice: { ...base.choice, boards: 3 } };
+  assert.deepEqual(rules.followShowsBoardCopy(several), { title: "Morgan will see your boards", body: "You hide a board, but the people you follow can see it." });
+  assert.match(rules.followShowsBoardCopy({ ...several, hiddenBoard: "unknown" }).body, /also when they are hidden/);
   assert.equal(rules.followShowsBoardCopy({ ...base, choice: { ...base.choice, boards: 0 }, hiddenBoard: "unknown" }), null);
   // A habit in the app is no board, and the people followed see it all the same.
   const inApp = { ...base, appHabit: true, choice: { ...base.choice, boards: 0 } };
@@ -179,7 +183,7 @@ test("people lists show a person once, however many boards", () => {
   assert.deepEqual(rules.onePerPerson(rows).map((row) => row.boardId), ["1", "2"]);
 });
 
-test("a new follower has a line for a week, or until I follow them", () => {
+test("a new follower has a mark for a week, or until I follow them", () => {
   const now = Date.parse("2026-12-27T12:00:00Z");
   const row = (userId, since, source = "community") => ({ userId, since, source });
   const recent = "2026-12-26T12:00:00Z";
@@ -188,9 +192,6 @@ test("a new follower has a line for a week, or until I follow them", () => {
     row("share code", recent, "legacy"),
   ];
   assert.deepEqual(rules.newFollowers(rows, new Set(["followed"]), now).map((person) => person.userId), ["new"]);
-  assert.equal(rules.followsYou(["Mia"]), "Mia follows you");
-  assert.equal(rules.followsYou(["Mia", "Noah"]), "Mia and Noah follow you");
-  assert.equal(rules.followsYou(["Mia", "Noah", "Ana"]), "Mia and 2 others follow you");
 });
 
 test("a new board doesn't make an old follower new", () => {
@@ -210,9 +211,11 @@ test("cap and limit messages", () => {
   // With the real numbers: what you follow now and what this follow adds.
   assert.equal(
     rules.followStatusMessage("following_limit", "Morgan", { following: 98, adding: 3 }).text,
-    "You follow 98 of the 100 boards allowed, and Morgan has 3 boards. There is room for 2. Unfollow 1 to make room.",
+    "You follow 98 of the 100 boards allowed, and this adds 3. There is room for 2. Unfollow 1 to make room.",
   );
-  assert.match(rules.followStatusMessage("following_limit", "Morgan", { following: 100, adding: 1 }).text, /100 of the 100 .* 1 board\. Unfollow one/);
+  assert.match(rules.followStatusMessage("following_limit", "Morgan", { following: 100, adding: 1 }).text, /100 of the 100 .* adds 1\. Unfollow one/);
+  // The list here can be older than the server's.
+  assert.match(rules.followStatusMessage("following_limit", "Morgan", { following: 9, adding: 2 }).text, /^You can follow up to 100/);
   assert.match(rules.followStatusMessage("request_limit", "Morgan").text, /100 requests/);
   assert.equal(rules.followStatusMessage("following", "Morgan").tone, "success");
   assert.match(rules.followStatusMessage("requested", "Morgan").text, /after they approve/);
@@ -375,6 +378,9 @@ test("rpc: follow and profile statuses fall back safely", () => {
   assert.deepEqual(rpc.communityRpc.followPerson.map({ status: "requested", followed_boards: 0 }), { status: "requested" });
   assert.deepEqual(rpc.communityRpc.followPerson.map({ status: "something_new" }), { status: "unavailable" });
   assert.deepEqual(rpc.communityRpc.followPerson.map(null), { status: "unavailable" });
+  // How many are followed, so that the app can say when one is missing.
+  assert.deepEqual(rpc.communityRpc.followBoards.map({ status: "following", followed_boards: 2 }), { status: "following", followed: 2 });
+  assert.deepEqual(rpc.communityRpc.followBoards.map({ status: "rate_limited" }), { status: "rate_limited", followed: null });
   const profile = rpc.communityRpc.updateCommunityProfile;
   assert.equal(profile.map({ status: "handle_unavailable" }).status, "handle_unavailable");
   assert.equal(profile.map({ status: "ok", handle: "ava", display_name: "Ava" }).handle, "ava");
@@ -463,6 +469,7 @@ test("rpc: the name list is the C1 function set, nothing pending", () => {
     [...rpc.COMMUNITY_RPC_NAMES].filter((name) => !rpc.isPendingRpc(name)).sort(),
     [
       "block_user",
+      "follow_boards",
       "follow_person",
       "get_community_person",
       "get_my_board_choice",
@@ -852,7 +859,6 @@ test("flash path: community follows use set_follow_flash, share-code boards the 
     rpc.communityRpc.setFollowFlash.args({ boardId: "b1", enabled: false, transitionSpeed: "fast", dwellSeconds: 20 }),
     { p_board_id: "b1", p_enabled: false, p_transition_speed: "fast", p_dwell_seconds: 20 },
   );
-  assert.match(rules.COMMUNITY_BOARD_REMOVE_MESSAGE, /unfollow/);
 });
 
 // ---------------------------------------------------------------------------
@@ -919,13 +925,22 @@ test("community boards: no synthetic id or board id reaches a device call", asyn
   // The flash update refuses a community id it can't route, before the membership update.
   const flash = friends.slice(friends.indexOf("const setSharedBoardCelebrationMutation"));
   assert.ok(flash.indexOf("COMMUNITY_MEMBERSHIP_PREFIX") < flash.indexOf("setSharedBoardCelebrationPreferencesFromRepository("));
-  const leave = friends.slice(friends.indexOf("const leaveSharedBoardMutation"));
-  assert.ok(leave.indexOf("COMMUNITY_MEMBERSHIP_PREFIX") < leave.indexOf("leaveSharedBoardFromRepository("));
 });
 
 test("removing a follower says who still sees the board", () => {
   assert.match(rules.removeFollowerCopy(true), /still see your board/);
   assert.match(rules.removeFollowerCopy(false), /shown to everyone, they can still see it/);
+  assert.match(rules.removeFollowerCopy(true, 2), /still see your boards/);
+  assert.match(rules.removeFollowerCopy(false, 2), /can still see and follow again/);
+});
+
+test("a follower who picked boards of mine says which", () => {
+  const mine = [{ boardId: "gym", habit: "Gym" }, { boardId: "read", habit: "Read" }, { boardId: "yoga", habit: "Yoga" }];
+  assert.equal(rules.followsOnly(mine, ["yoga", "gym"]), "Follows only Gym, Yoga");
+  assert.equal(rules.followsOnly(mine, ["yoga", "gym", "read"]), null);
+  assert.equal(rules.followsOnly(mine.slice(0, 1), ["gym"]), null);
+  // Not one of my boards of today.
+  assert.equal(rules.followsOnly(mine, ["put-away", null]), null);
 });
 
 test("a read that never answers fails after a while, with its own words", async () => {

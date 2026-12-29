@@ -3,7 +3,7 @@ import { CommunityPeopleScreen } from "@/components/community/people-screen";
 
 export default function CommunityPeopleRoute() {
   return (
-    <PeopleGate title="People">
+    <PeopleGate title="Followers">
       <CommunityPeopleScreen />
     </PeopleGate>
   );

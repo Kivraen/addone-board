@@ -887,6 +887,8 @@ function onBoardEvent(state: SetupState, event: BoardEvent): Transition {
       // again as a new attempt (ProvisioningCore::submit). Kept for the retry.
       return enterChoosingWifi(state, {
         ...ctx,
+        // It never joined, so it isn't on its way into an account.
+        provisionSent: false,
         wifiError: "The board could not join this network: the password was refused.",
       });
     }

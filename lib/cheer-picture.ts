@@ -173,6 +173,9 @@ const KINDS: Partial<Record<PixelCellState, string>> = { done: "1", weekFail: "3
 
 type Cheer = Pick<ReceivedCheer, "at" | "color" | "day" | "id" | "userId" | "week">;
 
+/** A cheer for one of my boards plays only there. */
+export const isForBoard = (cheer: Pick<ReceivedCheer, "boardId">, boardId: string | null) => !cheer.boardId || cheer.boardId === boardId;
+
 /** The cheers whose day is lit on this board, with its light: they can play. A week first, the plus lands in its light. */
 export function landingCheers(cheers: Cheer[], cells: PixelCellState[][], cellOf: (day: string) => { col: number; row: number } | null) {
   return cheers

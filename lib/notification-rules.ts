@@ -6,8 +6,11 @@ export type NotificationTap =
   | { deviceId: string | null; open: "home" }
   | { open: "cheers" }
   | { open: "followers" }
-  /** `cheer`: whom to cheer, `days`: for what, as the server told it. `now`: with the button on the notification; else the app asks first. */
-  | { ask: boolean; cheer: string[]; days: string[]; now: boolean; open: "people" };
+  /**
+   * `cheer`: whom to cheer, `days`: for what, as the server told it. `now`: with the button on the notification; else the app asks first.
+   * `person`: the only one who checked in; their boards open.
+   */
+  | { ask: boolean; cheer: string[]; days: string[]; now: boolean; open: "people"; person: string | null };
 
 /**
  * `data` comes from outside the app: what can't be read opens Home. `sentToday`: only then does it cheer anybody.
@@ -18,13 +21,22 @@ export function readTap(data: unknown, action: string, sentToday = true): Notifi
   if (row.kind === "cheer") return { open: "cheers" };
   if (row.kind === "followers") return { open: "followers" };
   if (row.kind === "people" || row.kind === "checkins") {
-    const cheer = (sentToday && Array.isArray(row.cheer) ? row.cheer : []).filter((id): id is string => typeof id === "string");
+    const named = (Array.isArray(row.cheer) ? row.cheer : []).filter((id): id is string => typeof id === "string");
+    const cheer = sentToday ? named : [];
     const days = cheer.length > 0 && Array.isArray(row.days) ? row.days.filter((day): day is string => typeof day === "string") : [];
     const now = action === "cheer" && cheer.length > 0;
+    // `person` comes on its own, so that it is there without cheers, too. Messages from before it have only `cheer`.
+    const only = typeof row.person === "string" ? row.person : named.length === 1 ? named[0] : null;
     // People has no button for a completed week. For today it has.
-    return { ask: !now && row.kind === "people" && cheer.length > 0, cheer, days, now, open: "people" };
+    return { ask: !now && row.kind === "people" && cheer.length > 0, cheer, days, now, open: "people", person: row.kind === "checkins" ? only : null };
   }
   return { deviceId: typeof row.deviceId === "string" ? row.deviceId : null, open: "home" };
+}
+
+/** AddOne is open when it arrives. Home tells of the week and of cheers itself; a check-in or a new follower would be lost: each is sent once. */
+export function showsWhileOpen(data: unknown) {
+  const kind = (typeof data === "object" && data !== null ? data : {}) as { kind?: unknown };
+  return kind.kind === "checkins" || kind.kind === "followers";
 }
 
 /**

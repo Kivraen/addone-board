@@ -5,10 +5,16 @@
 import { type ReactNode, useId, useMemo, useState } from "react";
 import { Pressable, Text, useWindowDimensions, View } from "react-native";
 import Animated, { type SharedValue, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
-import Svg, { Defs, Path, RadialGradient, Rect, Stop } from "react-native-svg";
+import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 
 import { BoardPhoto } from "@/components/board/board-photo";
+import { CheerStage, CheerTarget } from "@/components/cheers/cheer-flight";
+import { Lights, LIGHTS_WIDTH, SmallBoards } from "@/components/board/small-boards";
+import { Appear } from "@/components/ui/appear";
+import { Fold } from "@/components/ui/fold";
 import { Icon } from "@/components/ui/icon";
+import { Press } from "@/components/ui/press";
+import { Swap } from "@/components/ui/swap";
 import { theme } from "@/constants/theme";
 import { accentOf, onAccent } from "@/lib/accent";
 import { BOARD_PHOTO_HEIGHT, BOARD_PHOTO_WIDTH } from "@/lib/board-photo";
@@ -36,7 +42,7 @@ export function useStacked() {
 export interface PersonBoard {
   avatarUrl?: string | null;
   cells: PixelCellState[][];
-  /** The Cheer button of today: on a card beside the menu, on their page beside the habit. */
+  /** The Cheer button of today. */
   cheer?: ReactNode;
   /** Undefined: say nothing about today. */
   done?: boolean;
@@ -99,15 +105,15 @@ function Numbers({ accent, cells, large, stats }: { accent: string; cells: Pixel
   const items: { label: string; plot: ReactNode; total?: number; value: number }[] =
     stats.mode === "simple"
       ? [
-          { label: "Streak", value: stats.streak, plot: <Plot accent={accent} bars={run(7, (index) => index >= 7 - stats.streak, 6)} gap={3} radius={3} /> },
-          { label: "Days logged", value: stats.daysLogged, plot: trend },
-          { label: "Last 30 days", value: stats.last30, total: 30, plot: <Plot accent={accent} bars={stats.last30Days.map((on) => ({ on, height: 13 }))} gap={1} radius={1} /> },
-        ]
+        { label: "Streak", value: stats.streak, plot: <Plot accent={accent} bars={run(7, (index) => index >= 7 - stats.streak, 6)} gap={3} radius={3} /> },
+        { label: "Days logged", value: stats.daysLogged, plot: trend },
+        { label: "Last 30 days", value: stats.last30, total: 30, plot: <Plot accent={accent} bars={stats.last30Days.map((on) => ({ on, height: 13 }))} gap={1} radius={1} /> },
+      ]
       : [
-          { label: "This week", value: stats.thisWeek, total: stats.thisWeekTarget, plot: <Plot accent={accent} bars={run(Math.max(1, stats.thisWeekTarget), (index) => index < stats.thisWeek, 6)} gap={3} radius={3} /> },
-          { label: "Weeks at goal", value: stats.weeksAtGoal, plot: <Plot accent={accent} bars={run(Math.min(24, Math.max(used, stats.weeksAtGoal)), (index) => index < stats.weeksAtGoal, 13)} gap={2} radius={1.5} /> },
-          { label: "Days logged", value: stats.daysLogged, plot: trend },
-        ];
+        { label: "This week", value: stats.thisWeek, total: stats.thisWeekTarget, plot: <Plot accent={accent} bars={run(Math.max(1, stats.thisWeekTarget), (index) => index < stats.thisWeek, 6)} gap={3} radius={3} /> },
+        { label: "Weeks at goal", value: stats.weeksAtGoal, plot: <Plot accent={accent} bars={run(Math.min(24, Math.max(used, stats.weeksAtGoal)), (index) => index < stats.weeksAtGoal, 13)} gap={2} radius={1.5} /> },
+        { label: "Days logged", value: stats.daysLogged, plot: trend },
+      ];
   const size = large ? 34 : 25;
   const line = Math.round(size * 1.2);
   return (
@@ -119,19 +125,9 @@ function Numbers({ accent, cells, large, stats }: { accent: string; cells: Pixel
             {item.value}
             {item.total ? <Text style={{ color: c.textTertiary, fontSize: size * 0.62, lineHeight: line, fontWeight: "400" }}>{` / ${item.total}`}</Text> : null}
           </Text>
-          <Text numberOfLines={1} style={{ color: c.textSecondary, fontSize: 12.5, lineHeight: 16, letterSpacing: -0.1 }}>{item.label}</Text>
+          <Text numberOfLines={2} style={{ color: c.textSecondary, fontSize: 12.5, lineHeight: 16, letterSpacing: -0.1 }}>{item.label}</Text>
         </View>
       ))}
-    </View>
-  );
-}
-
-/** Today, then the habit in large, with the Cheer button at their right. */
-function TodayAndHabit({ children, cheer }: { children: ReactNode; cheer?: ReactNode }) {
-  return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
-      <View style={{ flex: 1, minWidth: 0, gap: 3 }}>{children}</View>
-      {cheer}
     </View>
   );
 }
@@ -161,7 +157,7 @@ export function DoneBadge({ color, size = 20 }: { /** Their board's accent. */ c
 function Who({ size, ...p }: Pick<PersonBoard, "avatarUrl" | "handle" | "name" | "onOpen"> & { size: number }) {
   const lines = useStacked() ? 2 : 1;
   return (
-    <Pressable
+    <Press
       {...HOLDS_A_NAME}
       accessibilityHint={p.onOpen ? "Opens their page" : undefined}
       // A browser reads the name and @username it shows.
@@ -169,14 +165,14 @@ function Who({ size, ...p }: Pick<PersonBoard, "avatarUrl" | "handle" | "name" |
       accessibilityRole={p.onOpen ? "button" : undefined}
       disabled={!p.onOpen}
       onPress={p.onOpen}
-      style={({ pressed }) => ({ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 11, opacity: pressed ? 0.6 : 1 })}
+      style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 11 }}
     >
       <Avatar name={p.name} size={size} url={p.avatarUrl} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text numberOfLines={lines} style={{ color: c.textPrimary, fontSize: 16, lineHeight: 20, fontWeight: "600", letterSpacing: -0.3 }}>{p.name}</Text>
         {p.handle ? <Text numberOfLines={1} style={{ color: c.textTertiary, fontSize: 14, lineHeight: 18, letterSpacing: -0.1 }}>{`@${p.handle}`}</Text> : null}
       </View>
-    </Pressable>
+    </Press>
   );
 }
 
@@ -190,33 +186,79 @@ function Opens({ children, onPress, top }: { children: ReactNode; onPress?: () =
   );
 }
 
-/** Following: a friend's board, a small Home of theirs. */
-export function FriendCard({ action, ...p }: PersonBoard & { action?: ReactNode }) {
+/** A board of someone I follow, on their card and on their page. */
+export interface FriendBoard extends Pick<PersonBoard, "cells" | "cheer" | "done" | "habit" | "palette" | "stats"> {
+  id: string;
+  /** Where today's light is: a cheer flies there. */
+  today?: { col: number; row: number } | null;
+}
+
+function BoardOrSpace({ bottom = CARD_AIR, cells, isNear, palette, today }: { bottom?: number; cells: PixelCellState[][]; /** On screen or beside it: worth drawing. */ isNear: boolean; palette: BoardPalette; /** On the board in front: today's light. */ today?: FriendBoard["today"] }) {
   return (
-    <View style={CARD}>
-      <Light card palette={p.palette} />
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 11, paddingHorizontal: 18, paddingTop: 16 }}>
-        <Who avatarUrl={p.avatarUrl} handle={p.handle} name={p.name} onOpen={p.onOpen} size={38} />
-        {p.cheer}
-        {action}
+    <View style={{ paddingHorizontal: 14, paddingBottom: bottom }}>
+      <View>
+        {isNear ? <BoardPhoto cells={cells} palette={palette} /> : <View style={{ aspectRatio: BOARD_PHOTO_WIDTH / BOARD_PHOTO_HEIGHT }} />}
+        {today ? <CheerTarget cell={today} /> : null}
       </View>
-      <Opens onPress={p.onOpen} top={CARD_AIR}>
-        <View style={{ paddingHorizontal: 14, paddingBottom: CARD_AIR }}>
-          <BoardPhoto cells={p.cells} palette={p.palette} />
-        </View>
-        <View style={{ gap: 16, paddingHorizontal: 20, paddingBottom: 20 }}>
-          <View style={{ gap: 3 }}>
-            {p.done === undefined ? null : <TodayLine accent={accentOf(p.palette)} done={p.done} />}
-            <Text numberOfLines={2} style={{ color: c.textPrimary, fontSize: 27, lineHeight: 32, fontWeight: "600", letterSpacing: -0.9 }}>{p.habit}</Text>
-          </View>
-          {p.stats ? <Numbers accent={accentOf(p.palette)} cells={p.cells} stats={p.stats} /> : null}
-        </View>
-      </Opens>
     </View>
   );
 }
 
-/** One board on an Everyone card, with the habit below it. */
+/** Several boards of one person: the large one in front, and all of them small below it. */
+function SeveralBoards({ at, boards, index, onIndex, onOpen }: { at: SharedValue<number>; boards: (Pick<FriendBoard, "cells" | "habit" | "id" | "palette" | "today"> & { done?: boolean })[]; index: number; onIndex: (index: number) => void; onOpen?: () => void }) {
+  return (
+    <View style={{ gap: 12, paddingBottom: 14 }}>
+      <BoardSwipe at={at} index={index} onIndex={onIndex} pages={boards}>
+        {(board, isNear) => (
+          <Opens onPress={onOpen} top={CARD_AIR}>
+            <BoardOrSpace bottom={0} cells={board.cells} isNear={isNear} palette={board.palette} today={board.id === boards[index].id ? board.today : null} />
+          </Opens>
+        )}
+      </BoardSwipe>
+      <SmallBoards boards={boards} index={index} inset={20} onIndex={onIndex} />
+    </View>
+  );
+}
+
+/** Under their board: today, the habit and Home's three numbers. */
+function FriendText({ board }: { board: FriendBoard }) {
+  const accent = accentOf(board.palette);
+  return (
+    <View style={{ gap: 16, paddingHorizontal: 20, paddingBottom: 20 }}>
+      <View style={{ gap: 3 }}>
+        {board.done === undefined ? null : <TodayLine accent={accent} done={board.done} />}
+        <Text numberOfLines={2} style={{ color: c.textPrimary, fontSize: 27, lineHeight: 32, fontWeight: "600", letterSpacing: -0.9 }}>{board.habit}</Text>
+      </View>
+      {board.stats ? <Numbers accent={accent} cells={board.cells} stats={board.stats} /> : null}
+    </View>
+  );
+}
+
+/** Following: a friend with their board. With more boards the Cheer button and the menu are for the one in front. */
+export function FriendCard({ action, boards, index, onIndex, ...p }: Pick<PersonBoard, "avatarUrl" | "handle" | "name" | "onOpen"> & { action?: ReactNode; boards: FriendBoard[]; /** The board in front. */ index: number; onIndex: (index: number) => void }) {
+  const at = useSharedValue(index);
+  const board = boards[index];
+  return (
+    <CheerStage style={CARD}>
+      <CardLight at={at} boards={boards} index={index} />
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 11, paddingHorizontal: 18, paddingTop: 16 }}>
+        <Who avatarUrl={p.avatarUrl} handle={p.handle} name={p.name} onOpen={p.onOpen} size={38} />
+        {/* One button for all their boards: it changes with the one in front. */}
+        {board.cheer ? <Appear duration={180}>{board.cheer}</Appear> : null}
+        {action}
+      </View>
+      {boards.length > 1 ? <SeveralBoards at={at} boards={boards} index={index} onIndex={onIndex} onOpen={p.onOpen} /> : null}
+      <Opens onPress={p.onOpen} top={boards.length > 1 ? 0 : CARD_AIR}>
+        {boards.length > 1 ? null : <BoardOrSpace cells={board.cells} isNear palette={board.palette} today={board.today} />}
+        <Swap id={board.id}>
+          <FriendText board={board} />
+        </Swap>
+      </Opens>
+    </CheerStage>
+  );
+}
+
+/** One board on a card of Find people, with the habit below it. */
 export interface MeetBoard {
   cells: PixelCellState[][];
   habit: string;
@@ -228,126 +270,93 @@ export interface MeetBoard {
   palette: BoardPalette;
 }
 
-function MeetBoardView({ board, bottom, isLong, isNear = true, lines = 3, onOpen }: { board: MeetBoard; /** The space under the habit. */ bottom: number; /** A long habit is a size smaller, so it shows whole beside the days. */ isLong: boolean; /** On screen or beside it: worth drawing the board. */ isNear?: boolean; /** Of the habit, at most. */ lines?: number; onOpen?: () => void }) {
+/** Under a board: the habit, and how long they have kept at it, in one line from edge to edge like the person above the board. */
+function MeetText({ board, isLong }: { board: MeetBoard; /** A long habit is a size smaller, so it shows whole beside the days. */ isLong: boolean }) {
   const stacked = useStacked();
   return (
-    <Opens onPress={onOpen} top={CARD_AIR}>
-      <View style={{ paddingHorizontal: 14, paddingBottom: CARD_AIR }}>
-        {isNear ? <BoardPhoto cells={board.cells} palette={board.palette} /> : <View style={{ aspectRatio: BOARD_PHOTO_WIDTH / BOARD_PHOTO_HEIGHT }} />}
+    <View style={{ flexDirection: stacked ? "column" : "row", alignItems: stacked ? "stretch" : "center", gap: stacked ? 8 : 14, paddingHorizontal: 20, paddingBottom: 18 }}>
+      <View style={stacked ? null : { flex: 1, minWidth: 0 }}>
+        <Text numberOfLines={3} style={{ color: c.textPrimary, fontSize: isLong ? 20 : 24, lineHeight: isLong ? 25 : 29, fontWeight: "600", letterSpacing: isLong ? -0.55 : -0.75 }}>{board.habit}</Text>
       </View>
-      {/* One line from edge to edge, like the person above the board. */}
-      <View style={{ flexDirection: stacked ? "column" : "row", alignItems: stacked ? "stretch" : "center", gap: stacked ? 8 : 14, paddingHorizontal: 20, paddingBottom: bottom }}>
-        <View style={stacked ? null : { flex: 1, minWidth: 0 }}>
-          <Text numberOfLines={lines} style={{ color: c.textPrimary, fontSize: isLong ? 20 : 24, lineHeight: isLong ? 25 : 29, fontWeight: "600", letterSpacing: isLong ? -0.55 : -0.75 }}>{board.habit}</Text>
-        </View>
-        {board.keptUp || board.isNew ? (
-          <View accessibilityLabel={[board.keptUp?.days, board.isNew ? "new" : board.keptUp?.weeks].filter(Boolean).join(" ")} accessible style={{ flexShrink: 0, alignItems: stacked ? "flex-start" : "flex-end", gap: board.isNew ? 5 : 0 }}>
-            {board.keptUp ? <Text style={{ color: c.textPrimary, fontSize: 16, lineHeight: 20, fontWeight: "600", letterSpacing: -0.3, fontVariant: ["tabular-nums"] }}>{board.keptUp.days}</Text> : null}
-            {board.isNew ? (
-              <NewBadge active={isNear && board.isNew !== "still"} />
-            ) : (
-              <Text style={{ color: c.textTertiary, fontSize: 14, lineHeight: 18, letterSpacing: -0.1, fontVariant: ["tabular-nums"] }}>{board.keptUp?.weeks}</Text>
-            )}
-          </View>
-        ) : null}
-      </View>
-    </Opens>
-  );
-}
-
-/** The light of one of several boards: it comes and goes with the swipe. */
-function PassingLight({ at, index, palette }: { at: SharedValue<number>; index: number; palette: BoardPalette }) {
-  const style = useAnimatedStyle(() => ({ opacity: Math.max(0, 1 - Math.abs(at.value - index)) }));
-  return (
-    <Animated.View pointerEvents="none" style={[{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }, style]}>
-      <Light card palette={palette} part="own" />
-    </Animated.View>
-  );
-}
-
-/**
- * Everyone: who it is and Follow, their board, then what they do and how long
- * they have kept at it. Someone with more boards has them side by side; the
- * person and Follow stay in place, because a follow is for all of them.
- */
-export function MeetCard({ action, boards, ...p }: Pick<PersonBoard, "avatarUrl" | "handle" | "name" | "onOpen"> & { action?: ReactNode; boards: MeetBoard[] }) {
-  const [index, setIndex] = useState(0);
-  const at = useSharedValue(0);
-  const stacked = useStacked();
-  const who = <Who avatarUrl={p.avatarUrl} handle={p.handle} name={p.name} onOpen={p.onOpen} size={38} />;
-  return (
-    <View style={CARD}>
-      {boards.length === 1 ? (
-        <Light card palette={boards[0].palette} />
-      ) : (
-        <>
-          <Light card palette={boards[0].palette} part="key" />
-          {boards.map((board, of) => (Math.abs(of - index) <= 1 ? <PassingLight at={at} index={of} key={board.id} palette={board.palette} /> : null))}
-        </>
-      )}
-      <View style={{ flexDirection: stacked ? "column" : "row", alignItems: stacked ? "flex-start" : "center", gap: 11, paddingLeft: 18, paddingRight: 16, paddingTop: 16 }}>
-        {stacked ? <View style={{ alignSelf: "stretch", flexDirection: "row" }}>{who}</View> : who}
-        {action}
-      </View>
-      {boards.length === 1 ? (
-        <MeetBoardView board={boards[0]} bottom={18} isLong={boards[0].habit.length > 18} onOpen={p.onOpen} />
-      ) : (
-        <BoardSwipe at={at} index={index} name={p.name} onIndex={setIndex} pages={boards}>
-          {/* Narrower than a single board, and one size of text for all of them. */}
-          {(board, place) => (
-            <MeetBoardView board={board} bottom={6} isLong={boards.some(({ habit }) => habit.length > 12)} isNear={place.isNear} lines={2} onOpen={place.isHere ? p.onOpen : place.show} />
+      {board.keptUp || board.isNew ? (
+        <View accessibilityLabel={[board.keptUp?.days, board.isNew ? "new" : board.keptUp?.weeks].filter(Boolean).join(" ")} accessible style={{ flexShrink: 0, alignItems: stacked ? "flex-start" : "flex-end", gap: board.isNew ? 5 : 0 }}>
+          {board.keptUp ? <Text style={{ color: c.textPrimary, fontSize: 16, lineHeight: 20, fontWeight: "600", letterSpacing: -0.3, fontVariant: ["tabular-nums"] }}>{board.keptUp.days}</Text> : null}
+          {board.isNew ? (
+            <NewBadge active={board.isNew !== "still"} />
+          ) : (
+            <Text style={{ color: c.textTertiary, fontSize: 14, lineHeight: 18, letterSpacing: -0.1, fontVariant: ["tabular-nums"] }}>{board.keptUp?.weeks}</Text>
           )}
-        </BoardSwipe>
-      )}
+        </View>
+      ) : null}
     </View>
   );
 }
 
-const light = (row: number, col: number) => `M${col * 10 + 1.4} ${row * 10 + 1.4}h7.2v7.2h-7.2z`;
-const ALL_LIGHTS = Array.from({ length: 168 }, (_, index) => light(Math.floor(index / 21), index % 21)).join("");
-const LIGHTS_WIDTH = 126;
-
-/** Only the lights, for a long list: a whole board would be too small to read there. */
-export function Lights({ cells, palette }: { cells: PixelCellState[][]; palette: BoardPalette }) {
-  const paths = useMemo(() => {
-    const colors: Partial<Record<PixelCellState, string>> = { done: palette.dayOn, weekSuccess: palette.weekSuccess, weekFail: palette.weekFail };
-    const byColor = new Map<string, string>();
-    cells.forEach((row, rowIndex) =>
-      row.forEach((state, col) => {
-        const color = colors[state];
-        if (color) byColor.set(color, (byColor.get(color) ?? "") + light(rowIndex, col));
-      }),
-    );
-    return [...byColor];
-  }, [cells, palette]);
-  const width = LIGHTS_WIDTH - 12;
+/** The light of one of several boards: it comes and goes with the swipe. */
+function PassingLight({ at, card, index, palette }: { at: SharedValue<number>; card?: boolean; index: number; palette: BoardPalette }) {
+  const style = useAnimatedStyle(() => ({ opacity: Math.max(0, 1 - Math.abs(at.value - index)) }));
   return (
-    <View pointerEvents="none" style={{ padding: 5, borderRadius: 7, borderCurve: "continuous", borderWidth: 1, borderColor: "#FFFFFF14", backgroundColor: "#000000" }}>
-      <Svg height={(width * 80) / 210} viewBox="0 0 210 80" width={width}>
-        <Path d={ALL_LIGHTS} fill="#FFFFFF" fillOpacity={0.055} />
-        {paths.map(([color, d]) => (
-          <Path d={d} fill={color} key={color} />
-        ))}
-      </Svg>
+    <Animated.View pointerEvents="none" style={[{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }, style]}>
+      <Light card={card} palette={palette} part="own" />
+    </Animated.View>
+  );
+}
+
+/** The light in a card, from the board in front. */
+function CardLight({ at, boards, index }: { at: SharedValue<number>; boards: { id: string; palette: BoardPalette }[]; index: number }) {
+  if (boards.length === 1) return <Light card palette={boards[0].palette} />;
+  return (
+    <>
+      <Light card palette={boards[0].palette} part="key" />
+      {boards.map((board, of) => (Math.abs(of - index) <= 1 ? <PassingLight at={at} card index={of} key={board.id} palette={board.palette} /> : null))}
+    </>
+  );
+}
+
+/** On Find people: who it is and Follow, their board, then what they do and how long they have kept at it. */
+export function MeetCard({ action, boards, first, onOpen, ...p }: Pick<PersonBoard, "avatarUrl" | "handle" | "name"> & { /** Like `onOpen`, with the board in front. */ action?: (boardId: string) => ReactNode; boards: MeetBoard[]; /** In front at first. */ first: string; onOpen?: (boardId: string) => void }) {
+  const [front, setFront] = useState(first);
+  // The one in front can go away.
+  const index = Math.max(0, boards.findIndex((board) => board.id === front));
+  const board = boards[index];
+  const at = useSharedValue(index);
+  const stacked = useStacked();
+  const open = onOpen && (() => onOpen(board.id));
+  const who = <Who avatarUrl={p.avatarUrl} handle={p.handle} name={p.name} onOpen={open} size={38} />;
+  return (
+    <View style={CARD}>
+      <CardLight at={at} boards={boards} index={index} />
+      <View style={{ flexDirection: stacked ? "column" : "row", alignItems: stacked ? "flex-start" : "center", gap: 11, paddingLeft: 18, paddingRight: 16, paddingTop: 16 }}>
+        {stacked ? <View style={{ alignSelf: "stretch", flexDirection: "row" }}>{who}</View> : who}
+        {action?.(board.id)}
+      </View>
+      {boards.length > 1 ? <SeveralBoards at={at} boards={boards} index={index} onIndex={(next) => setFront(boards[next].id)} onOpen={open} /> : null}
+      <Opens onPress={open} top={boards.length > 1 ? 0 : CARD_AIR}>
+        {boards.length > 1 ? null : <BoardOrSpace cells={board.cells} isNear palette={board.palette} />}
+        {/* One size of text for all boards of a card. */}
+        <Swap id={board.id}>
+          <MeetText board={board} isLong={boards.some(({ habit }) => habit.length > 18)} />
+        </Swap>
+      </Opens>
     </View>
   );
 }
 
 /** Following with many people: the person at the left, their habit and lights at the right. */
-export function FriendLine({ onMore, ...p }: PersonBoard & { /** Their menu: by holding the line, or a tap when they have no page. */ onMore?: () => void }) {
+export function FriendLine({ onMore, others, ...p }: Omit<PersonBoard, "cheer" | "stats"> & { /** Their menu: by holding the line, or a tap when they have no page. */ onMore?: () => void; /** The habits of their other boards. */ others: string[] }) {
   const onPress = p.onOpen ?? onMore;
   return (
-    <Pressable
+    <Press
       {...HOLDS_A_NAME}
       accessibilityActions={onMore ? [{ name: "longpress", label: "More" }] : undefined}
       accessibilityHint={p.onOpen ? "Opens their page" : onMore ? "Opens the menu" : undefined}
-      accessibilityLabel={[p.name, p.handle ? `@${p.handle}` : null, p.habit, p.done ? "checked in today" : "not yet today"].filter(Boolean).join(", ")}
+      accessibilityLabel={[p.name, p.handle ? `@${p.handle}` : null, p.habit, p.done ? "checked in today" : "not yet today", others.length > 0 ? `also ${others.join(", ")}` : null].filter(Boolean).join(", ")}
       accessibilityRole={onPress ? "button" : undefined}
       disabled={!onPress}
       onAccessibilityAction={(event) => event.nativeEvent.actionName === "longpress" && onMore?.()}
       onLongPress={onMore}
       onPress={onPress}
-      style={({ pressed }) => ({ minHeight: 92, flexDirection: "row", alignItems: "center", gap: 13, opacity: pressed ? 0.6 : 1 })}
+      style={{ minHeight: 92, flexDirection: "row", alignItems: "center", gap: 13 }}
     >
       <View>
         <Avatar name={p.name} size={50} url={p.avatarUrl} />
@@ -358,31 +367,63 @@ export function FriendLine({ onMore, ...p }: PersonBoard & { /** Their menu: by 
         {p.handle ? <Text numberOfLines={1} style={{ color: c.textTertiary, fontSize: 14, lineHeight: 19, letterSpacing: -0.1 }}>{`@${p.handle}`}</Text> : null}
       </View>
       <View style={{ width: LIGHTS_WIDTH, gap: 5 }}>
-        <Text numberOfLines={1} style={{ color: c.textSecondary, fontSize: 13, lineHeight: 16, fontWeight: "500", letterSpacing: -0.1 }}>{p.habit}</Text>
+        <View style={{ flexDirection: "row", gap: 6 }}>
+          <Text numberOfLines={1} style={{ flexShrink: 1, color: c.textSecondary, fontSize: 13, lineHeight: 16, fontWeight: "500", letterSpacing: -0.1 }}>{p.habit}</Text>
+          {others.length > 0 ? <Text style={{ color: c.textTertiary, fontSize: 13, lineHeight: 16, fontWeight: "500", letterSpacing: -0.1 }}>{`+${others.length}`}</Text> : null}
+        </View>
         <Lights cells={p.cells} palette={p.palette} />
       </View>
-    </Pressable>
+    </Press>
   );
 }
 
-/** A person's page: their board without a frame, as large as Home. */
-export function PersonHero({ note, ...p }: Pick<PersonBoard, "cells" | "cheer" | "done" | "habit" | "palette" | "stats"> & { note?: string | null }) {
+/** On a person's page: without a frame, as large as Home. With more boards, all of them small below it. */
+export function PersonHero({ boards, index, note, onIndex }: { boards: FriendBoard[]; /** The board in front. */ index: number; note?: string | null; onIndex: (index: number) => void }) {
+  const at = useSharedValue(index);
+  const p = boards[index];
+  const [startedAlone] = useState(boards.length === 1);
   return (
     <View>
       <View pointerEvents="none" style={{ position: "absolute", top: "-18%", right: "-16%", bottom: "0%", left: "-16%" }}>
-        <Light palette={p.palette} />
+        {boards.map((board, of) => (Math.abs(of - index) <= 1 ? <PassingLight at={at} index={of} key={board.id} palette={board.palette} /> : null))}
       </View>
-      <View style={{ marginHorizontal: -8 }}>
-        <BoardPhoto cells={p.cells} palette={p.palette} reflection />
-      </View>
-      <View style={{ gap: 24, marginTop: 6 }}>
-        <TodayAndHabit cheer={p.cheer}>
-          {p.done === undefined ? null : <TodayLine accent={accentOf(p.palette)} done={p.done} />}
-          <Text {...SECTION_HEADING} accessibilityRole="header" style={{ color: c.textPrimary, fontSize: 38, lineHeight: 44, fontWeight: "600", letterSpacing: -1.4 }}>{p.habit}</Text>
-          {note ? <Text style={{ color: c.textTertiary, fontSize: 15, lineHeight: 20 }}>{note}</Text> : null}
-        </TodayAndHabit>
-        {p.stats ? <Numbers accent={accentOf(p.palette)} cells={p.cells} large stats={p.stats} /> : null}
-      </View>
+      {boards.length > 1 ? (
+        <View style={{ marginHorizontal: -theme.layout.pagePadding }}>
+          <BoardSwipe at={at} index={index} onIndex={onIndex} pages={boards}>
+            {(board, isNear) => (
+              <View style={{ paddingHorizontal: theme.layout.pagePadding - 8 }}>
+                <View>
+                  {isNear ? <BoardPhoto cells={board.cells} palette={board.palette} /> : <View style={{ aspectRatio: BOARD_PHOTO_WIDTH / BOARD_PHOTO_HEIGHT }} />}
+                  {board.id === p.id ? <CheerTarget cell={board.today ?? null} /> : null}
+                </View>
+              </View>
+            )}
+          </BoardSwipe>
+          {/* Opened from a card with one of them, the others make room when they are read. Until then as high as the table under a single board. */}
+          <View style={{ minHeight: 20 }}>
+            <Fold starts={startedAlone ? "closed" : undefined}>
+              <View style={{ paddingTop: 16 }}>
+                <SmallBoards boards={boards} index={index} inset={theme.layout.pagePadding} onIndex={onIndex} />
+              </View>
+            </Fold>
+          </View>
+        </View>
+      ) : (
+        <View style={{ marginHorizontal: -8 }}>
+          <BoardPhoto cells={p.cells} palette={p.palette} reflection />
+          <CheerTarget cell={p.today ?? null} />
+        </View>
+      )}
+      <Swap id={p.id} style={{ marginTop: boards.length > 1 ? 26 : 6 }}>
+        <View style={{ gap: 24 }}>
+          <View style={{ gap: 3 }}>
+            {p.done === undefined ? null : <TodayLine accent={accentOf(p.palette)} done={p.done} />}
+            <Text {...SECTION_HEADING} accessibilityRole="header" style={{ color: c.textPrimary, fontSize: 38, lineHeight: 44, fontWeight: "600", letterSpacing: -1.4 }}>{p.habit}</Text>
+            {note ? <Text style={{ color: c.textTertiary, fontSize: 15, lineHeight: 20 }}>{note}</Text> : null}
+          </View>
+          {p.stats ? <Numbers accent={accentOf(p.palette)} cells={p.cells} large stats={p.stats} /> : null}
+        </View>
+      </Swap>
     </View>
   );
 }

@@ -1,6 +1,6 @@
 import LottieView from "lottie-react-native";
 import { type ReactNode, useEffect } from "react";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Text, View } from "react-native";
 import Animated, { useAnimatedStyle, useReducedMotion, withTiming } from "react-native-reanimated";
 
 import { BarButton } from "@/components/app/studio-controls";
@@ -8,6 +8,7 @@ import { SettingsGroup, SettingsRow } from "@/components/settings/device-setting
 import { Appear } from "@/components/ui/appear";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
+import { Press } from "@/components/ui/press";
 import { TextField } from "@/components/ui/text-field";
 import { theme } from "@/constants/theme";
 import { useAnnounce } from "@/hooks/use-announce";
@@ -208,12 +209,12 @@ const FIELD_SURFACE = {
 
 export function SetupSelectionField({ disabled = false, onPress, placeholder, value }: { disabled?: boolean; onPress: () => void; placeholder: string; value: string }) {
   return (
-    <Pressable {...(value ? HOLDS_A_NAME : null)} accessibilityLabel={value ? `${placeholder}, ${value}` : placeholder} accessibilityRole="button" disabled={disabled} onPress={onPress} style={({ pressed }) => ({ ...FIELD_SURFACE, opacity: disabled ? 0.5 : pressed ? 0.7 : 1 })}>
+    <Press {...(value ? HOLDS_A_NAME : null)} accessibilityLabel={value ? `${placeholder}, ${value}` : placeholder} accessibilityRole="button" disabled={disabled} onPress={onPress} style={{ ...FIELD_SURFACE, opacity: disabled ? 0.5 : 1 }}>
       <Text numberOfLines={1} style={{ flex: 1, color: value ? theme.colors.textPrimary : theme.colors.textMuted, fontSize: 17, letterSpacing: -0.3 }}>
         {value || placeholder}
       </Text>
       <Icon color={theme.colors.textSecondary} name="chevronDown" size={15} weight="semibold" />
-    </Pressable>
+    </Press>
   );
 }
 
@@ -245,15 +246,15 @@ export function SetupPasswordField({
         placeholder={placeholder}
         secureTextEntry={!revealed}
         trailing={
-          <Pressable
+          <Press
             accessibilityLabel={revealed ? "Hide password" : "Show password"}
             accessibilityRole="button"
             disabled={disabled}
             onPress={onToggleReveal}
-            style={({ pressed }) => ({ width: 44, height: 44, marginRight: -12, alignItems: "center", justifyContent: "center", opacity: pressed ? 0.5 : 1 })}
+            style={{ width: 44, height: 44, marginRight: -12, alignItems: "center", justifyContent: "center" }}
           >
             <Icon color={theme.colors.textSecondary} name={revealed ? "eyeOff" : "eye"} size={19} />
-          </Pressable>
+          </Press>
         }
         value={value}
       />

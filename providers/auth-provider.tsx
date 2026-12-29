@@ -13,6 +13,7 @@ import { resetSampleProfile } from "@/lib/sample-profile";
 import { analytics, failures, syncObservabilityIdentity } from "@/lib/observability";
 import { forgetThisPhone } from "@/lib/notifications";
 import { getSupabaseClient, readStoredSession } from "@/lib/supabase";
+import { clearReturnPath } from "@/lib/return-path";
 import { withReadLimit } from "@/lib/read-limit";
 import { recoverStoredSession } from "@/lib/stored-session";
 import { webAppAddress } from "@/lib/web-app";
@@ -167,6 +168,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
   // sign-in regardless of WHICH path triggered the sign-out.
   async function teardownSignedInState() {
     clearDialogs();
+    // A link this person opened isn't for whoever signs in next.
+    clearReturnPath();
     // Also when the server ended the sign-in: nothing about the last person arrives here any more.
     void forgetThisPhone();
     queryClient.clear();
@@ -716,6 +719,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
       // next sign-in doesn't briefly read the previous user's PII from cache
       // (App Review §5.1.1 catch). The remainder of teardown can run after.
       queryClient.clear();
+      // A link this person opened isn't for whoever signs in next.
+      clearReturnPath();
       // While the session still counts: the server forgets this phone.
       await forgetThisPhone();
       // "local": signing out here leaves the person's other devices signed in.

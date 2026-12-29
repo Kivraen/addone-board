@@ -28,6 +28,7 @@ const ICONS = {
   eye: ["eye", "eye-outline"],
   eyeOff: ["eye.slash", "eye-off-outline"],
   flag: ["flag", "flag-outline"],
+  following: ["person.fill.checkmark", "person"],
   grid: ["square.grid.3x3", "grid-outline"],
   home: ["house", "home-outline"],
   homeFill: ["house.fill", "home"],
@@ -67,6 +68,17 @@ function WifiOff({ color, size }: { color: string; size: number }) {
   );
 }
 
+/** Nor a person with a check. */
+function PersonCheck({ color, size }: { color: string; size: number }) {
+  return (
+    <Svg fill="none" height={size} viewBox="0 0 24 24" width={size}>
+      <Circle cx={9} cy={7.4} fill={color} r={4.1} />
+      <Path d="M1.6 19.4c0-3.7 3.3-6 7.4-6s7.4 2.3 7.4 6c0 .7-.5 1.1-1.2 1.1H2.8c-.7 0-1.2-.4-1.2-1.1z" fill={color} />
+      <Path d="M16.3 9.6l2.3 2.4 4.2-4.9" stroke={color} strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.1} />
+    </Svg>
+  );
+}
+
 export type IconName = keyof typeof ICONS;
 
 export function Icon(props: { color: ColorValue; name: IconName; size?: number; weight?: "regular" | "medium" | "semibold" }) {
@@ -85,6 +97,7 @@ export function Icon(props: { color: ColorValue; name: IconName; size?: number; 
     );
   }
   if (props.name === "offline") return <WifiOff color={props.color as string} size={Math.round(size * 1.08)} />;
+  if (props.name === "following") return <PersonCheck color={props.color as string} size={Math.round(size * 1.08)} />;
   const side = Math.round(size * 1.08);
   // The icon font arrives after the page and is nothing until then: its place is kept, so no text moves.
   return (

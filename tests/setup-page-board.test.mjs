@@ -82,20 +82,18 @@ test("an empty chip: all off, and that is what the board shows", () => {
   assert.deepEqual(other.pixels, []);
 });
 
-test("a new board in setup shows the blue light in the middle and the four corners, until it was sent a Wi-Fi", () => {
-  for (const name of ["signing_in", "checking_account", "creating_session", "binding", "choosing_wifi", "sending"]) {
+test("a new board in setup shows the blue light in the middle, and no corners: the test before it puts them out", () => {
+  const middle = [{ ...CENTRE, color: "setup" }];
+  for (const name of ["signing_in", "checking_account", "creating_session", "binding", "choosing_wifi", "sending", "local_setup"]) {
     const picture = draw(name, { info: setupInfo });
     assert.equal(picture.caption, "setup", name);
     assert.equal(picture.by, "board");
-    assert.deepEqual(at(picture.pixels), ["0,0", "0,20", "4,10", "7,0", "7,20"]);
-    assert.deepEqual(picture.pixels.filter((pixel) => pixel.color === "setup"), [{ ...CENTRE, color: "setup" }]);
+    assert.deepEqual(picture.pixels, middle, name);
   }
-  const middle = [{ ...CENTRE, color: "setup" }];
   assert.deepEqual(draw("choosing_wifi", { info: setupInfo, wifiSent: true }).pixels, middle);
   assert.deepEqual(draw("choosing_wifi", { boardEvent: { event: "wifi_failed" }, info: setupInfo }).pixels, middle);
   assert.deepEqual(draw("choosing_wifi", { info: { ...setupInfo, ready_for_tracking: true } }).pixels, middle);
   assert.equal(m.pageRules.LED_RGB.setup, "#4692ff"); // kRecoveryCenterColor (70, 146, 255)
-  assert.equal(m.pageRules.LED_RGB.corner, "#3cd6d7"); // (60, 214, 215)
 });
 
 test("a set-up board: its days when the account has them, else none", () => {

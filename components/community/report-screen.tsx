@@ -4,9 +4,10 @@
 
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 
 import { Icon } from "@/components/ui/icon";
+import { Press } from "@/components/ui/press";
 import { theme } from "@/constants/theme";
 import { useCommunityActions } from "@/hooks/use-community";
 import { clearReportTarget, reportTarget } from "@/lib/community/report-target";
@@ -82,12 +83,12 @@ export function CommunityReportScreen() {
               return (
                 <View key={option.value}>
                   {index > 0 ? <Divider /> : null}
-                  <Pressable
+                  <Press
                     accessibilityRole="radio"
                     accessibilityState={{ checked: selected }}
                     aria-checked={selected}
                     onPress={() => setReason(option.value)}
-                    style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 54, opacity: pressed ? 0.6 : 1 })}
+                    style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 54 }}
                   >
                     <Text style={{ flex: 1, color: theme.colors.textPrimary, fontSize: 17, letterSpacing: -0.3 }}>{option.label}</Text>
                     <View
@@ -104,7 +105,7 @@ export function CommunityReportScreen() {
                     >
                       {selected ? <Icon color={theme.colors.textInverse} name="check" size={12} weight="semibold" /> : null}
                     </View>
-                  </Pressable>
+                  </Press>
                 </View>
               );
             })}

@@ -9,6 +9,7 @@ export function demoCheers(now = Date.now()): Cheers {
   const cheer = (id: number, person: string, name: string, color: number, hours: number, more?: Partial<ReceivedCheer>) => ({
     at: new Date(now - hours * HOUR).toISOString(),
     avatarUrl: demoAvatarUrl(`demo-${person}`),
+    boardId: null,
     canCheer: false,
     color,
     day: new Date(now - hours * HOUR).toISOString().slice(0, 10),

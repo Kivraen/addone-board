@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { Text, useWindowDimensions, View } from "react-native";
 
+import { Lights } from "@/components/board/small-boards";
 import { theme } from "@/constants/theme";
 import { buildBoardCells, getMergedPalette } from "@/lib/board";
 import { withAlpha } from "@/lib/color";
@@ -8,7 +9,6 @@ import { SHARING } from "@/lib/community/rules";
 import type { AddOneDevice } from "@/types/addone";
 
 import { Avatar } from "./community-ui";
-import { Lights } from "./people-cards";
 
 /** A new board has no light yet: today's is on, as it will be. */
 function cellsOf(device: AddOneDevice) {

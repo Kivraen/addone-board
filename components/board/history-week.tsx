@@ -6,6 +6,7 @@ import { BoardPhoto } from "@/components/board/board-photo";
 import { ScreenScrollView } from "@/components/layout/screen-frame";
 import { SettingsGroup, SettingsRow } from "@/components/settings/device-settings-scaffold";
 import { Icon } from "@/components/ui/icon";
+import { Press } from "@/components/ui/press";
 import { theme } from "@/constants/theme";
 import { accentOf } from "@/lib/accent";
 import { buildBoardCells, isCellBeforeHabitStart, isSimpleBoard } from "@/lib/board";
@@ -67,16 +68,16 @@ export function HistoryWeek({
   const canSelect = (next: number) => next >= (simple ? 0 : device.today.weekIndex) && next < columnCount;
   // An arrow points the way the selected column moves: the board has its newest week at the left.
   const step = (d: 1 | -1) => (
-    <Pressable
+    <Press
       accessibilityLabel={simple ? (d > 0 ? "Earlier days" : "Later days") : d > 0 ? "Previous week" : "Next week"}
       accessibilityRole="button"
       disabled={!canSelect(col + d)}
       hitSlop={6}
       onPress={() => select(col + d)}
-      style={({ pressed }) => ({ width: 38, height: 38, alignItems: "center", justifyContent: "center", borderRadius: 19, backgroundColor: withAlpha(c.textPrimary, 0.08), opacity: !canSelect(col + d) ? 0.3 : pressed ? 0.6 : 1 })}
+      style={{ width: 38, height: 38, alignItems: "center", justifyContent: "center", borderRadius: 19, backgroundColor: withAlpha(c.textPrimary, 0.08), opacity: !canSelect(col + d) ? 0.3 : 1 }}
     >
       <Icon color={c.textPrimary} name={d > 0 ? "chevron" : "back"} size={15} weight="semibold" />
-    </Pressable>
+    </Press>
   );
   return (
     <ScreenScrollView
@@ -133,7 +134,7 @@ export function HistoryWeek({
             const earlier = isCellBeforeHabitStart(device, row, col);
             const disabled = future || !online || saving;
             return (
-              <Pressable
+              <Press
                 accessibilityLabel={
                   spokenDate(date) + (isToday ? ", today" : "") + (earlier ? ", before habit started" : "")
                 }
@@ -143,14 +144,14 @@ export function HistoryWeek({
                 disabled={disabled}
                 key={date}
                 onPress={() => toggle(row, col)}
-                style={({ pressed }) => ({ minHeight: 54, flexDirection: "row", alignItems: "center", gap: 12, opacity: future ? 0.35 : pressed ? 0.6 : 1 })}
+                style={{ minHeight: 54, flexDirection: "row", alignItems: "center", gap: 12, opacity: future ? 0.35 : 1 }}
               >
                 <Text numberOfLines={1} style={{ width: weekdayWidth, color: earlier ? c.textTertiary : c.textPrimary, fontSize: 17, fontWeight: "500", letterSpacing: -0.3 }}>
                   {spokenDate(date).slice(0, 3)}
                 </Text>
                 <Text style={{ flex: 1, color: c.textTertiary, fontSize: 17, letterSpacing: -0.3 }}>{isToday ? "Today" : shortDate(date)}</Text>
                 <DayLight color={palette.dayOn} lit={checked} />
-              </Pressable>
+              </Press>
             );
           })}
         </SettingsGroup>

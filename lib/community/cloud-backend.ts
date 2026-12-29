@@ -134,6 +134,9 @@ export const cloudCommunityBackend: CommunityBackend = {
   async follow(userId) {
     return (await run(communityRpc.followPerson, { userId })).status;
   },
+  async followBoards(input) {
+    return run(communityRpc.followBoards, input);
+  },
   async unfollow(ownerUserId) {
     await run(communityRpc.unfollowPerson, { ownerUserId });
   },

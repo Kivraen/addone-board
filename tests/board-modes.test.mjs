@@ -124,6 +124,19 @@ test("grid: Simple days after today in today's column stay dark; days older than
   assert.equal(cells[0][20], "done"); // the anchor, oldest column
 });
 
+test("grid: today's light is the one a check-in turns on, in both modes", () => {
+  for (const [mode, build] of [["simple", "buildSimpleCells"], ["goal", null]]) {
+    const today = m.board.todayCell(device({ mode }));
+    if (build) {
+      const lit = m.board.buildBoardCells(device({ mode, done: [TODAY] }));
+      assert.equal(lit[today.row][today.col], "done");
+      assert.equal(lit.flat().filter((cell) => cell === "done").length, 1);
+    } else {
+      assert.deepEqual(today, { col: 0, row: 6 });
+    }
+  }
+});
+
 test("grid: Goal is unchanged, and a week with goal 0 has a dark status", () => {
   const done = [back(13), back(12), back(11), back(6), back(5)];
   const targets = [3, 0, ...Array.from({ length: 19 }, () => 3)];

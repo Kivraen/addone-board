@@ -48,7 +48,7 @@ test("only the week makes a sound, no message offers the old cheer, and Apple's 
   for (const kind of ["restart", "people", "cheer", "followers", "checkins"]) {
     const { aps, body } = applePayload(claimed(kind, { people: people("Mia") }), true);
     assert.equal(aps.sound, undefined, kind);
-    assert.equal(aps["interruption-level"], "passive", kind);
+    assert.equal(aps["interruption-level"], kind === "checkins" ? "active" : "passive", kind);
     // App 2.3.0 shows its "Cheer" for either of these.
     assert.notEqual(aps.category, "people", kind);
     assert.equal(body.people, undefined, kind);

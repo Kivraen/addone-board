@@ -16,6 +16,7 @@ import type {
   CommunityBoard,
   CommunityPersonSummary,
   FollowingBoard,
+  FollowStatus,
   PersonRelation,
   ProfileResult,
 } from "./types";
@@ -124,6 +125,39 @@ function checkProfile(state: DemoCommunityState, handle: string, displayName: st
   if (RESERVED.has(normalized) || state.people.some((entry) => entry.handle === normalized)) return "handle_unavailable";
   if (validateDisplayName(displayName)) return "display_name_invalid";
   return "ok";
+}
+
+/** `only`: exactly these boards. Null: the whole person. */
+async function followSome(userId: string, only: string[] | null): Promise<FollowStatus> {
+  await gate("action");
+  const simulation = store().simulation;
+  if (simulation === "rate_limited") return "rate_limited";
+  const state = read();
+  if (state.me.status === "suspended") return "join_required";
+  const target = person(state, userId);
+  if (!target || isBlocked(state, userId) || target.status === "suspended") return "unavailable";
+  // Someone who follows me shows me their hidden boards too.
+  const followsMe = state.followers.some((entry) => entry.followerUserId === userId);
+  const isFollowed = (boardId: string) => state.follows.some((follow) => follow.boardId === boardId);
+  const boards = target.boards.filter(
+    ({ boardId, visibility }) => (!only || only.includes(boardId)) && (followsMe || visibility === "public" || isFollowed(boardId)),
+  );
+  if (boards.length === 0) return "unavailable";
+  const added = boards.filter((board) => !isFollowed(board.boardId));
+  if (added.length > 0 && simulation === "cap") return "following_limit";
+  const since = new Date().toISOString();
+  // As the server: on, with an animation picked at random for this person.
+  const flashTransition = CELEBRATION_TRANSITION_OPTIONS[Math.floor(Math.random() * CELEBRATION_TRANSITION_OPTIONS.length)].id;
+  write((current) => ({
+    ...current,
+    follows: [
+      ...current.follows
+        .filter((follow) => follow.ownerUserId !== userId || !only || only.includes(follow.boardId))
+        .map((follow) => (follow.ownerUserId === userId ? { ...follow, chosen: only !== null } : follow)),
+      ...added.map((board) => ({ boardId: board.boardId, ownerUserId: userId, source: "community" as const, flashEnabled: true, flashTransition, since, chosen: only !== null })),
+    ],
+  }));
+  return "following";
 }
 
 export const demoCommunityBackend: CommunityBackend = {
@@ -253,30 +287,11 @@ export const demoCommunityBackend: CommunityBackend = {
     return enabled;
   },
 
-  async follow(userId) {
-    await gate("action");
-    const simulation = store().simulation;
-    if (simulation === "rate_limited") return "rate_limited";
-    const state = read();
-    if (state.me.status === "suspended") return "join_required";
-    const target = person(state, userId);
-    if (!target || isBlocked(state, userId) || target.status === "suspended") return "unavailable";
-    // Someone who follows me shows me their hidden boards too.
-    const followsMe = state.followers.some((entry) => entry.followerUserId === userId);
-    const boards = target.boards.filter((board) => followsMe || board.visibility === "public");
-    const added = boards.filter((board) => !state.follows.some((follow) => follow.boardId === board.boardId));
-    if (added.length > 0 && simulation === "cap") return "following_limit";
-    const since = new Date().toISOString();
-    // As the server: on, with an animation picked at random for this person.
-    const flashTransition = CELEBRATION_TRANSITION_OPTIONS[Math.floor(Math.random() * CELEBRATION_TRANSITION_OPTIONS.length)].id;
-    write((current) => ({
-      ...current,
-      follows: [
-        ...current.follows,
-        ...added.map((board) => ({ boardId: board.boardId, ownerUserId: userId, source: "community" as const, flashEnabled: true, flashTransition, since })),
-      ],
-    }));
-    return boards.length > 0 ? "following" : "unavailable";
+  follow: (userId) => followSome(userId, null),
+
+  async followBoards({ boardIds, userId }) {
+    const status = await followSome(userId, boardIds);
+    return { status, followed: status === "following" ? read().follows.filter((follow) => boardIds.includes(follow.boardId)).length : null };
   },
 
   async unfollow(ownerUserId) {
@@ -335,6 +350,7 @@ export const demoCommunityBackend: CommunityBackend = {
         return [{
           ...board,
           lastActivityAt: hour,
+          lastCheckInAt: hour,
           isFollowing: true,
           flashEnabled: follow.flashEnabled,
           flashTransition: follow.flashTransition ?? null,
@@ -350,6 +366,7 @@ export const demoCommunityBackend: CommunityBackend = {
     const state = read();
     const following = state.follows.map((follow) => {
       const owner = person(state, follow.ownerUserId);
+      const theirs = state.follows.filter((entry) => entry.ownerUserId === follow.ownerUserId);
       return {
         ownerUserId: follow.ownerUserId,
         handle: owner?.handle ?? null,
@@ -360,6 +377,7 @@ export const demoCommunityBackend: CommunityBackend = {
         flashEnabled: follow.flashEnabled,
         source: follow.source,
         since: follow.since,
+        onlyThese: theirs.some((entry) => entry.chosen) || theirs.every((entry) => entry.source === "legacy"),
       };
     });
     return following;
@@ -378,6 +396,7 @@ export const demoCommunityBackend: CommunityBackend = {
         boardId: entry.boardId,
         source: entry.source,
         since: entry.since,
+        onlyThese: entry.source === "legacy",
       };
     });
   },

@@ -21,7 +21,7 @@ export interface DialogRequest {
 interface Toast {
   id: number;
   text: string;
-  tone: "default" | "error";
+  tone: "default" | "error" | "info";
 }
 
 interface DialogStore {

@@ -1,22 +1,19 @@
 // What People looks like before its boards are there: the same parts in the same
-// places and sizes as people-cards.tsx and today-strip.tsx, without anyone in them.
+// places and sizes as people-cards.tsx, without anyone in them.
 
 import { useIsFocused } from "expo-router/react-navigation";
 import { type ReactNode, useEffect, useState } from "react";
-import { type DimensionValue, useWindowDimensions, View } from "react-native";
+import { type DimensionValue, View } from "react-native";
 
 import { BoardPhoto } from "@/components/board/board-photo";
 import { theme } from "@/constants/theme";
-import { useMeasuredWidth } from "@/hooks/use-measured-width";
 import { getMergedPalette } from "@/lib/board";
 import { withAlpha } from "@/lib/color";
-import { isWideWebLayout } from "@/lib/web-layout";
 import type { PixelCellState } from "@/types/addone";
 
 import { BoardGrid } from "./board-grid";
 import { Body } from "./community-ui";
 import { CARD, CARD_AIR } from "./people-cards";
-import { FACE, FACE_RING, placesIn, PLACES } from "./today-strip";
 
 const EMPTY_CELLS: PixelCellState[][] = Array.from({ length: 8 }, () => Array.from({ length: 21 }, () => "future"));
 const PALETTE = getMergedPalette("classic");
@@ -50,7 +47,7 @@ function Board({ note }: { note?: string | null }) {
   );
 }
 
-/** Whose card it is, at the top of both. As high as what stands at its right: 44 for the menu, 38 beside Follow. */
+/** Whose card it is, at the top of both. As high as what stands at its right: 44 for the menu, 40 beside Follow. */
 function WhoLoading({ height }: { height: number }) {
   return (
     <View style={{ height: 16 + height, flexDirection: "row", alignItems: "center", gap: 11, paddingHorizontal: 18, paddingTop: 16 }}>
@@ -96,7 +93,7 @@ function FriendCardLoading({ note }: { note?: string | null }) {
 function MeetCardLoading({ note }: { note?: string | null }) {
   return (
     <View style={CARD}>
-      <WhoLoading height={38} />
+      <WhoLoading height={40} />
       <View style={{ paddingHorizontal: 14, paddingVertical: CARD_AIR }}>
         <Board note={note} />
       </View>
@@ -127,7 +124,7 @@ function Loading({ children }: { children: (note: string | null) => ReactNode })
   );
 }
 
-/** Everyone, and search results, while they load. */
+/** Find people, and its search results, while they load. */
 export function EveryoneLoading() {
   return (
     <Loading>
@@ -142,38 +139,15 @@ export function EveryoneLoading() {
   );
 }
 
-function Faces() {
-  const wide = isWideWebLayout(useWindowDimensions().width);
-  const { width, ...measured } = useMeasuredWidth();
-  return (
-    <View {...measured} style={{ flexDirection: "row", gap: placesIn(width, wide).gap }}>
-      {Array.from({ length: PLACES }, (_, index) => (
-        <View key={index} style={{ width: FACE, alignItems: "center", gap: 7 }}>
-          <Circle size={FACE_RING} />
-          <TextBar bar={8} line={17} width={44} />
-        </View>
-      ))}
-    </View>
-  );
-}
-
-/** Following while it loads. The faces stand there once it is known that there will be a row of them. */
-export function FollowingLoading({ people }: { /** How many people I follow, as far as known. */ people: number }) {
+/** Following while it loads. */
+export function FollowingLoading() {
   return (
     <Loading>
       {(note) => (
-        <View style={{ gap: 24 }}>
-          {people >= PLACES ? (
-            <View style={{ gap: 16 }}>
-              <TextBar bar={14} line={32} width={196} />
-              <Faces />
-            </View>
-          ) : null}
-          <BoardGrid>
-            <FriendCardLoading note={note} />
-            <FriendCardLoading />
-          </BoardGrid>
-        </View>
+        <BoardGrid>
+          <FriendCardLoading note={note} />
+          <FriendCardLoading />
+        </BoardGrid>
       )}
     </Loading>
   );

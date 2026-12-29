@@ -12,6 +12,7 @@ import type {
   FollowingBoard,
   FollowingEntry,
   FollowStatus,
+  FollowedBoards,
   ProfileResult,
   ReportReason,
 } from "./types";
@@ -34,7 +35,10 @@ export interface CommunityBackend {
   fetchBoardFlash(deviceIds: string[]): Promise<Record<string, boolean | null>>;
   setBoardFlashForFollowers(input: { boardId: string; enabled: boolean }): Promise<boolean>;
 
+  /** The whole person: every board, also those they add later. */
   follow(userId: string): Promise<FollowStatus>;
+  /** Exactly these boards of theirs, at least one. */
+  followBoards(input: { userId: string; boardIds: string[] }): Promise<FollowedBoards>;
   unfollow(ownerUserId: string): Promise<void>;
   removeFollower(followerUserId: string): Promise<void>;
   /** A community follow's flash settings (set_follow_flash). Share-code boards keep the old membership update. */

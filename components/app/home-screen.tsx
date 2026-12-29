@@ -1,7 +1,7 @@
 import * as Linking from "expo-linking";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { type Href, useRouter } from "expo-router";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -16,19 +16,23 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { Press } from "@/components/ui/press";
 import { checkInProblem, isLostConnection } from "@/lib/device-command-messages";
 import { showProblem } from "@/lib/problem-dialog";
 import { BootScreen } from "@/components/app/boot-screen";
 import { BoardCase } from "@/components/board/board-case";
 import { BoardLights } from "@/components/board/board-lights";
 import { BoardPhoto } from "@/components/board/board-photo";
-import { CheersLine } from "@/components/cheers/cheers-line";
+import { SMALL_BOARD_EDGE } from "@/components/board/small-boards";
+import { CheersBadge } from "@/components/cheers/cheers-badge";
+import { FriendsToCheer } from "@/components/cheers/friends-to-cheer";
 import { LiveBoard } from "@/components/board/live-board";
 import { useIsFocused, useNavigation } from "expo-router/react-navigation";
 import { HomeDesign, homeBackground } from "./home-designs";
 import { StatusLabel } from "./studio-home";
 import { HomeBoardPager, type HomePagerPageProps } from "./home-board-pager";
-import { HOME_PAGER_NAV_HEIGHT, HomePagerNav } from "./home-pager-nav";
+import { HomeArrowKeys } from "./home-arrow-keys";
+import { HomeSmallBoards } from "./home-small-boards";
 import { DockFeedback, DockAction, dockHeight, dockInset } from "@/components/app/ios-dock";
 import { Button } from "@/components/ui/button";
 import { RecordButton } from "@/components/ui/record-button";
@@ -42,6 +46,7 @@ import { isTodayDone } from "@/hooks/use-board-today";
 import { useCheerRun } from "@/hooks/use-cheer-run";
 import { useClaimedBoard } from "@/hooks/use-claimed-board";
 import { useDeviceActions, useDevices, useDisplayedDevice } from "@/hooks/use-devices";
+import { useRefreshFriendsToCheer } from "@/hooks/use-friends-to-cheer";
 import { useOnboarding } from "@/hooks/use-onboarding";
 import { buildBoardCells, getMergedPalette, getTodayHighlight, isSimpleBoard } from "@/lib/board";
 import { simpleBoardStats } from "@/lib/board-stats";
@@ -58,7 +63,6 @@ import {
   homeDesignMinHeight,
   homePageIndex,
   homePageMinHeight,
-  showsHomePageDots,
 } from "@/lib/owned-boards";
 import { useStartBoardSetup } from "@/hooks/use-start-board-setup";
 import { useMoveToBoard } from "@/hooks/use-app-habit";
@@ -80,6 +84,8 @@ import { useAuth } from "@/hooks/use-auth";
 
 /** After this long without the boards, Home says so. The logo alone looks like a freeze. */
 const BOARDS_PATIENCE_MS = 8_000;
+/** So long the button must have said "Undo" before a press takes a day back. */
+const NO_UNDO_FOR_MS = 500;
 type HomeHeaderConnectionState =
   "online" | "no-connection" | "verifying-board" | "recovering" | "needs-recovery" | "checking-connection" | "offline" | "removing";
 const EMPTY_HOME_PALETTE = { ...boardPalettes[0], dayOn: STARTUP_MARK_COLOR };
@@ -229,22 +235,22 @@ function DeviceFetchErrorScreen({ onRetry }: { onRetry: (() => Promise<unknown>)
         >
           Check your internet connection, then try again.
         </Text>
-        <Pressable
+        <Press
           accessibilityRole="button"
           accessibilityLabel="Try again"
           accessibilityState={{ disabled: !onRetry || isRetrying, busy: isRetrying }}
           disabled={!onRetry || isRetrying}
           onPress={() => void handleRetry()}
-          style={({ pressed }) => ({
+          style={{
             alignItems: "center",
             backgroundColor: theme.colors.bgElevated,
             borderRadius: 999,
             flexDirection: "row",
             gap: 10,
-            opacity: !onRetry || isRetrying ? 0.6 : pressed ? 0.7 : 1,
+            opacity: !onRetry || isRetrying ? 0.6 : 1,
             paddingHorizontal: 24,
             paddingVertical: 12,
-          })}
+          }}
         >
           {isRetrying ? <ActivityIndicator color={theme.colors.textPrimary} size="small" /> : null}
           <Text
@@ -257,7 +263,7 @@ function DeviceFetchErrorScreen({ onRetry }: { onRetry: (() => Promise<unknown>)
           >
             {isRetrying ? "Trying…" : "Try again"}
           </Text>
-        </Pressable>
+        </Press>
       </View>
     </ScreenScrollView>
   );
@@ -288,6 +294,7 @@ export function HomeScreen() {
   const { isReviewerPreview, mode, signOut } = useAuth();
   const { clearLocalOnboardingSession, isLoading: isOnboardingLoading, session: onboardingSession } = useOnboarding();
   const { refreshDevices, refreshRuntimeSnapshot, toggleToday } = useDeviceActions();
+  const refreshFriendsToCheer = useRefreshFriendsToCheer();
   const { view: historyView } = useDisplayedDevice(activeDevice);
   const pendingBoardEditorOpen = useAppUiStore((state) => state.pendingBoardEditorOpen);
   const clearBoardEditorOpen = useAppUiStore((state) => state.clearBoardEditorOpen);
@@ -417,12 +424,13 @@ export function HomeScreen() {
     return () => setVisiblePageKey(null);
   }, [setupToFinishId]);
   const pageIndex = homePageIndex(pages, visiblePageKey, activeDevice?.id ?? null);
-  const showPagerNav = showsHomePageDots(pages);
 
   async function handleManualRefresh() {
     if (manualRefreshInFlight) {
       return;
     }
+
+    void refreshFriendsToCheer();
 
     setManualRefreshPulling(false);
     setManualRefreshInFlight(true);
@@ -648,17 +656,12 @@ export function HomeScreen() {
   const hasDock = usesDock(windowWidth);
   const wide = isWideWebLayout(windowWidth);
   const spaceAboveTabs = wide ? 0 : hasDock ? dockHeight + dockInset(insets.bottom) : Math.max(insets.bottom, 84);
-  // In a browser the board switcher sits under the page: a desktop page makes room for all of it,
-  // a phone page already has 44 points and gives the gap above it.
-  const webNavSpace = hasDock || !showPagerNav ? 0 : wide ? HOME_PAGER_NAV_HEIGHT : Math.max(0, HOME_PAGER_NAV_HEIGHT - 44);
   const pageMinHeight = homePageMinHeight({
-    windowHeight: height - webNavSpace,
+    windowHeight: height,
     topInset: insets.top,
     spaceAboveTabs,
     reviewerPreview: isReviewerPreview,
   });
-  // In the dock layout the dots sit in the gap above the dock, so the page keeps its height.
-  const dockGapBelowContent = showPagerNav ? 0 : 20;
   const activeShowsPullRefresh = manualRefreshPulling || manualRefreshInFlight;
 
   const dockDeviceId = dockActionDeviceId(pages[pageIndex]);
@@ -675,7 +678,9 @@ export function HomeScreen() {
       setActiveDevice(nextActiveDeviceId);
     }
   };
-  const renderHomePage = ({ active, near, page }: HomePagerPageProps) => {
+  const renderHomePage = ({ active, index, near, page }: HomePagerPageProps) => {
+    const smallBoards =
+      pages.length > 1 ? <HomeSmallBoards active={active} devices={devices} index={index} inset={wide ? SMALL_BOARD_EDGE : homeSide(windowWidth, hasDock)} onGo={goToPage} pages={pages} /> : null;
     if (page.kind === "add") {
       return (
         <HomeAddBoardPage
@@ -687,6 +692,7 @@ export function HomeScreen() {
           onAdd={() => {
             startBoardSetup();
           }}
+          smallBoards={smallBoards}
         />
       );
     }
@@ -706,6 +712,7 @@ export function HomeScreen() {
           noConnection={noConnection}
           ownsDock={dockDeviceId === device.id}
           pullRefreshing={active && activeShowsPullRefresh}
+          smallBoards={smallBoards}
           staleRefreshInFlight={!!staleRefreshDeviceIds[device.id]}
           toggleToday={toggleToday}
         />
@@ -727,7 +734,7 @@ export function HomeScreen() {
       contentContainerStyle={{
         paddingTop: 4,
         paddingHorizontal: 0,
-        paddingBottom: hasDock ? spaceAboveTabs + dockGapBelowContent : 12,
+        paddingBottom: hasDock ? spaceAboveTabs + 20 : 12,
       }}
     >
       {pages.length === 1 ? (
@@ -742,7 +749,7 @@ export function HomeScreen() {
           renderPage={renderHomePage}
         />
       )}
-      <HomePagerNav devices={devices} pages={pages} index={pageIndex} onGo={goToPage} />
+      <HomeArrowKeys index={pageIndex} onGo={goToPage} pageCount={pages.length} />
       {isReviewerPreview && (
         <Pressable
           accessibilityRole="button"
@@ -774,6 +781,7 @@ function HomeBoardPage({
   noConnection,
   ownsDock,
   pullRefreshing,
+  smallBoards,
   staleRefreshInFlight,
   toggleToday,
 }: {
@@ -789,6 +797,8 @@ function HomeBoardPage({
   /** This page's board owns the dock's check-in (it is the board page on screen). */
   ownsDock: boolean;
   pullRefreshing: boolean;
+  /** All my boards below this one, from two boards on. */
+  smallBoards: ReactNode;
   staleRefreshInFlight: boolean;
   toggleToday: (deviceId: string) => Promise<void>;
 }) {
@@ -868,6 +878,10 @@ function HomeBoardPage({
       : canCheckIn && !staleRefreshInFlight
         ? "notDone"
         : "disabled";
+  // Since when the button here says "Undo": a finger on its way to "Check in" on this board or the one before takes nothing back.
+  const undoShownAt = useRef<number | null>(null);
+  if (!active || isPaging || todayState !== "done") undoShownAt.current = null;
+  else undoShownAt.current ??= Date.now();
   const isCheckInLocked = isTodayToggleLocked || !canCheckIn;
   // A board that is away explains itself behind its "Offline" label. Only a board that was reset needs a step on the page.
   const offline = headerStatusState === "offline";
@@ -966,8 +980,27 @@ function HomeBoardPage({
       });
   };
 
+  // Pressed while the board that was tapped still slides in: done once it stands there. A swipe by hand
+  // that ends on another board takes the button away from this one, and the press with it.
+  const waitingPress = useRef<PrimaryActionState | null>(null);
+  const press = () => {
+    // The button of the board before, in the moment until this one's takes its place.
+    if (!activeRef.current) return;
+    // Never an undo: the button may still have said "Check in", for the board before, when the finger came down.
+    if (isPaging) waitingPress.current = todayState === "notDone" ? todayState : null;
+    else if (todayState !== "done" || Date.now() - (undoShownAt.current ?? Date.now()) > NO_UNDO_FOR_MS) handlePrimaryActionPress();
+  };
+  useEffect(() => {
+    if (isPaging) return;
+    const pressed = waitingPress.current;
+    waitingPress.current = null;
+    if (pressed === todayState && active && ownsDock) handlePrimaryActionPress();
+    // Only when the slide ends: what the button said then is what counts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPaging]);
+
   const contentWidth = Math.min(width, 520);
-  const side = Math.round(contentWidth * 0.06);
+  const side = homeSide(width, false);
   const compact = height < 770;
   // The smallest phones: trim the empty space around the board so the check-in stays in view.
   const tiny = width < 350 && height < 600;
@@ -1012,19 +1045,20 @@ function HomeBoardPage({
       />
       <View style={{ flex: 1 }} />
       <StatusLabel color={headerStatusColor} onPress={openStatus} refreshing={showInlineRefreshStatus} status={status} warns={offline} />
-      <Pressable
+      <Press
         accessibilityRole="button"
         accessibilityLabel={device.inApp ? "Habit settings" : "Board settings"}
         onPress={() => router.push(deviceSettingsPath(device.id))}
         style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center", marginRight: -10 }}
       >
         <Ionicons name="settings-outline" size={23} color={theme.colors.textPrimary} />
-      </Pressable>
+      </Press>
     </View>
   );
   const details = (
     <>
       <View style={{ paddingHorizontal: side, gap: 5 }}>
+        <CheersBadge active={active && isFocused} boardId={device.boardId ?? null} />
         <Text
           accessibilityRole="header"
           numberOfLines={process.env.EXPO_OS === "web" ? 3 : 2}
@@ -1046,18 +1080,19 @@ function HomeBoardPage({
           </Text>
         )}
       </View>
-      <Pressable
+      <Press
         onPress={openHistory}
         accessibilityRole="button"
-        style={({ pressed }) => ({
+        feedback="sink"
+        style={{
           marginHorizontal: side,
           marginVertical: tiny ? 10 : compact ? 14 : 22,
           borderRadius: 24,
           borderCurve: "continuous",
-          backgroundColor: pressed ? "#222427" : "#18191C",
+          backgroundColor: "#18191C",
           borderWidth: 1,
           borderColor: "#25272A",
-        })}
+        }}
       >
         <View
           style={{
@@ -1109,10 +1144,10 @@ function HomeBoardPage({
             </>
           )}
         </View>
-      </Pressable>
+      </Press>
 
       <View style={{ paddingHorizontal: side, gap: 12 }}>
-        <CheersLine active={active && isFocused} />
+        <FriendsToCheer isShown={active && isFocused} />
         {note && (
           <Text
             style={{
@@ -1150,8 +1185,8 @@ function HomeBoardPage({
           habit={homeHabitNameLabel(device.name)}
           doneToday={doneToday}
           state={!canCheckIn && !(isTodayApplying && !recovery && !offline) ? "disabled" : todayState}
-          locked={isCheckInLocked || isPaging}
-          onPress={handlePrimaryActionPress}
+          locked={isCheckInLocked}
+          onPress={press}
         />
       )}
       {hasDock || wide ? (
@@ -1185,7 +1220,9 @@ function HomeBoardPage({
           onHistory={openHistory}
           onRecovery={() => router.push(deviceRecoveryPath(device.id))}
           board={<BoardCase device={device}>{board}</BoardCase>}
-          cheers={<CheersLine active={active && isFocused} top={wide ? 6 : 14} />}
+          boards={smallBoards}
+          cheers={<FriendsToCheer isShown={active && isFocused} top={wide ? 14 : height < 700 ? 18 : 30} />}
+          cheersBadge={<CheersBadge active={active && isFocused} boardId={device.boardId ?? null} />}
           minHeight={wide ? minHeight : homeDesignMinHeight(minHeight, recovery)}
           action={
             wide ? (
@@ -1210,12 +1247,18 @@ function HomeBoardPage({
             >
               {board}
             </Pressable>
+            {smallBoards}
           </View>
           {details}
         </View>
       )}
     </View>
   );
+}
+
+/** From the edge of a phone's page to its texts. */
+function homeSide(width: number, hasDock: boolean) {
+  return Math.round(Math.min(width, 520) * (hasDock ? 0.062 : 0.06));
 }
 
 // The last home page while there are two or more boards and fewer than MAX_OWNED_BOARDS. Its
@@ -1228,6 +1271,7 @@ function HomeAddBoardPage({
   locked,
   minHeight,
   onAdd,
+  smallBoards,
 }: {
   active: boolean;
   finishes: boolean;
@@ -1235,12 +1279,13 @@ function HomeAddBoardPage({
   locked: boolean;
   minHeight: number;
   onAdd: () => void;
+  smallBoards: ReactNode;
 }) {
   const pageRef = useReachableOnlyWhen(active);
   const { width } = useWindowDimensions();
   const wide = isWideWebLayout(width);
   const contentWidth = Math.min(width, 520);
-  const side = Math.round(contentWidth * (hasDock ? 0.062 : 0.06));
+  const side = homeSide(width, hasDock);
   return (
     <View
       ref={pageRef}
@@ -1262,7 +1307,10 @@ function HomeAddBoardPage({
       </View>
       )}
       <View style={{ flex: 1, justifyContent: "center", paddingHorizontal: side, gap: 28 }}>
-        <BoardPhoto cells={startupMarkCells} palette={EMPTY_HOME_PALETTE} reflection />
+        <View style={{ gap: 16 }}>
+          <BoardPhoto cells={startupMarkCells} palette={EMPTY_HOME_PALETTE} reflection={!smallBoards} />
+          {smallBoards ? <View style={{ marginHorizontal: -side }}>{smallBoards}</View> : null}
+        </View>
         <View style={{ gap: 6 }}>
           <Text
             accessibilityRole="header"

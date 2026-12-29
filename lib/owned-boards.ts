@@ -169,7 +169,7 @@ export function homePageIndicatorValue(pages: readonly HomePage[], index: number
 export const HOME_REVIEWER_LINK_HEIGHT = 44;
 /** Height of the "Reconnect board" / "View recovery" button a dock page adds when its board is offline. */
 export const HOME_RECOVERY_BUTTON_HEIGHT = 56;
-/** Room under a page on the plain Home: the dots (or nothing) plus the gap above the dock. */
+/** Room under a page on the plain Home: the gap above the dock. */
 const HOME_BASE_BOTTOM_RESERVE = 38;
 
 /**
@@ -190,15 +190,10 @@ export function homePageMinHeight(input: {
 /**
  * The minimum height a dock page's design gets. An offline page's recovery button comes out of the
  * page's flexible space, so that page is no taller than the others and the pager (as tall as its
- * tallest page) keeps the dots and the reviewer link above the dock.
+ * tallest page) keeps the reviewer link above the dock.
  */
 export function homeDesignMinHeight(pageMinHeight: number, showsRecovery: boolean) {
   return showsRecovery ? pageMinHeight - HOME_RECOVERY_BUTTON_HEIGHT : pageMinHeight;
-}
-
-/** The page indicator is shown only once there is more than one page. */
-export function showsHomePageDots(pages: readonly HomePage[]) {
-  return pages.length > 1;
 }
 
 /**

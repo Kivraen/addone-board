@@ -144,15 +144,18 @@ One test board with a clock chip and the large slots. Test builds of the 2.2.2 c
 
 ## 2.2.3 on a real board (2026-12-27)
 
-Two boards in accounts, on the live server. The first one, an original board with large slots, got the signed full file:
+Boards in accounts, on the live server. The first one, an original board with large slots, got the signed full file:
 
 - It installed 2.2.3 by itself: it asked, downloaded, restarted and had reported to the server within about 85 seconds. It kept the version only after the server had taken that report. The marked days stayed the same.
 - All its connections worked after the update, and again after one ordinary restart. No call failed.
-- In a test build of the same day, a press on the button during a friend's cheer counted the day at once, ended the cheer and played the check-in celebration. With the released file itself nobody has pressed the button yet.
-- Not tried: many hours on 2.2.3, a midnight, going back because the server can't be reached, and setting up an empty board with it over USB.
-- The signed small file: one board that is in use every day installed it by itself over the internet, was confirmed, and is back online with its days. Also only since 27 December 2026.
+- In a test build of the same day, a press on the button during a friend's cheer counted the day at once, ended the cheer and played the check-in celebration. With the released file itself a press during a cheer was not tried.
+- **Setup from empty:** a real board was wiped and set up over USB from the setup page, with Wi-Fi and account, without an error.
+- The first midnight passed on several boards, and no day was lost.
+- Once, a board that had lost its Wi-Fi did not get back by itself for 12 minutes. After a restart it was fine.
+- Not tried: weeks on 2.2.3, and going back because the server can't be reached.
+- More boards installed it by themselves over the internet, some the signed small file and some the full one: at the first try, in one to two minutes, and with all their days.
 - Before the update, on 2.2.1, the first of the two boards had no traffic three times for some minutes, although it stayed on the Wi-Fi with a strong signal. It came back by itself or with a restart, and its days were safe. The cause is not known, and 2.2.3 is not shown to change it.
-- The file under Releases is the same source, built by GitHub and not signed. It is for USB and for the board's own Wi-Fi.
+- The file under Releases is the same source, built by GitHub and not signed. It is for USB and for the board's own Wi-Fi. It ran on the test board and came back after an ordinary restart, with the account and the days.
 
 ## 2.2.2 over the internet: failed, never released (2026-12-27)
 

@@ -203,20 +203,19 @@ interface PageConfig {
   supabaseUrl: string;
 }
 
+// The small files the page needs to start.
+const START_LIMIT_MS = 30_000;
+
 // dist/config.json, written by the build from web/setup/setup-config.json.
 async function loadConfig(): Promise<PageConfig | null> {
   // Every build has this file. A lost connection must not pass for a copy without sign-in:
   // that one would offer no account. The page then says that it could not start.
-  const response = await fetch(new URL("config.json", location.href).href, { cache: "no-cache", credentials: "omit" });
-  if (response.status >= 500) throw new Error(`HTTP ${response.status}`);
-  if (!response.ok) return null;
-  try {
-    const raw = (await response.json()) as Partial<PageConfig>;
-    if (typeof raw.supabaseUrl !== "string" || !raw.supabaseUrl.startsWith("https://") || typeof raw.supabaseAnonKey !== "string") return null;
-    return { appSignIn: raw.appSignIn === true, supabaseAnonKey: raw.supabaseAnonKey, supabaseUrl: raw.supabaseUrl };
-  } catch {
-    return null;
-  }
+  const response = await fetch(new URL("config.json", location.href).href, { cache: "no-cache", credentials: "omit", signal: AbortSignal.timeout(START_LIMIT_MS) });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const raw = (await response.json()) as Partial<PageConfig>;
+  if (typeof raw.supabaseUrl !== "string" || !raw.supabaseUrl.startsWith("https://") || typeof raw.supabaseAnonKey !== "string") return null;
+  return { appSignIn: raw.appSignIn === true, supabaseAnonKey: raw.supabaseAnonKey, supabaseUrl: raw.supabaseUrl };
 }
 
 function sha256Hex(bytes: Uint8Array): Promise<string> {
@@ -303,7 +302,7 @@ async function createContext(): Promise<PageContext> {
           return new Uint8Array(await response.arrayBuffer());
         },
         async fetchJson(url) {
-          const response = await fetch(url, { cache: "no-cache", credentials: "omit" });
+          const response = await fetch(url, { cache: "no-cache", credentials: "omit", signal: AbortSignal.timeout(START_LIMIT_MS) });
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
           return response.json();
         },

@@ -16,6 +16,7 @@ import { Appear } from "@/components/ui/appear";
 import { Button } from "@/components/ui/button";
 import { GlassCard } from "@/components/ui/glass-card";
 import { Icon, type IconName } from "@/components/ui/icon";
+import { Press } from "@/components/ui/press";
 import { Toggle } from "@/components/ui/toggle";
 import { theme } from "@/constants/theme";
 import { useAccent } from "@/hooks/use-accent";
@@ -205,7 +206,7 @@ const SEGMENT_INSET = 3;
 
 /** Apple's segmented control in the app's own dark: the thumb slides, the text only gets brighter. */
 export function Segmented<Value extends string>(props: {
-  options: { value: Value; label: string; badge?: number; /** The label is something a person typed. */ holdsName?: boolean; /** Pressed again it opens a list, which is open or not. */ list?: "closed" | "open" }[];
+  options: { value: Value; label: string; badge?: number; /** How many it holds, once known. */ count?: number | null; /** The label is something a person typed. */ holdsName?: boolean; /** Pressed again it opens a list, which is open or not. */ list?: "closed" | "open" }[];
   value: Value;
   onChange: (value: Value) => void;
   /** Two parts of a page, on top of it: taller, with a light thumb that nobody overlooks. */
@@ -258,7 +259,7 @@ export function Segmented<Value extends string>(props: {
           <Pressable
             {...(option.holdsName ? HOLDS_A_NAME : null)}
             accessibilityHint={option.list && selected ? "Shows your boards" : undefined}
-            accessibilityLabel={option.badge ? `${option.label}, ${option.badge} new` : option.label}
+            accessibilityLabel={option.badge ? `${option.label}, ${option.badge} new` : option.count ? `${option.label}, ${option.count}` : option.label}
             accessibilityRole="tab"
             accessibilityState={{ expanded: option.list ? option.list === "open" : undefined, selected }}
             aria-expanded={option.list ? option.list === "open" : undefined}
@@ -274,6 +275,7 @@ export function Segmented<Value extends string>(props: {
           >
             <Text maxFontSizeMultiplier={1.6} numberOfLines={1} style={{ flexShrink: 1, color, fontSize: prominent ? 16 : 15, fontWeight: selected || prominent ? "600" : "500", letterSpacing: -0.2 }}>
               {option.label}
+              {option.count ? <Text style={{ color: theme.colors.textTertiary, fontWeight: "500", fontVariant: ["tabular-nums"] }}>{`  ${option.count}`}</Text> : null}
             </Text>
             {option.list ? <Icon color={color} name={option.list === "open" ? "chevronUp" : "chevronDown"} size={12} weight="semibold" /> : null}
             {option.badge ? <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: prominent && selected ? color : accent }} /> : null}
@@ -292,7 +294,7 @@ export function PersonRow(props: {
   onPress?: () => void;
   trailing?: ReactNode;
 }) {
-  const details = [props.handle ? `@${props.handle}` : null, props.subtitle].filter(Boolean).join(" · ");
+  const details = [props.handle ? `@${props.handle}` : null, props.subtitle].filter(Boolean);
   const content = (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10 }}>
       <Avatar name={props.displayName} size={42} url={props.avatarUrl} />
@@ -300,11 +302,11 @@ export function PersonRow(props: {
         <Text numberOfLines={1} style={{ color: theme.colors.textPrimary, fontSize: 16, fontWeight: "600", letterSpacing: -0.2 }}>
           {props.displayName}
         </Text>
-        {details ? (
-          <Text numberOfLines={1} style={{ color: theme.colors.textTertiary, fontSize: 13 }}>
-            {details}
+        {details.map((line) => (
+          <Text key={line} numberOfLines={1} style={{ color: theme.colors.textTertiary, fontSize: 13 }}>
+            {line}
           </Text>
-        ) : null}
+        ))}
       </View>
       {props.trailing}
       {props.onPress && !props.trailing ? <Icon color={theme.colors.textTertiary} name="chevron" size={14} /> : null}
@@ -312,20 +314,19 @@ export function PersonRow(props: {
   );
   if (!props.onPress) return content;
   return (
-    <Pressable
+    <Press
       {...HOLDS_A_NAME}
       accessibilityHint="Opens their page"
       // A browser reads the name and @username it shows.
-      accessibilityLabel={process.env.EXPO_OS === "web" ? undefined : [props.displayName, props.handle ? `@${props.handle}` : null].filter(Boolean).join(", ")}
+      accessibilityLabel={process.env.EXPO_OS === "web" ? undefined : [props.displayName, ...details].filter(Boolean).join(", ")}
       accessibilityRole="button"
       onPress={() => {
         triggerNavigationHaptic();
         props.onPress?.();
       }}
-      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
     >
       {content}
-    </Pressable>
+    </Press>
   );
 }
 
@@ -340,10 +341,10 @@ export function Divider() {
 export function RowAction(props: { icon: IconName; label: string; onPress: () => void; destructive?: boolean; detail?: string }) {
   const color = props.destructive ? theme.colors.statusErrorMuted : theme.colors.textPrimary;
   return (
-    <Pressable
+    <Press
       accessibilityRole="button"
       onPress={props.onPress}
-      style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 14, minHeight: 56, paddingVertical: 10, opacity: pressed ? 0.6 : 1 })}
+      style={{ flexDirection: "row", alignItems: "center", gap: 14, minHeight: 56, paddingVertical: 10 }}
     >
       <View style={{ width: 26, alignItems: "center" }}>
         <Icon color={props.destructive ? color : theme.colors.textSecondary} name={props.icon} size={19} />
@@ -352,7 +353,7 @@ export function RowAction(props: { icon: IconName; label: string; onPress: () =>
         <Text style={{ color, fontSize: 17, letterSpacing: -0.3 }}>{props.label}</Text>
         {props.detail ? <Text numberOfLines={1} style={{ color: theme.colors.textTertiary, fontSize: 14, lineHeight: 19 }}>{props.detail}</Text> : null}
       </View>
-    </Pressable>
+    </Press>
   );
 }
 
@@ -377,10 +378,14 @@ export function SwitchRow(props: {
 }
 
 /** A pushed community screen: header with back, then content. */
-export function CommunityScreen(props: { title: string; children: ReactNode; fallbackHref?: Href; action?: ReactNode; /** Stands beside the page on a computer. */ board?: ReactNode; boardOnPhone?: boolean; /** The page lays out the whole width of a computer itself. */ fill?: boolean }) {
+export function CommunityScreen(props: { title: string; children: ReactNode; fallbackHref?: Href; action?: ReactNode; /** Stands beside the page on a computer. */ board?: ReactNode; boardOnPhone?: boolean; /** The page lays out the whole width of a computer itself. */ fill?: boolean; /** What the page waits for, in words for a screen reader. Then its content fades in. */ loading?: string | false }) {
   const wide = isWideWebLayout(useWindowDimensions().width);
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  // What is there at once is just there.
+  const [hasWaited, setHasWaited] = useState(Boolean(props.loading));
+  if (props.loading && !hasWaited) setHasWaited(true);
+  const content = props.loading ? <LoadingCard label={props.loading} /> : hasWaited ? <Appear gap={24}>{props.children}</Appear> : props.children;
   return (
     <>
       <Stack.Screen options={{ headerShown: false }} />
@@ -403,11 +408,11 @@ export function CommunityScreen(props: { title: string; children: ReactNode; fal
         {props.board ? (
           <View style={{ paddingTop: wide ? 20 : 8 }}>
             <BoardBeside board={props.board} gap={24} onPhone={props.boardOnPhone}>
-              {props.children}
+              {content}
             </BoardBeside>
           </View>
         ) : (
-          <ScreenSection style={wide ? { gap: 24, maxWidth: props.fill ? undefined : 600, paddingTop: 20 } : { gap: 24, paddingTop: 8 }}>{props.children}</ScreenSection>
+          <ScreenSection style={wide ? { gap: 24, maxWidth: props.fill ? undefined : 600, paddingTop: 20 } : { gap: 24, paddingTop: 8 }}>{content}</ScreenSection>
         )}
       </ScreenScrollView>
     </>

@@ -7,11 +7,12 @@ import DragList, { type DragListRenderItemInfo } from "react-native-draglist";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { StudioAction, StudioBack, StudioHeader } from "@/components/app/studio-controls";
+import { Lights } from "@/components/board/small-boards";
 import { LoadingCard, StateCard } from "@/components/community/community-ui";
-import { Lights } from "@/components/community/people-cards";
 import { SettingsDivider, SettingsNote } from "@/components/settings/device-settings-scaffold";
 import { Button } from "@/components/ui/button";
 import { Icon, type IconName } from "@/components/ui/icon";
+import { Press } from "@/components/ui/press";
 import { theme } from "@/constants/theme";
 import { useBoardToday } from "@/hooks/use-board-today";
 import { useDevices } from "@/hooks/use-devices";
@@ -27,16 +28,16 @@ import type { AddOneDevice } from "@/types/addone";
 
 function MoveButton({ disabled, icon, label, onPress }: { disabled: boolean; icon: IconName; label: string; onPress: () => void }) {
   return (
-    <Pressable
+    <Press
       accessibilityLabel={label}
       accessibilityRole="button"
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => ({ alignItems: "center", justifyContent: "center", width: 44, height: 44, opacity: disabled ? 0.3 : pressed ? 0.5 : 1 })}
+      style={{ alignItems: "center", justifyContent: "center", width: 44, height: 44, opacity: disabled ? 0.3 : 1 }}
     >
       <Icon color={theme.colors.textSecondary} name={icon} size={18} />
-    </Pressable>
+    </Press>
   );
 }
 
@@ -67,14 +68,14 @@ function BoardRow({
     <View style={{ backgroundColor: theme.colors.bgBase, opacity: isActive ? 0.8 : 1 }}>
       {index > 0 ? <SettingsDivider /> : null}
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <Pressable
+        <Press
           {...HOLDS_A_NAME}
           accessibilityHint="Opens it on Home"
           accessibilityLabel={`${label}, ${state}`}
           accessibilityRole="button"
           disabled={arranging}
           onPress={() => onOpen(item)}
-          style={({ pressed }) => ({ flex: 1, minWidth: 0, minHeight: 88, flexDirection: "row", alignItems: "center", gap: 14, opacity: pressed ? 0.6 : 1 })}
+          style={{ flex: 1, minWidth: 0, minHeight: 88, flexDirection: "row", alignItems: "center", gap: 14 }}
         >
           <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
             <Text numberOfLines={2} style={{ color: theme.colors.textPrimary, fontSize: 19, lineHeight: 24, fontWeight: "600", letterSpacing: -0.45 }}>
@@ -86,7 +87,7 @@ function BoardRow({
             </View>
           </View>
           <Lights cells={cells} palette={palette} />
-        </Pressable>
+        </Press>
         {arranging && process.env.EXPO_OS === "web" ? (
           // Browsers: the drag list does not follow a mouse, and buttons work from a keyboard.
           <View>

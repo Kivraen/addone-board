@@ -78,16 +78,17 @@ function BoardPicture({ board, onReady }: { board: SharedBoard; onReady: () => v
 export function useShareBoard(board: SharedBoard): { busy: boolean; element: ReactNode; share: () => void } {
   const isMounted = useIsMountedRef();
   const picture = useRef<ViewInstance>(null);
-  const [busy, setBusy] = useState(false);
+  // Kept from the tap: a swipe meanwhile brings another board to the front, and that one isn't to be sent.
+  const [sharing, setSharing] = useState<SharedBoard | null>(null);
   const readyRef = useRef<() => void>(() => undefined);
   const [onReady] = useState(() => () => readyRef.current());
 
   async function share() {
-    if (busy) return;
+    if (sharing) return;
     const ready = new Promise<void>((resolve) => {
       readyRef.current = resolve;
     });
-    setBusy(true);
+    setSharing(board);
     try {
       await Promise.race([ready, pause(PHOTO_WAIT_MS)]);
       await pause(DRAW_WAIT_MS);
@@ -115,16 +116,16 @@ export function useShareBoard(board: SharedBoard): { busy: boolean; element: Rea
       showToast("The picture couldn’t be made", "error");
       console.warn("Failed to share a board", error);
     } finally {
-      if (isMounted.current) setBusy(false);
+      if (isMounted.current) setSharing(null);
     }
   }
 
   return {
-    busy,
-    element: busy ? (
+    busy: sharing !== null,
+    element: sharing ? (
       <View pointerEvents="none" style={{ position: "absolute", top: 0, left: -10_000 }}>
         <View collapsable={false} ref={picture}>
-          <BoardPicture board={board} onReady={onReady} />
+          <BoardPicture board={sharing} onReady={onReady} />
         </View>
       </View>
     ) : null,

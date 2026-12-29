@@ -34,7 +34,7 @@ The drawing lights only what the real board lights in that step: movement here a
 | Installing | All off, as the board shows nothing of the install. The bar shows the progress. |
 | Restarting | The start-up mark, once, then off, in the timing of `playStartupAnimation`. |
 | Testing the button and clock | All off: the board is in its bench mode, and the panel of a new build has no power yet. |
-| Sign-in and Wi-Fi, new board | Blue middle light and four corner lights (`board_renderer.cpp`, `renderRecoveryState`). |
+| Sign-in and Wi-Fi, new board | Blue middle light (`board_renderer.cpp`, `renderRecoveryState`). Not the four corner lights: the firmware shows them only after a power-on, and the button and clock test puts them out. The page can't read which it is. |
 | Joining | Blue middle light, pulsing. The page's own: it cannot see the board. |
 | Joined | The middle light. Green from firmware 2.1.0 on; before, still blue, and green only after `claim_retry`. |
 | Clock not set (`TimeInvalid`) | Orange exclamation mark and the Wi-Fi sign. |

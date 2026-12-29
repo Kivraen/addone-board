@@ -148,6 +148,21 @@ function buildSimpleBoardCells(entity: AddOneDevice | SharedBoard): PixelCellSta
   return cells;
 }
 
+/** Where today's light is on the board. */
+export function todayCell(entity: AddOneDevice | SharedBoard): { col: number; row: number } | null {
+  if (!isSimpleBoard(entity)) {
+    return { col: entity.today.weekIndex, row: entity.today.dayIndex };
+  }
+
+  const anchor = resolveSimpleAnchor(entity);
+  for (let col = 0; col < BOARD_COLS; col += 1) {
+    for (let row = 0; row < BOARD_ROWS; row += 1) {
+      if (simpleDateForCell({ anchor, col, row, today: entity.logicalToday }) === entity.logicalToday) return { col, row };
+    }
+  }
+  return null;
+}
+
 export function isCellBeforeHabitStart(entity: AddOneDevice | SharedBoard, row: number, col: number) {
   if (row > 6 || isSimpleBoard(entity)) {
     return false;

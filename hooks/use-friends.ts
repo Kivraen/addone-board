@@ -589,7 +589,6 @@ export function useFriends({ live = true }: { live?: boolean } = {}) {
     isFetchingSharedBoards: viewerBoardsQuery.isFetching,
     isFetchingSharing: ownerSharingQuery.isFetching,
     isFetchingViewerBoards: viewerBoardsQuery.isFetching,
-    isLeavingSharedBoard: leaveSharedBoardMutation.isPending,
     isLoadingOwnerSharing: isResolvingOwnerSharingScope || (Boolean(activeDeviceId) && ownerSharingQuery.isLoading),
     isLoadingSharedBoards: viewerBoardsQuery.isLoading,
     isLoadingSharing: isResolvingOwnerSharingScope || (Boolean(activeDeviceId) && ownerSharingQuery.isLoading),

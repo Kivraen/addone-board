@@ -30,7 +30,7 @@ import { plainProblem } from "@/lib/device-command-messages";
 import { buildBoardCells, getMergedPalette } from "@/lib/board";
 import { isDeviceControlReady, isDeviceRecovering, listReplacementRestoreCandidates, needsDeviceRecovery } from "@/lib/device-recovery";
 import { isDevicePendingRemoval } from "@/lib/device-removal";
-import { afterCheckInPath, deviceFirmwarePath, deviceRecoveryPath, deviceResetHistoryPath, deviceRestorePath, deviceSettingsPath, deviceSettingsSectionPath } from "@/lib/device-routes";
+import { afterCheckInPath, deviceFirmwarePath, deviceHistoryPath, deviceRecoveryPath, deviceResetHistoryPath, deviceRestorePath, deviceSettingsPath, deviceSettingsSectionPath } from "@/lib/device-routes";
 import { showDialog } from "@/lib/dialog";
 import { boardLabels } from "@/lib/owned-boards";
 import { firmwareProof } from "@/lib/firmware-proof";
@@ -38,6 +38,7 @@ import { showProblem } from "@/lib/problem-dialog";
 import { whenIdle } from "@/lib/when-idle";
 import { useCaseColor } from "@/hooks/use-case-color";
 import { hasUnsentChanges, setChangesAside, useDeviceSettingsDraftStore } from "@/store/device-settings-draft-store";
+import { useBoardSwitch } from "@/store/board-switch";
 import type { AddOneDevice, DeviceFirmwareProofScenario } from "@/types/addone";
 
 /** The version on the board, and what waits for it. */
@@ -80,6 +81,7 @@ export default function DeviceSettingsOverviewRoute() {
   const { devices, setActiveDevice } = useDevices();
   const updates = useWaitingUpdates();
   const switchRef = useRef<ComponentRef<typeof View>>(null);
+  const startSwitch = useBoardSwitch((state) => state.start);
   const [nextBoardId, setNextBoardId] = useState<string | null>(null);
   const [listOpen, setListOpen] = useState(false);
   const [part, setPart] = useState<"board" | "general">("board");
@@ -120,8 +122,10 @@ export default function DeviceSettingsOverviewRoute() {
     if (!nextBoardId || holdsPage) return;
     setNextBoardId(null);
     setActiveDevice(nextBoardId);
-    router.replace(deviceSettingsPath(nextBoardId));
-  }, [holdsPage, nextBoardId, router, setActiveDevice]);
+    // Once the stack knows that it fades.
+    startSwitch();
+    requestAnimationFrame(() => router.replace(deviceSettingsPath(nextBoardId)));
+  }, [holdsPage, nextBoardId, router, setActiveDevice, startSwitch]);
 
   const isHere = useRef(false);
   useEffect(() => {
@@ -261,6 +265,7 @@ export default function DeviceSettingsOverviewRoute() {
                       : `${settings.draft.weeklyTarget} days a week`
                 }
               />
+              <SettingsRow onPress={() => router.push(deviceHistoryPath(device.id))} title="History" />
               <SettingsRow
                 busy={isResettingHistory}
                 onPress={controlReady && !isResettingHistory ? () => router.push(deviceResetHistoryPath(device.id)) : undefined}

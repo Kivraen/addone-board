@@ -1,6 +1,7 @@
--- Cheers (20261228100000).
+-- Cheers (20261228100000, 20261231140000).
 --
--- Fails if: the picture isn't the board as it is, or the board would refuse it;
+-- Fails if: a cheer for one board closes or lights up the person's other one;
+-- the picture isn't the board as it is, or the board would refuse it;
 -- somebody cheers a person they don't follow, or one day twice; a board plays
 -- more than once an hour, at night, against its switch, for a hidden board or a
 -- blocked person; a cheer that couldn't be played is lost or never ends; four
@@ -163,9 +164,9 @@ do $$ begin
   end loop;
 end $$;
 select pg_temp.sign_in(null);
-select pg_temp.assert(has_function_privilege('authenticated', 'public.cheer_people(uuid[], date[])', 'execute') and not has_function_privilege('anon', 'public.cheer_people(uuid[], date[])', 'execute')
+select pg_temp.assert(has_function_privilege('authenticated', 'public.cheer_people(uuid[], date[], uuid[])', 'execute') and not has_function_privilege('anon', 'public.cheer_people(uuid[], date[], uuid[])', 'execute')
   and not has_function_privilege('authenticated', 'public.play_cheers(uuid)', 'execute') and not has_function_privilege('authenticated', 'public.play_waiting_cheers()', 'execute')
-  and not has_function_privilege('authenticated', 'public.open_cheer(uuid, uuid, timestamptz)', 'execute')
+  and not has_function_privilege('authenticated', 'public.open_cheer(uuid, uuid, timestamptz, uuid)', 'execute')
   and not has_table_privilege('authenticated', 'public.cheers', 'select') and not has_table_privilege('authenticated', 'public.cheer_colors', 'select')
   and not has_table_privilege('authenticated', 'public.cheer_plays', 'select'), 'a right is wrong');
 select pg_temp.assert(to_regprocedure('public.send_cheers(uuid[])') is null and to_regprocedure('public.light_cheer(uuid, uuid)') is null, 'the old cheer is still there');
@@ -302,6 +303,57 @@ select pg_temp.assert((select public.cheer_piece('comet', public.board_lights('w
     array[5 * 21 + 1], array[0]) from public.device_runtime_snapshots where device_id = :'board_b' and revision = 1)
   = (select payload ->> 'data' from public.device_commands where device_id = :'board_b' and request_key like 'cheer:%' and status = 'queued'), 'a cheer drew other days than those since the reset');
 
+-- One person, two boards, both done today: a cheer is for one of them.
+select pg_temp.board(8, 'AO_T103_0003', array[:'today'::date]) as board_c \gset
+select pg_temp.board(8, 'AO_T103_0004', array[:'today'::date]) as board_d \gset
+select board_id as gym from public.devices where id = :'board_c' \gset
+select board_id as reading from public.devices where id = :'board_d' \gset
+select board_id as of_another from public.devices where id = :'board_a' \gset
+select pg_temp.sign_in(pg_temp.u(8));
+select public.set_my_boards_shown(true) \g /dev/null
+do $$ begin
+  for number in 5..7 loop
+    perform pg_temp.sign_in(pg_temp.u(number));
+    perform pg_temp.assert(public.follow_person(pg_temp.u(8)) ->> 'status' = 'following', 'the test''s follows');
+  end loop;
+end $$;
+create function pg_temp.cheer_boards(p_from integer, variadic p_boards uuid[]) returns integer language plpgsql as $$
+declare
+  answer jsonb;
+begin
+  perform pg_temp.sign_in(pg_temp.u(p_from));
+  set local role authenticated;
+  answer := public.cheer_people(array(select pg_temp.u(8) from unnest(p_boards)), null, p_boards);
+  reset role;
+  return jsonb_array_length(answer -> 'cheered');
+end;
+$$;
+create function pg_temp.cheered_boards(p_user integer) returns jsonb language sql as $$
+  select jsonb_agg(sent -> 'board_id' order by sent ->> 'board_id') from jsonb_array_elements(pg_temp.seen(p_user) -> 'sent') sent where sent ->> 'user_id' = pg_temp.u(8)::text;
+$$;
+delete from public.cheers;
+select pg_temp.assert(pg_temp.cheer_boards(5, :'of_another') = 0, 'a cheer went to a board of somebody else');
+select pg_temp.assert(pg_temp.cheer_boards(5, :'gym') = 1 and pg_temp.cheer_boards(5, :'gym') = 0, 'a board was cheered twice, or not at all');
+select pg_temp.assert(pg_temp.plays(:'board_c') = 1 and pg_temp.plays(:'board_d') = 0, 'a cheer for one board didn''t play there, or played on the other');
+select pg_temp.assert(pg_temp.cheered_boards(5) = jsonb_build_array(:'gym'), 'the app isn''t told which board I cheered');
+select pg_temp.assert((select count(*) = 1 and bool_and(got ->> 'board_id' = :'gym') from jsonb_array_elements(pg_temp.seen(8) -> 'received') got), 'the person isn''t told which board it is for');
+select pg_temp.sign_in(null);
+select pg_temp.assert(public.play_waiting_cheers() = 0 and pg_temp.plays(:'board_d') = 0, 'the other board played it later');
+-- For the person it is done; the other board is still open.
+select pg_temp.assert(pg_temp.cheer(5, 8) = 0, 'a second cheer went out for the person');
+select pg_temp.assert(pg_temp.cheer_boards(5, :'reading') = 1 and pg_temp.plays(:'board_d') = 1, 'the other board couldn''t be cheered');
+-- Without a board, as from app 2.5.0: both play, and both are done. In one call each board counts.
+select pg_temp.hour();
+update public.device_commands set status = 'applied' where request_key like 'cheer:%';
+select pg_temp.assert(pg_temp.cheer(6, 8) = 1 and pg_temp.plays(:'board_c') = 2 and pg_temp.plays(:'board_d') = 2, 'a cheer for the person didn''t play on both boards');
+select pg_temp.assert(pg_temp.cheer_boards(6, :'gym', :'reading') = 0, 'a board was cheered again after a cheer for the person');
+select pg_temp.assert(pg_temp.cheer_boards(7, :'gym', :'reading', null) = 2, 'two boards in one call');
+-- A completed week on one board is not one on the other.
+update public.devices set weekly_target = 1 where id = :'board_c';
+delete from public.cheers;
+select pg_temp.assert(pg_temp.cheer_boards(5, :'gym', :'reading') = 2, 'two boards with different weeks');
+select pg_temp.assert((select count(*) filter (where week_start is not null and board_id = :'gym') = 1 and count(*) filter (where week_start is not null and board_id = :'reading') = 0 from public.cheers), 'the week of one board was cheered on the other');
+
 -- Hidden, switched off for this friend, blocked, gone.
 delete from public.cheers;
 select pg_temp.hour();
@@ -315,6 +367,6 @@ select pg_temp.assert((select count(*) = 0 from public.cheer_colors where friend
 
 -- Closing People closes cheers.
 update public.community_settings set community_enabled = false where id;
-select pg_temp.assert(not has_function_privilege('authenticated', 'public.cheer_people(uuid[], date[])', 'execute') and not has_function_privilege('authenticated', 'public.get_cheers()', 'execute'), 'cheers stay open without People');
+select pg_temp.assert(not has_function_privilege('authenticated', 'public.cheer_people(uuid[], date[], uuid[])', 'execute') and not has_function_privilege('authenticated', 'public.get_cheers()', 'execute'), 'cheers stay open without People');
 
 rollback;

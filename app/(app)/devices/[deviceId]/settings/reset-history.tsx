@@ -46,7 +46,9 @@ export default function ResetHistoryRoute() {
 
     const sure = await askFirst({
       title: `Start ${normalizedHabitName}?`,
-      body: `This clears ${device.inApp ? "all lights" : "the board"} and starts counting from zero. ${device.name} is kept in your archive.`,
+      body: `This clears ${device.inApp ? "all lights" : "the board"} and starts counting from zero. ${device.name} and its days stay saved in your account, but the app can’t show them. ${
+        device.inApp ? "Whoever can see this habit will see the new one too." : "Whoever can see this board will see the new habit too."
+      }`,
       confirm: "Start new habit",
       visual: <OwnBoard device={device} />,
     });

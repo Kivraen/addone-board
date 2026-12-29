@@ -1,7 +1,9 @@
 import type { ReactNode } from "react";
-import { Pressable, Text, useWindowDimensions } from "react-native";
+import { Text, useWindowDimensions } from "react-native";
 import type { PrimaryActionState } from "@/components/ui/primary-action-button";
 import type { SimpleBoardStats } from "@/lib/board-stats";
+import { Fold } from "@/components/ui/fold";
+import { Press } from "@/components/ui/press";
 import { StudioHome, StudioHomeWide } from "./studio-home";
 
 export const homeBackground = "#090A0B";
@@ -33,8 +35,12 @@ export type HomeDesignProps = {
   onHistory: () => void;
   onRecovery: () => void;
   board: ReactNode;
-  /** Who cheered since yesterday; it draws nothing on other days. */
+  /** All my boards, small, below this one; not there with one board. */
+  boards?: ReactNode;
+  /** Friends to cheer. */
   cheers?: ReactNode;
+  /** The cheers this board got. */
+  cheersBadge?: ReactNode;
   minHeight: number;
   /** The check-in button on the page itself: a computer, where there is no bar to hold it. */
   action?: ReactNode;
@@ -43,27 +49,32 @@ export type HomeDesignProps = {
 export function HomeDesign(p: HomeDesignProps) {
   const { width } = useWindowDimensions();
   const side = p.action ? 0 : Math.round(Math.min(width, 520) * 0.062);
-  const notice = p.note ? (
-    <Text
-      style={{
-        marginHorizontal: side,
-        fontSize: 15,
-        lineHeight: 21,
-        color: p.error ? "#F5897D" : "#ADAFB4",
-      }}
-    >
-      {p.note}
-    </Text>
-  ) : null;
+  const notice = (
+    <Fold gap={p.action ? 12 : 0}>
+      {p.note ? (
+        <Text
+          style={{
+            marginHorizontal: side,
+            fontSize: 15,
+            lineHeight: 21,
+            color: p.error ? "#F5897D" : "#ADAFB4",
+          }}
+        >
+          {p.note}
+        </Text>
+      ) : null}
+    </Fold>
+  );
   const recovery = p.recovery ? (
-    <Pressable
+    <Press
+      feedback="push"
       onPress={p.onRecovery}
       accessibilityRole="button"
       style={{
         alignItems: "center",
         justifyContent: "center",
         marginHorizontal: side,
-        marginTop: notice ? 12 : 0,
+        marginTop: p.note ? 12 : 0,
         borderRadius: 16,
         minHeight: 56,
         backgroundColor: "#F9FAFC",
@@ -72,7 +83,7 @@ export function HomeDesign(p: HomeDesignProps) {
       <Text style={{ color: homeBackground, fontSize: 17, fontWeight: "600" }}>
         {p.status === "Restoring" ? "View recovery" : "Reconnect board"}
       </Text>
-    </Pressable>
+    </Press>
   ) : null;
   if (p.action) return <StudioHomeWide action={p.action} data={p} notice={notice} recovery={recovery} />;
   return <StudioHome data={p} notice={notice} recovery={recovery} />;

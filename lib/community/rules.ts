@@ -351,6 +351,15 @@ export function followShowsBoardCopy(input: {
   if (input.hiddenBoard === "habit" || (input.choice ? input.choice.boards === 0 : input.appHabit)) {
     return input.appHabit ? { title: `${input.name} will see your habit`, body: "The people you follow can see your habit and its days." } : null;
   }
+  if (input.choice && input.choice.boards > 1) {
+    return {
+      title: `${input.name} will see your boards`,
+      body:
+        input.hiddenBoard === "yes"
+          ? "You hide a board, but the people you follow can see it."
+          : "The people you follow can see your boards, also when they are hidden from everyone else.",
+    };
+  }
   return {
     title: `${input.name} will see your board`,
     body:
@@ -408,12 +417,6 @@ export function newFollowers<T extends { since: string | null; source: "legacy" 
   return onePerPerson(rows).filter(({ userId }) => !known.has(userId) && !followingIds.has(userId));
 }
 
-/** "Mia follows you", "Mia and Noah follow you", "Mia and 2 others follow you". */
-export function followsYou(names: string[]): string {
-  if (names.length > 2) return `${names[0]} and ${names.length - 1} others follow you`;
-  return names.length === 2 ? `${names[0]} and ${names[1]} follow you` : `${names[0]} follows you`;
-}
-
 // ---------------------------------------------------------------------------
 // Following
 // ---------------------------------------------------------------------------
@@ -437,18 +440,19 @@ export function followStatusMessage(
       return { tone: "error", text: "Following is paused for you. Contact support if you think this is a mistake." };
     case "name_not_allowed":
       return { tone: "error", text: "Your name can’t be shown to others. Change it in Profile, then try again." };
-    case "following_limit":
-      if (counts && counts.adding > 0) {
-        const room = Math.max(0, MAX_FOLLOWING_BOARDS - counts.following);
+    case "following_limit": {
+      const room = counts ? Math.max(0, MAX_FOLLOWING_BOARDS - counts.following) : 0;
+      if (counts && counts.adding > room) {
         return {
           tone: "error",
-          text: `You follow ${counts.following} of the ${MAX_FOLLOWING_BOARDS} boards allowed, and ${name} has ${counts.adding} ${counts.adding === 1 ? "board" : "boards"}. ${room === 0 ? "Unfollow one to make room." : `There is room for ${room}. Unfollow ${counts.adding - room} to make room.`}`,
+          text: `You follow ${counts.following} of the ${MAX_FOLLOWING_BOARDS} boards allowed, and this adds ${counts.adding}. ${room === 0 ? "Unfollow one to make room." : `There is room for ${room}. Unfollow ${counts.adding - room} to make room.`}`,
         };
       }
       return {
         tone: "error",
         text: `You can follow up to ${MAX_FOLLOWING_BOARDS} boards. Unfollow some to make room.`,
       };
+    }
     case "request_limit":
       return {
         tone: "error",
@@ -459,11 +463,20 @@ export function followStatusMessage(
   }
 }
 
-/** The confirm for removing a follower. The people I follow see my board, so removing one of them doesn't end that. */
-export function removeFollowerCopy(isFollowing: boolean) {
-  return isFollowing
-    ? "They stop following you. You follow them, so they still see your board. To stop that, unfollow them too."
-    : "They stop following you. If your board is shown to everyone, they can still see it and follow it again.";
+/** On a person's page: the reader sees this board, others may not. */
+export const HIDDEN_BOARD_NOTE = "Not shown to everyone.";
+
+/** The confirm for removing a follower. The people I follow see my boards, so removing one of them doesn't end that. */
+export function removeFollowerCopy(isFollowing: boolean, boards = 1) {
+  const mine = boards > 1 ? "boards" : "board";
+  if (isFollowing) return `They stop following you. You follow them, so they still see your ${mine}. To stop that, unfollow them too.`;
+  return `They stop following you. ${boards > 1 ? "Boards shown to everyone they can still see and follow again." : "If your board is shown to everyone, they can still see it and follow it again."}`;
+}
+
+/** "Follows only Gym", for someone who picked some of my boards. Null when they follow all of them, or it isn't known which. */
+export function followsOnly(mine: { boardId: string | null; habit: string }[], followed: (string | null)[]): string | null {
+  const names = mine.filter(({ boardId }) => boardId && followed.includes(boardId)).map(({ habit }) => habit);
+  return names.length > 0 && names.length < mine.length ? `Follows only ${names.join(", ")}` : null;
 }
 
 /**
@@ -515,7 +528,7 @@ export function memberNotice(status: CommunityMemberStatus): { title: string; bo
     case "hidden":
       return {
         title: "You're hidden for now",
-        body: "Others don't see you in Everyone for now. This lasts up to 7 days while a person reviews reports about you, then lifts unless they confirm it. People who follow you still see your boards. Contact support if you think this is a mistake.",
+        body: "Others don't find you in the app for now. This lasts up to 7 days while a person reviews reports about you, then lifts unless they confirm it. People who follow you still see your boards. Contact support if you think this is a mistake.",
       };
     case "suspended":
       return {

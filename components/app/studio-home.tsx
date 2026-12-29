@@ -5,6 +5,7 @@ import { useMemo, type ReactNode } from "react";
 import { requireOptionalNativeModule } from "expo";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon } from "@/components/ui/icon";
+import { Press } from "@/components/ui/press";
 import { useAccent } from "@/hooks/use-accent";
 import { theme } from "@/constants/theme";
 import { withAlpha } from "@/lib/color";
@@ -13,6 +14,7 @@ import { SIDE_RAIL_WIDTH } from "@/lib/web-layout";
 import { homeText, type MeasureHomeText } from "@/lib/home-type";
 import type { SimpleBoardStats } from "@/lib/board-stats";
 import type { HomeDesignProps } from "./home-designs";
+import { HOME_SMALL_BOARDS_HEIGHT } from "./home-small-boards";
 
 let pen: CanvasRenderingContext2D | null = null;
 function measureInBrowser(lines: string[], size: number, spacing: number, title: boolean) {
@@ -287,15 +289,16 @@ export function StatusLabel(p: { color: string; glow?: boolean; onPress?: () => 
   );
   if (!p.onPress) return <View style={[s.row, { gap: 8 }]}>{content}</View>;
   return (
-    <Pressable
+    <Press
       accessibilityHint="Shows what to do"
       accessibilityLabel={p.warns ? `${p.status}, board` : p.status}
       accessibilityRole="button"
       onPress={p.onPress}
-      style={({ pressed }) => [s.center, { minHeight: 44 }, pressed && s.press]}
+      feedback="push"
+      style={[s.center, { minHeight: 44 }]}
     >
       <View style={[s.row, s.pill, { gap: p.warns ? 6 : 8 }, p.warns && { backgroundColor: withAlpha(theme.colors.statusWarning, 0.16), borderColor: withAlpha(theme.colors.statusWarning, 0.5) }]}>{content}</View>
-    </Pressable>
+    </Press>
   );
 }
 
@@ -305,16 +308,16 @@ function StatusRow({ data: p }: { data: HomeDesignProps }) {
   return (
     <View style={[s.row, { gap: p.onStatus ? 10 : 16 }]}>
       <StatusLabel color={online ? accent : p.statusColor} glow={online} onPress={p.onStatus} refreshing={p.refreshing} status={p.status} warns={p.statusWarns} />
-      <Pressable
+      <Press
         accessibilityRole="button"
         accessibilityLabel={p.status === "In the app" ? "Habit settings" : "Board settings"}
         onPress={p.onSettings}
-        style={({ pressed }) => pressed && s.press}
+        feedback="push"
       >
         <LinearGradient colors={["#2A2C2F", "#17181A"]} style={s.circle}>
           <Icon color={white} name="settings" size={21} />
         </LinearGradient>
-      </Pressable>
+      </Press>
     </View>
   );
 }
@@ -326,11 +329,12 @@ function DateText({ data: p }: { data: HomeDesignProps }) {
 
 function HistoryButton({ data: p }: { data: HomeDesignProps }) {
   return (
-    <Pressable
+    <Press
       onPress={p.onHistory}
       accessibilityRole="button"
       accessibilityLabel="History"
-      style={({ pressed }) => [s.center, { minHeight: 44 }, pressed && s.press]}
+      feedback="push"
+      style={[s.center, { minHeight: 44 }]}
     >
       <View
         style={[
@@ -344,15 +348,16 @@ function HistoryButton({ data: p }: { data: HomeDesignProps }) {
           History
         </Text>
       </View>
-    </Pressable>
+    </Press>
   );
 }
 
 function DateRow({ data: p }: { data: HomeDesignProps }) {
   return (
-    <View style={s.spread}>
+    // As high with cheers as without. History opens with a tap on the board, and from its settings.
+    <View style={[s.spread, { minHeight: 44, gap: 12 }]}>
       <DateText data={p} />
-      <HistoryButton data={p} />
+      {p.cheersBadge}
     </View>
   );
 }
@@ -434,7 +439,7 @@ export function StudioHomeWide({ action, data: p, notice, recovery }: { action: 
   const numbers = compact ? 220 : 320;
   const inset = compact ? 20 : 52;
   const beside = numbers + 20 + 2 * inset;
-  const boardHeight = p.minHeight - (compact ? WIDE_LINES_COMPACT : WIDE_LINES);
+  const boardHeight = p.minHeight - (compact ? WIDE_LINES_COMPACT : WIDE_LINES) - (p.boards ? HOME_SMALL_BOARDS_HEIGHT + 6 : 0);
   const page = Math.round(
     Math.min(room - 2 * side, 1640, Math.max(640, (boardHeight * BOARD_PHOTO_WIDTH) / BOARD_PHOTO_HEIGHT + beside)),
   );
@@ -444,7 +449,10 @@ export function StudioHomeWide({ action, data: p, notice, recovery }: { action: 
       <View style={{ alignSelf: "center", gap: compact ? 20 : 32, width: page }}>
         <View style={{ alignItems: "flex-end", flexDirection: "row", gap: 40 }}>
           <View style={{ flex: 1, gap: 6, minWidth: 0 }}>
-            <DateText data={p} />
+            <View style={[s.row, { gap: 14, minHeight: 44 }]}>
+              <DateText data={p} />
+              {p.cheersBadge}
+            </View>
             <Text
               accessibilityRole="header"
               numberOfLines={2}
@@ -475,6 +483,7 @@ export function StudioHomeWide({ action, data: p, notice, recovery }: { action: 
                 <StageLight />
                 {p.board}
               </Pressable>
+              {p.boards ? <View style={{ marginTop: compact ? 6 : 14 }}>{p.boards}</View> : null}
             </View>
           </LinearGradient>
           <View style={{ gap: compact ? 12 : 20, width: numbers }}>
@@ -518,10 +527,12 @@ export function StudioHome({
   // A name of two lines with the reconnect button below it needs all of it, or the button ends under the tab bar.
   // Larger text breaks its lines by itself (homeText), so there it counts as such a name.
   const crowded = !!recovery && (heading.includes("\n") || fontScale > 1.2);
-  const room = crowded ? 0 : Math.max(0, Math.min(1, (p.minHeight - 535) / 240));
-  const tight = p.minHeight < 580 && heading.includes("\n") && summary.includes("\n");
+  // Below the board, the small ones take their height from the same air.
+  const height = p.minHeight - (p.boards ? HOME_SMALL_BOARDS_HEIGHT : 0);
+  const room = crowded ? 0 : Math.max(0, Math.min(1, (height - 535) / 240));
+  const tight = height < 580 && heading.includes("\n") && summary.includes("\n");
   // An iPhone SE has no room to give: there the button takes the place of the note, which only repeats "Offline".
-  const short = !!recovery && p.minHeight < 540;
+  const short = !!recovery && height < 540;
   const boardOffset = Math.round(38 + 42 * room - pageWidth * 0.175) - (short ? 12 : tight ? 6 : 0);
   const board = (
     <Pressable
@@ -576,6 +587,7 @@ export function StudioHome({
           <StatusRow data={p} />
         </View>
         {board}
+        {p.boards ? <View style={{ marginTop: -Math.round(pageWidth * 0.04) }}>{p.boards}</View> : null}
       </View>
       <View style={{ flexGrow: 1.28, minHeight: (short ? 4 : 8) + 10 * room }} />
       {habit}
@@ -590,7 +602,6 @@ export function StudioHome({
       </View>
       <View style={{ flexGrow: 1, minHeight: (short ? 12 : 16) + 16 * room }} />
       {short && !p.error ? null : notice}
-      {/* The page dots stand right under the page: the button keeps clear of them. */}
       {recovery ? <View style={{ paddingBottom: 4 + 8 * room }}>{recovery}</View> : null}
     </View>
   );

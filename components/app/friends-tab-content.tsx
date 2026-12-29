@@ -1,55 +1,51 @@
 import { useFocusEffect, useIsFocused } from "expo-router/react-navigation";
-import { type Href, useLocalSearchParams, useRouter } from "expo-router";
+import { type Href, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Keyboard, Pressable, RefreshControl, type ScrollView, Text, useWindowDimensions, View, type ViewInstance, type ScrollViewInstance } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { RefreshControl, Text, useWindowDimensions, View } from "react-native";
 
 import { StudioTitle } from "@/components/app/studio-controls";
-import { BOARD_GAP, BoardGrid, LineGrid } from "@/components/community/board-grid";
-import { Avatar, Body, Button, Notice, ProblemCard, Segmented, StateCard } from "@/components/community/community-ui";
-import { EveryonePanel, SearchField } from "@/components/community/everyone-panel";
-import { FollowedBoardCard, FollowedBoardLine } from "@/components/community/followed-board-card";
-import { NewFollowersLine } from "@/components/community/new-followers-line";
+import { BOARD_GAP, LineGrid, PeopleCards } from "@/components/community/board-grid";
+import { Avatar, Body, Button, Notice, PersonRow, ProblemCard, StateCard } from "@/components/community/community-ui";
+import { SearchField, useSomeToMeet } from "@/components/community/everyone-panel";
+import { FollowedPersonCard, FollowedPersonLine } from "@/components/community/followed-board-card";
 import { PeopleHeading } from "@/components/community/people-cards";
-import { EveryoneLoading, FollowingLoading } from "@/components/community/people-loading";
+import { FindButton, FindCard, FOLLOWERS_LINE, FollowersLine } from "@/components/community/people-links";
+import { FollowingLoading } from "@/components/community/people-loading";
 import { PeopleSide } from "@/components/community/people-side";
 import { ShowBoardQuestion } from "@/components/community/show-board-card";
-import { TodayStrip } from "@/components/community/today-strip";
 import { ScreenScrollView, ScreenSection } from "@/components/layout/screen-frame";
 import { Appear } from "@/components/ui/appear";
 import { Reveal } from "@/components/ui/reveal";
-import { Icon } from "@/components/ui/icon";
+import { Fold } from "@/components/ui/fold";
 import { theme } from "@/constants/theme";
 import { useAuth } from "@/hooks/use-auth";
 import { useCommunityActions, useCommunityMe, useFollowers, useFollowing, useFollowingBoards, usePeopleGate } from "@/hooks/use-community";
 import { formatFriendsError, useFriends } from "@/hooks/use-friends";
-import { useFriendsBoardOrder } from "@/hooks/use-friends-board-order";
 import { useFriendsRequestNotifications } from "@/hooks/use-friends-request-notifications";
 import { useIsMountedRef } from "@/hooks/use-is-mounted-ref";
-import { classifyCommunityError, handleForSharedBoard, memberNotice, newFollowers, onePerPerson } from "@/lib/community/rules";
 import { personRoute } from "@/lib/community/links";
-import { withAlpha } from "@/lib/color";
-import { byCheckIn, matchesPerson, onePerOwner } from "@/lib/community/today";
-import { showToast } from "@/lib/dialog";
+import { classifyCommunityError, handleForSharedBoard, memberNotice, newFollowers, onePerPerson } from "@/lib/community/rules";
+import { checkedInToday, type FollowedPerson, followedPeople, matchesPerson } from "@/lib/community/today";
+import { askFirst, showToast } from "@/lib/dialog";
 import { shouldHoldFriendsEmptyState } from "@/lib/friends-state";
 import { triggerNavigationHaptic, triggerPrimaryActionFailureHaptic, triggerPrimaryActionSuccessHaptic } from "@/lib/haptics";
 import { isWideWebLayout, WIDE_PAGE } from "@/lib/web-layout";
 import { DeviceShareRequest, SharedBoard } from "@/types/addone";
 
-type PeopleTab = "following" | "everyone";
-
 interface FriendsTabContentProps {
   bottomInset?: number;
 }
 
-/** Up to here every followed board is a card; with more, only the latest check-ins are. */
+/** Up to here every followed person is a card; with more, only who checked in today is, the latest ones. */
 const ALL_AS_CARDS = 4;
 /** From here on the list gets a search field. */
 const SEARCH_FROM = 10;
 const SHARED_BOARDS_EMPTY_CONFIRM_DELAY_MS = 3_500;
+/** After a follow the board is read: until then nothing is said about there being none. */
+const WITHOUT_CARD_AFTER_MS = 2_500;
 /** Boards that are there wait this long for the rest of the page, so that it appears in one piece. */
 const WAIT_FOR_ALL_MS = 5_000;
-/** The boards behind another tab, once that one has drawn itself. */
+/** The boards while another tab is open, once that one has drawn itself. */
 const DRAW_AHEAD_MS = 800;
 
 /** Someone with a code from an older app version asks to see my board. */
@@ -78,7 +74,18 @@ function RequestRow(props: { busy: "approve" | "reject" | null; disabled: boolea
 
 export function FriendsTabContent(props: FriendsTabContentProps) {
   const { state } = usePeopleGate();
-  return state === "ask" || state === "failed" ? <BeforePeople {...props} /> : <People {...props} />;
+  const isBefore = state === "ask" || state === "failed";
+  const wasBefore = useRef(isBefore);
+  useEffect(() => {
+    if (isBefore) wasBefore.current = true;
+  });
+  if (isBefore) return <BeforePeople {...props} />;
+  return (
+    // Once the question is answered, the page behind it comes up softly.
+    <Appear disabled={!wasBefore.current} fill>
+      <People {...props} />
+    </Appear>
+  );
 }
 
 /** The whole page until it is known who sees my board: the question, or that it couldn't be read. */
@@ -99,6 +106,26 @@ function BeforePeople({ bottomInset = theme.layout.tabScrollBottom }: FriendsTab
   );
 }
 
+/** What was read less long ago isn't read again when the page is opened. */
+const FRESH_MS = 15_000;
+
+/**
+ * Sorted when the page is opened or pulled down, and once more with the read
+ * that follows, if there is one: after that nobody moves while the page is being used.
+ */
+function useFollowedPeople(boards: SharedBoard[], { fewest, isFocused, readAt, reads }: { /** Cards of a long list on a day without check-ins. */ fewest: number; isFocused: boolean; readAt: number; reads: number }) {
+  const visit = useRef({ count: 0, isFocused: false, isFresh: false, readAt });
+  if (visit.current.isFocused !== isFocused) visit.current = { count: visit.current.count + 1, isFocused, isFresh: Date.now() - readAt <= FRESH_MS, readAt };
+  const moment = [visit.current.count, reads, visit.current.isFresh || visit.current.readAt === readAt].join();
+  const shown = useRef<{ cardCount: number; moment: string; people: FollowedPerson<SharedBoard>[] }>({ cardCount: 0, moment: "", people: [] });
+  const isNew = shown.current.moment !== moment || shown.current.people.length === 0;
+  const people = followedPeople(boards, isNew ? [] : shown.current.people);
+  const doneCount = people.findIndex((person) => !person.boards.some((board) => checkedInToday(board)));
+  const cardCount = isNew ? Math.min(ALL_AS_CARDS, Math.max(fewest, doneCount < 0 ? people.length : doneCount)) : shown.current.cardCount;
+  shown.current = { cardCount, moment, people };
+  return { cardCount, people };
+}
+
 function People({ bottomInset = theme.layout.tabScrollBottom }: FriendsTabContentProps) {
   const router = useRouter();
   const isMountedRef = useIsMountedRef();
@@ -117,21 +144,6 @@ function People({ bottomInset = theme.layout.tabScrollBottom }: FriendsTabConten
     });
     return () => cancelAnimationFrame(frame);
   }, [isFocused, readyForBoards]);
-  const scrollRef = useRef<ScrollViewInstance>(null);
-  const scrollOffsetRef = useRef(0);
-  const everyoneRef = useRef<ViewInstance>(null);
-  const { top: topInset } = useSafeAreaInsets();
-  // Searching: bring the field to the top, or the keyboard covers every result.
-  useEffect(() => {
-    if (!isFocused) return;
-    const subscription = Keyboard.addListener(process.env.EXPO_OS === "ios" ? "keyboardWillShow" : "keyboardDidShow", () => {
-      everyoneRef.current?.measureInWindow((_x, y) => {
-        scrollRef.current?.scrollTo({ y: Math.max(0, scrollOffsetRef.current + y - topInset - 12), animated: true });
-      });
-    });
-    return () => subscription.remove();
-  }, [isFocused, topInset]);
-  const params = useLocalSearchParams<{ tab?: string | string[] }>();
   const { mode: authMode } = useAuth();
 
   const wide = isWideWebLayout(useWindowDimensions().width);
@@ -141,7 +153,6 @@ function People({ bottomInset = theme.layout.tabScrollBottom }: FriendsTabConten
   const { state: gate } = usePeopleGate();
   // The server's switch: while it is off, this tab shows friends' boards only.
   const hasCommunity = communityMe?.available === true && gate === "open";
-  const [tab, setTab] = useState<PeopleTab>(params.tab === "everyone" ? "everyone" : "following");
   const communityNotice = hasCommunity ? memberNotice(communityMe.status) : null;
   // The rows above the boards depend on both answers: drawn before them, everything would move down.
   const isSettingUp = gate === "loading";
@@ -159,6 +170,7 @@ function People({ bottomInset = theme.layout.tabScrollBottom }: FriendsTabConten
     hasLoadedViewerBoards,
     isFetchingViewerBoards,
     isLoadingSharedBoards,
+    leaveSharedBoard,
     refreshStaleSharing,
     rejectRequest,
     sharedBoards,
@@ -170,6 +182,16 @@ function People({ bottomInset = theme.layout.tabScrollBottom }: FriendsTabConten
     refreshSharedBoards,
     communityBoardsUpdatedAt,
   } = useFriends({ live: false });
+  async function leaveBoard(board: SharedBoard) {
+    if (!(await askFirst({ title: `Remove ${board.ownerName}’s board?`, body: "It leaves your list.", confirm: "Remove", destructive: true }))) return;
+    try {
+      await leaveSharedBoard({ deviceId: board.id, membershipId: board.viewerMembershipId });
+      triggerPrimaryActionSuccessHaptic();
+    } catch {
+      triggerPrimaryActionFailureHaptic();
+      showToast("The board wasn’t removed. Try again.", "error");
+    }
+  }
   // Community boards are not live: re-read them about once a minute while
   // this tab is on screen (the server allows 360 reads an hour), on focus and
   // on pull to refresh. Friends' boards stay live through Realtime.
@@ -198,10 +220,10 @@ function People({ bottomInset = theme.layout.tabScrollBottom }: FriendsTabConten
   useFocusEffect(
     useCallback(() => {
       const readAt = readAtRef.current;
-      if (hasCommunity && Date.now() - readAt.boards > 15_000) {
+      if (hasCommunity && Date.now() - readAt.boards > FRESH_MS) {
         void refreshCommunityBoards();
       }
-      if (hasCommunity && readAt.followers > 0 && Date.now() - readAt.followers > 15_000) void refetchFollowers();
+      if (hasCommunity && readAt.followers > 0 && Date.now() - readAt.followers > FRESH_MS) void refetchFollowers();
       // Only on focus: the timer handles the rest.
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [hasCommunity]),
@@ -249,7 +271,6 @@ function People({ bottomInset = theme.layout.tabScrollBottom }: FriendsTabConten
       : !hasCommunity && visibleSharedBoards.length > 0 && !isSharedBoardsEmptySettled
         ? visibleSharedBoards
         : [];
-  const { isLoaded: isOrderLoaded, orderedBoards } = useFriendsBoardOrder(sharedBoardsForDisplay);
   const shouldHoldSharedBoardsEmptyState = shouldHoldFriendsEmptyState({
     hasError: Boolean(sharedBoardsError),
     hasKnownItems: hasKnownSharedBoardsRef.current || visibleSharedBoards.length > 0,
@@ -280,7 +301,7 @@ function People({ bottomInset = theme.layout.tabScrollBottom }: FriendsTabConten
   }, [hasBoards, hasEverything]);
   // Boards once shown stay, also when a later read of something else fails and starts again.
   const [hasShownBoards, setHasShownBoards] = useState(false);
-  const isLoading = !(hasBoards && hasShownBoards) && (isSettingUp || !isOrderLoaded || !readyForBoards || (hasBoards
+  const isLoading = !(hasBoards && hasShownBoards) && (isSettingUp || !readyForBoards || (hasBoards
     ? !hasEverything && !hasWaited
     : hasCommunity
       ? !isFollowingReady && !followingProblem
@@ -297,7 +318,6 @@ function People({ bottomInset = theme.layout.tabScrollBottom }: FriendsTabConten
   const followingPeople = onePerPerson(followed.map((entry) => ({ ...entry, userId: entry.ownerUserId })));
   const followerRows = followers.map((entry) => ({ ...entry, userId: entry.followerUserId }));
   const followerPeople = onePerPerson(followerRows);
-  const followingCount = followingPeople.length;
   const followerCount = followerPeople.length;
   // Only once both lists are known: otherwise someone I follow would show for a moment.
   const newPeople = hasCommunity && isFollowingLoaded ? newFollowers(followerRows, new Set(followingPeople.map((person) => person.userId))) : [];
@@ -326,25 +346,35 @@ function People({ bottomInset = theme.layout.tabScrollBottom }: FriendsTabConten
     return () => clearTimeout(timeoutId);
   }, [hasLoadedViewerBoards, isMountedRef, isSharedBoardsQueryBusy, sharedBoards, sharedBoardsError]);
 
-  useEffect(() => {
-    if (params.tab === "everyone" || params.tab === "following") setTab(params.tab);
-  }, [params.tab]);
-
-  const openPeople = (list: "following" | "followers") => {
+  // Seen once, nobody is new any more until the next one comes.
+  const [seenIds, setSeenIds] = useState<ReadonlySet<string>>(new Set());
+  const newIds = new Set(newPeople.map((person) => person.userId).filter((id) => !seenIds.has(id)));
+  const newCount = newIds.size;
+  const followersNewestFirst = [...followerPeople].sort((a, b) => Number(newIds.has(b.userId)) - Number(newIds.has(a.userId)));
+  const openFollowers = () => {
     triggerNavigationHaptic();
-    router.push(`/community/people?list=${list}` as Href);
+    setSeenIds(new Set([...seenIds, ...newIds]));
+    router.push("/community/people" as Href);
   };
+  const openFind = () => {
+    triggerNavigationHaptic();
+    router.push("/community/find" as Href);
+  };
+  const toFind = useSomeToMeet(hasCommunity);
 
-  const [find, setFind] = useState("");
-  const isLong = orderedBoards.length > ALL_AS_CARDS;
-  const latestFirst = isLong ? byCheckIn(orderedBoards) : orderedBoards;
-  const cards = isLong ? latestFirst.slice(0, wide ? 2 : 1) : latestFirst;
-  const canFind = orderedBoards.length >= SEARCH_FROM;
-  const isFinding = canFind && find.trim() !== "";
+  // One card or line for each person, with all their boards, as they stood when the page was opened.
+  const { cardCount, people } = useFollowedPeople(sharedBoardsForDisplay, { fewest: wide ? 2 : 1, isFocused, readAt: communityBoardsUpdatedAt, reads });
+  const isLong = people.length > ALL_AS_CARDS;
+  const cards = isLong ? people.slice(0, cardCount) : people;
+  const canFind = people.length >= SEARCH_FROM;
+  const isFinding = canFind && search.trim() !== "";
   const lines = isFinding
-    ? latestFirst.filter((board) => matchesPerson(find, { habit: board.habitName, handle: handleForBoard(board), name: board.ownerName }))
-    : latestFirst.slice(cards.length);
-  const findField = canFind ? <SearchField hint={`Find in ${orderedBoards.length} boards`} onChange={setFind} value={find} /> : null;
+    ? people.flatMap((person) => {
+        // The board that was looked for stands for the person.
+        const found = person.boards.find((board) => matchesPerson(search, { habit: board.habitName, handle: handleForBoard(board), name: board.ownerName }));
+        return found ? [{ ...person, front: found.id }] : [];
+      })
+    : people.slice(cards.length);
 
   const boardsSection = (
     <View style={{ gap: BOARD_GAP }}>
@@ -359,22 +389,18 @@ function People({ bottomInset = theme.layout.tabScrollBottom }: FriendsTabConten
         )
       ) : null}
       {isFollowingEmpty && followed.length > 0 ? <FollowedWithoutBoards /> : null}
-      {orderedBoards.length > 0 ? (
+      {sharedBoardsForDisplay.length > 0 ? (
         <>
           {isFinding ? null : (
-            <BoardGrid>
-              {cards.map((board) => (
-                <FollowedBoardCard key={board.id} board={board} canFollow={hasCommunity} personHandle={handleForBoard(board)} />
-              ))}
-            </BoardGrid>
+            <PeopleCards people={cards} render={({ boards: theirs, front }) => <FollowedPersonCard boards={theirs} canFollow={hasCommunity} front={front} onLeave={hasCommunity ? undefined : leaveBoard} personHandle={handleForBoard(theirs[0])} />} />
           )}
           {isLong ? (
             <View style={{ gap: 6, paddingTop: isFinding ? 0 : 30 }}>
               {isFinding ? null : <PeopleHeading>More people</PeopleHeading>}
               {lines.length > 0 ? (
                 <LineGrid>
-                  {lines.map((board) => (
-                    <FollowedBoardLine board={board} canFollow={hasCommunity} key={board.id} personHandle={handleForBoard(board)} />
+                  {lines.map(({ boards: theirs, front, key }) => (
+                    <FollowedPersonLine boards={theirs} canFollow={hasCommunity} front={front} key={key} onLeave={hasCommunity ? undefined : leaveBoard} personHandle={handleForBoard(theirs[0])} />
                   ))}
                 </LineGrid>
               ) : (
@@ -387,25 +413,16 @@ function People({ bottomInset = theme.layout.tabScrollBottom }: FriendsTabConten
     </View>
   );
 
-  const counts =
-    hasCommunity || isSettingUp ? (
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-        <CountLink count={isFollowingLoaded ? followingCount : null} label="following" onPress={() => openPeople("following")} />
-        <CountLink count={isFollowersLoaded ? followerCount : null} label={followerCount === 1 ? "follower" : "followers"} onPress={() => openPeople("followers")} />
-      </View>
-    ) : null;
-  const tabs =
-    hasCommunity || isSettingUp ? (
-      <Segmented
-        onChange={setTab}
-        options={[
-          { value: "following", label: "Following" },
-          { value: "everyone", label: "Everyone" },
-        ]}
-        value={tab}
-      />
-    ) : null;
-  // Under the tabs and part of what loads: the title and the tabs never move.
+  // A long list of my own can be searched; without the community its field opens from the title.
+  const searchField = canFind ? <SearchField hint={`Find in ${people.length} people`} onChange={setSearch} value={search} /> : null;
+  const findButton = hasCommunity || isSettingUp ? <FindButton onPress={openFind} /> : null;
+  // Its place is kept while it loads, or the boards would jump.
+  const followersLine = isLoading && (hasCommunity || isSettingUp) ? (
+    <View style={{ height: FOLLOWERS_LINE }} />
+  ) : followerCount > 0 ? (
+    <FollowersLine newCount={newCount} onPress={openFollowers} people={followersNewestFirst} />
+  ) : null;
+  // Part of what loads: the title never moves.
   const notices = (
     <>
       {codeRequests.length > 0 ? (
@@ -424,95 +441,41 @@ function People({ bottomInset = theme.layout.tabScrollBottom }: FriendsTabConten
       ) : null}
       {community.problem ? <ProblemCard onRetry={() => void community.refetch()} problem={community.problem} /> : null}
       {communityNotice ? <Notice text={`${communityNotice.title}. ${communityNotice.body}`} tone="info" /> : null}
-      <NewFollowersLine onPress={() => openPeople("followers")} people={newPeople} />
     </>
   );
-  const boards =
-    isSettingUp && tab === "everyone" ? (
-      <EveryoneLoading />
-    ) : hasCommunity && tab === "everyone" ? (
-      <>
+  const boards = (
+    <Reveal placeholder={<FollowingLoading />} ready={!isLoading}>
+      <View style={{ gap: wide ? 28 : 24 }}>
         {notices}
-        <View collapsable={false} ref={everyoneRef}>
-          <EveryonePanel reads={reads} search={wide ? search : undefined} />
-        </View>
-      </>
-    ) : (
-      <Reveal placeholder={<FollowingLoading people={isLoading ? followingCount : onePerOwner(orderedBoards).length} />} ready={!isLoading}>
-        <View style={{ gap: wide ? 28 : 24 }}>
-          {notices}
-          {showEmptyCard ? (
-            !hasCommunity ? (
-              <Body>No boards here yet.</Body>
-            ) : wide ? (
-              // There is room for the people to choose from.
-              <View style={{ gap: 32 }}>
-                <Body>You don’t follow anyone yet. Follow someone here, and their board stays on this page.</Body>
-                <EveryonePanel search="" />
-              </View>
-            ) : (
-              <StateCard
-                actionLabel="See everyone"
-                body="Follow someone and their board shows up here."
-                icon="people"
-                onAction={() => setTab("everyone")}
-                title="You don’t follow anyone yet"
-              />
-            )
-          ) : null}
-          {wide ? null : findField}
-          {isFinding ? null : (
-            <TodayStrip
-              boards={orderedBoards}
-              handleFor={handleForBoard}
-              onOpen={(handle) => {
-                triggerNavigationHaptic();
-                router.push(personRoute(handle) as Href);
-              }}
-              wide={wide}
-            />
-          )}
-          {boardsSection}
-          {sharedBoardsForDisplay.length > 1 && !isLong ? (
-            <View style={wide ? { alignSelf: "flex-start" } : undefined}>
-              <Button
-                compact={wide}
-                icon="sort"
-                label="Arrange boards"
-                onPress={() => {
-                  triggerNavigationHaptic();
-                  router.push("/friends-arrange");
-                }}
-                tone="secondary"
-              />
-            </View>
-          ) : null}
-        </View>
-      </Reveal>
-    );
+        {showEmptyCard ? (
+          hasCommunity ? (
+            <StateCard actionLabel="Find people" body="Follow someone and their board shows up here." icon="people" onAction={openFind} title="You don’t follow anyone yet" />
+          ) : (
+            <Body>No boards here yet.</Body>
+          )
+        ) : null}
+        {boardsSection}
+        {isFollowingReady && !isFinding ? <WithoutCard people={followingPeople.filter(({ handle, userId }) => !people.some(({ boards: theirs, key }) => key === userId || (handle !== null && handleForBoard(theirs[0]) === handle)))} /> : null}
+        {hasCommunity && hasBoards && !isFinding ? <FindCard onPress={openFind} people={toFind} /> : null}
+      </View>
+    </Reveal>
+  );
   const refreshControl = <RefreshControl onRefresh={() => void pullToRefresh()} refreshing={isPullRefreshing} tintColor={theme.colors.textSecondary} />;
 
   if (wide) {
     // Its place is kept while it loads, or the boards would get narrower.
-    const hasSide = isLoading || followingCount > 0 || followerCount > 0;
+    const hasSide = isLoading || followerCount > 0;
     return (
       <ScreenScrollView
         {...WIDE_PAGE}
-        ref={scrollRef}
         refreshControl={refreshControl}
       >
         <View style={{ gap: 36 }}>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 24, minHeight: 48 }}>
             <StudioTitle title="People" />
             <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
-              {hasCommunity && tab === "everyone" ? (
-                <View style={{ width: 280 }}>
-                  <SearchField onChange={setSearch} value={search} />
-                </View>
-              ) : findField ? (
-                <View style={{ width: 280 }}>{findField}</View>
-              ) : null}
-              {tabs ? <View style={{ width: 260 }}>{tabs}</View> : null}
+              {searchField ? <View style={{ width: 280 }}>{searchField}</View> : null}
+              {findButton}
             </View>
           </View>
           <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 56 }}>
@@ -523,7 +486,7 @@ function People({ bottomInset = theme.layout.tabScrollBottom }: FriendsTabConten
               <View style={{ width: 320 }}>
                 {isLoading ? null : (
                   <Appear duration={280}>
-                    <PeopleSide followers={followerPeople} following={tab === "following" ? [] : followingPeople} />
+                    <PeopleSide followers={followersNewestFirst} />
                   </Appear>
                 )}
               </View>
@@ -537,25 +500,46 @@ function People({ bottomInset = theme.layout.tabScrollBottom }: FriendsTabConten
   return (
     <ScreenScrollView
       keepsFieldVisible={false}
-      onScroll={(event) => {
-        scrollOffsetRef.current = event.nativeEvent.contentOffset.y;
-      }}
-      ref={scrollRef}
-      scrollEventThrottle={16}
       bottomInset={bottomInset}
       contentMaxWidth={520}
-      contentContainerStyle={{ gap: 18, paddingTop: 20 }}
+      contentContainerStyle={{ gap: 18, paddingTop: 14 }}
       refreshControl={refreshControl}
     >
-      <ScreenSection style={{ gap: 24 }}>
-        <View style={{ gap: 12 }}>
-          <StudioTitle title="People" />
-          {counts}
+      <ScreenSection style={{ gap: 20 }}>
+        <View>
+          <StudioTitle action={findButton} title="People" />
+          <Fold>{followersLine ? <View style={{ paddingTop: 10 }}>{followersLine}</View> : null}</Fold>
+          <Fold>{searchField ? <View style={{ paddingTop: 14 }}>{searchField}</View> : null}</Fold>
         </View>
-        {tabs}
         {boards}
       </ScreenSection>
     </ScreenScrollView>
+  );
+}
+
+/** Whom I follow without a board to draw yet: their page is the way to unfollow or block them. Someone just followed gets a card in a moment. */
+function WithoutCard({ people }: { people: { avatarUrl: string | null; displayName: string; handle: string | null; userId: string }[] }) {
+  const router = useRouter();
+  const key = people.map((person) => person.userId).join(" ");
+  const [settledKey, setSettledKey] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setSettledKey(key), WITHOUT_CARD_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [key]);
+  if (!key || settledKey !== key) return null;
+  return (
+    <LineGrid>
+      {people.map((person) => (
+        <PersonRow
+          avatarUrl={person.avatarUrl}
+          displayName={person.displayName}
+          handle={person.handle}
+          key={person.userId}
+          onPress={person.handle ? () => router.push(personRoute(person.handle!) as Href) : undefined}
+          subtitle="No board to see yet"
+        />
+      ))}
+    </LineGrid>
   );
 }
 
@@ -563,36 +547,9 @@ function People({ bottomInset = theme.layout.tabScrollBottom }: FriendsTabConten
 function FollowedWithoutBoards() {
   const [settled, setSettled] = useState(false);
   useEffect(() => {
-    const timer = setTimeout(() => setSettled(true), 2_500);
+    const timer = setTimeout(() => setSettled(true), WITHOUT_CARD_AFTER_MS);
     return () => clearTimeout(timer);
   }, []);
-  if (!settled) return <FollowingLoading people={0} />;
+  if (!settled) return <FollowingLoading />;
   return <StateCard body="Their board shows up here once it has sent its first day." icon="grid" title="Nothing here yet" />;
-}
-
-function CountLink(props: { count: number | null; label: string; onPress: () => void }) {
-  return (
-    <Pressable
-      accessibilityLabel={`${props.count ?? ""} ${props.label}`.trim()}
-      accessibilityRole="button"
-      hitSlop={4}
-      onPress={props.onPress}
-      style={({ pressed }) => ({
-        minHeight: 36,
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 7,
-        borderRadius: 18,
-        paddingLeft: 14,
-        paddingRight: 11,
-        backgroundColor: withAlpha(theme.colors.textPrimary, pressed ? 0.18 : 0.1),
-        opacity: props.count === null ? 0 : 1,
-      })}
-    >
-      <Text style={{ color: theme.colors.textSecondary, fontSize: 15, lineHeight: 20 }}>
-        <Text style={{ color: theme.colors.textPrimary, fontWeight: "600" }}>{props.count ?? 0}</Text> {props.label}
-      </Text>
-      <Icon color={theme.colors.textSecondary} name="chevron" size={12} />
-    </Pressable>
-  );
 }

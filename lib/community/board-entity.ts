@@ -84,6 +84,7 @@ export function communityBoardEntity(board: CommunityBoard): SharedBoard | null 
     syncState: "offline",
     lastSnapshotAt: null,
     lastActivityAt: board.lastActivityAt,
+    lastCheckInAt: board.lastCheckInAt,
     recordedDaysTotal,
     successfulWeeksTotal,
     weeklyTarget: board.weeklyTarget,

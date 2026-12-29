@@ -1,28 +1,30 @@
-// Everyone: people to meet, the latest active first, a page at a time, each
-// with the same card. Who I already follow is under Following and is left out
-// here. The order comes from the server. The search above it finds any shown
+// Find people: people to meet, the latest active first, a page at a time, each
+// with the same card. Who I already follow is on People and is left out here. The order comes from the server. The search above it finds any shown
 // board, also of people I follow, by name, @username or habit.
 
 import { useIsFocused } from "expo-router/react-navigation";
 import { useRouter, type Href } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Keyboard, Platform, Pressable, TextInput, type TextStyle, View } from "react-native";
+import { Keyboard, Platform, TextInput, type TextStyle, View } from "react-native";
 
+import { Appear } from "@/components/ui/appear";
 import { Icon } from "@/components/ui/icon";
+import { Press } from "@/components/ui/press";
 import { Reveal } from "@/components/ui/reveal";
 import { theme } from "@/constants/theme";
-import { useBoardSearch, useEveryone } from "@/hooks/use-community";
+import { useBoardSearch, useBoardsShownToMe, useEveryone } from "@/hooks/use-community";
 import { withAlpha } from "@/lib/color";
 import { personRoute } from "@/lib/community/links";
 import { BOARD_SEARCH_MAX, searchText } from "@/lib/community/rules";
-import { boardsOnCard, onePerOwner, toMeet } from "@/lib/community/today";
+import { boardsOnCard, onePerOwner, toMeet, withMoreBoards } from "@/lib/community/today";
 import type { CommunityBoard } from "@/lib/community/types";
 import { triggerNavigationHaptic } from "@/lib/haptics";
+import { MOTION } from "@/lib/motion";
 
 import { BoardGrid } from "./board-grid";
 import { CommunityBoardCard } from "./community-board-card";
 import { Button, Notice, ProblemCard, StateCard } from "./community-ui";
-import { FollowButton } from "./follow-button";
+import { asFollowable, FollowButton } from "./follow-button";
 import { EveryoneLoading } from "./people-loading";
 
 const SEARCH_AFTER_MS = 400;
@@ -38,51 +40,42 @@ const NO_OUTLINE = Platform.OS === "web" ? ({ outlineStyle: "none" } as unknown 
 /** One card for each person, the board they used last in front. `boards` holds all of theirs that were read. */
 function PeopleList({ boards, people }: { boards: CommunityBoard[]; people: CommunityBoard[] }) {
   const router = useRouter();
-  // The boards of each card, in the order it showed them.
-  const before = useRef(new Map<string, string[]>());
-  const cards = useMemo(
-    () =>
-      people.map((first) => {
-        const theirs = boardsOnCard(first, boards, before.current.get(first.ownerUserId) ?? []);
-        before.current.set(first.ownerUserId, theirs.map((board) => board.boardId));
-        return theirs;
-      }),
-    [boards, people],
-  );
+  const cards = useMemo(() => people.map((first) => ({ first, theirs: boardsOnCard(first, boards) })), [boards, people]);
   return (
     <BoardGrid>
-      {cards.map(([board, ...others], index) => (
+      {cards.map(({ first, theirs }, index) => (
         <CommunityBoardCard
-          action={
+          action={(front) => (
             <FollowButton
-              boardCount={[board, ...others].filter((theirs) => !theirs.isFollowing).length}
-              compact
-              isFollowing={board.isFollowing}
-              name={board.displayName}
-              userId={board.ownerUserId}
+              front={front}
+              handle={first.handle}
+              isFollowing={first.isFollowing}
+              known={() => theirs.map(asFollowable)}
+              name={first.displayName}
+              userId={first.ownerUserId}
             />
-          }
-          board={board}
+          )}
+          boards={theirs}
+          first={first}
           isCalm={index >= LIVELY}
-          key={board.ownerUserId}
+          key={first.ownerUserId}
           onOpenPerson={
-            board.handle
-              ? () => {
+            first.handle
+              ? (boardId) => {
                   triggerNavigationHaptic();
                   // Otherwise the search takes the keyboard back on the way back here.
                   Keyboard.dismiss();
-                  router.push(personRoute(board.handle!) as Href);
+                  router.push(personRoute(first.handle!, boardId) as Href);
                 }
               : undefined
           }
-          others={others}
         />
       ))}
     </BoardGrid>
   );
 }
 
-export function SearchField({ hint = "Name, @username or habit", onChange, value }: { hint?: string; onChange: (value: string) => void; value: string }) {
+export function SearchField({ autoFocus, hint = "Name, @username or habit", onChange, value }: { /** It was opened to type in it. */ autoFocus?: boolean; hint?: string; onChange: (value: string) => void; value: string }) {
   const [isFocused, setIsFocused] = useState(false);
   return (
     <View
@@ -101,6 +94,7 @@ export function SearchField({ hint = "Name, @username or habit", onChange, value
         accessibilityLabel={hint}
         autoCapitalize="none"
         autoCorrect={false}
+        autoFocus={autoFocus}
         maxLength={BOARD_SEARCH_MAX}
         onBlur={() => setIsFocused(false)}
         onChangeText={onChange}
@@ -112,14 +106,14 @@ export function SearchField({ hint = "Name, @username or habit", onChange, value
         value={value}
       />
       {value ? (
-        <Pressable
+        <Press
           accessibilityLabel="Clear search"
           accessibilityRole="button"
           onPress={() => onChange("")}
-          style={({ pressed }) => ({ alignItems: "center", justifyContent: "center", width: 44, height: 44, opacity: pressed ? 0.6 : 1 })}
+          style={{ alignItems: "center", justifyContent: "center", width: 44, height: 44 }}
         >
           <Icon color={theme.colors.textTertiary} name="clear" size={17} />
-        </Pressable>
+        </Press>
       ) : null}
     </View>
   );
@@ -142,17 +136,31 @@ function Found({ query, search }: { query: string; search: ReturnType<typeof use
   return <PeopleList boards={search.boards} key={query} people={onePerOwner(search.boards)} />;
 }
 
+/** Some of the people there are to follow, read ahead for the way to them, so that their page opens complete. */
+export function useSomeToMeet(enabled: boolean): CommunityBoard[] {
+  const { boards, hasMore, isFetchingMore, loadMore, loadMoreProblem } = useEveryone({ enabled, poll: false });
+  const people = useMemo(() => onePerOwner(toMeet(boards, [])), [boards]);
+  const isLooking = enabled && people.length < ENOUGH && boards.length < WAIT_UP_TO && hasMore && !loadMoreProblem;
+  useEffect(() => {
+    if (isLooking && !isFetchingMore) loadMore();
+  }, [isFetchingMore, isLooking, loadMore]);
+  return people;
+}
+
 function AllBoards() {
   const isFocused = useIsFocused();
   const everyone = useEveryone({ poll: isFocused });
 
   // Followed from here, a person stays in place until this list opens again.
-  const before = useRef<string[]>([]);
+  const before = useRef<CommunityBoard[]>([]);
   const people = useMemo(() => {
     const list = onePerOwner(toMeet(everyone.boards, before.current));
-    before.current = list.map((board) => board.boardId);
+    before.current = list;
     return list;
   }, [everyone.boards]);
+  // A card has every board that I see on their page, also one that isn't shown to everyone.
+  const seen = useBoardsShownToMe();
+  const boards = useMemo(() => withMoreBoards(everyone.boards, seen.boards), [everyone.boards, seen.boards]);
 
   // The server lists who I follow first, and a page can hold only more boards of
   // people already here: read on until there is someone new.
@@ -165,7 +173,7 @@ function AllBoards() {
 
   // Once shown, the list stays while more is read.
   const [hasShown, setHasShown] = useState(false);
-  const isReady = hasShown || (!everyone.isLoading && !(isLooking && (people.length === 0 || everyone.boards.length < WAIT_UP_TO)));
+  const isReady = hasShown || (!everyone.isLoading && !seen.isLoading && !(isLooking && (people.length === 0 || everyone.boards.length < WAIT_UP_TO)));
   if (isReady && !hasShown) setHasShown(true);
 
   const showMore = () => {
@@ -174,19 +182,24 @@ function AllBoards() {
   };
   return (
     <Reveal placeholder={<EveryoneLoading />} ready={isReady}>
-      <People everyone={everyone} isLoadingMore={isFetchingMore || isLooking} onShowMore={showMore} people={people} />
+      <People boards={boards} everyone={everyone} isLoadingMore={isFetchingMore || isLooking} mayMissBoards={seen.failed} onShowMore={showMore} people={people} />
     </Reveal>
   );
 }
 
 function People({
+  boards,
   everyone,
   isLoadingMore,
+  mayMissBoards,
   onShowMore,
   people,
 }: {
+  /** What the cards are made of. */
+  boards: CommunityBoard[];
   everyone: ReturnType<typeof useEveryone>;
   isLoadingMore: boolean;
+  mayMissBoards: boolean;
   onShowMore: () => void;
   people: CommunityBoard[];
 }) {
@@ -204,7 +217,8 @@ function People({
   return (
     <View style={{ gap: 28 }}>
       {everyone.problem && !everyone.loadMoreProblem ? <Notice text={`${everyone.problem.title}. This list may be out of date.`} tone="error" /> : null}
-      <PeopleList boards={everyone.boards} people={people} />
+      {mayMissBoards && !everyone.problem ? <Notice text="Some boards couldn’t load. Someone may have more than you see here." tone="info" /> : null}
+      <PeopleList boards={boards} people={people} />
       {everyone.loadMoreProblem ? <Notice text={everyone.loadMoreProblem.title} tone="error" /> : null}
       {everyone.hasMore ? (
         <Button label="Show more" loading={isLoadingMore} onPress={onShowMore} tone="secondary" />
@@ -214,14 +228,12 @@ function People({
 }
 
 /**
- * `search`: what is typed in a search field that the page shows elsewhere.
+ * `search`: what is typed in the page's search field.
  * `reads`: how often the page was refreshed by hand; each time the list takes the server's newest order.
  */
-export function EveryonePanel({ reads = 0, search }: { reads?: number; search?: string }) {
-  const [ownText, setText] = useState("");
-  const text = search ?? ownText;
+export function EveryonePanel({ reads = 0, search }: { reads?: number; search: string }) {
   const [query, setQuery] = useState<string | null>(null);
-  const wanted = searchText(text);
+  const wanted = searchText(search);
 
   // Every search counts against an hourly limit, so it waits for a pause in the typing.
   useEffect(() => {
@@ -233,14 +245,13 @@ export function EveryonePanel({ reads = 0, search }: { reads?: number; search?: 
     return () => clearTimeout(timer);
   }, [wanted]);
 
+  const isSearching = wanted !== null && query !== null;
+  // The list is just there; what is found takes its place softly, and the list takes it back.
+  const [hasSearched, setHasSearched] = useState(false);
+  if (isSearching && !hasSearched) setHasSearched(true);
   return (
-    <View style={{ gap: 28 }}>
-      {search === undefined ? <SearchField onChange={setText} value={text} /> : null}
-      {wanted === null || query === null ? (
-        <AllBoards key={reads} />
-      ) : (
-        <SearchResults query={query} />
-      )}
-    </View>
+    <Appear disabled={!hasSearched} duration={MOTION.fade} key={isSearching ? "found" : "all"}>
+      {isSearching ? <SearchResults query={query} /> : <AllBoards key={reads} />}
+    </Appear>
   );
 }

@@ -1,6 +1,7 @@
-import { Children, type ReactNode } from "react";
+import { Children, Fragment, type ReactNode } from "react";
 import { useWindowDimensions, View } from "react-native";
 
+import { FoldList } from "@/components/ui/fold";
 import { useMeasuredWidth } from "@/hooks/use-measured-width";
 import { isWideWebLayout } from "@/lib/web-layout";
 
@@ -31,6 +32,19 @@ export function BoardGrid({ children }: { children: ReactNode }) {
         </View>
       ))}
     </View>
+  );
+}
+
+/** One card for each person: whoever goes folds away, and the next ones come up. */
+export function PeopleCards<Person extends { key: string }>({ people, render }: { people: Person[]; render: (person: Person) => ReactNode }) {
+  const wide = isWideWebLayout(useWindowDimensions().width);
+  if (!wide) return <FoldList gap={BOARD_GAP} items={people} keyOf={(person) => person.key} render={render} />;
+  return (
+    <BoardGrid>
+      {people.map((person) => (
+        <Fragment key={person.key}>{render(person)}</Fragment>
+      ))}
+    </BoardGrid>
   );
 }
 

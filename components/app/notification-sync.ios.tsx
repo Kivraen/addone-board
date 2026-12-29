@@ -1,17 +1,21 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Notifications from "expo-notifications";
 import { type Href, usePathname, useRouter } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 
 import { useAuth } from "@/hooks/use-auth";
 import { useCheers } from "@/hooks/use-cheers";
 import { useDevices } from "@/hooks/use-devices";
 import { useNotificationChoices } from "@/hooks/use-notifications";
+import { useFollowing } from "@/hooks/use-community";
+import { useFriends } from "@/hooks/use-friends";
 import { hasOwnDays } from "@/lib/app-habit";
+import { personRoute } from "@/lib/community/links";
+import { byCheckIn } from "@/lib/community/today";
 import { askFirst, showDialog, showToast } from "@/lib/dialog";
 import { triggerPrimaryActionSuccessHaptic } from "@/lib/haptics";
-import { readTap, shouldAsk } from "@/lib/notification-rules";
+import { readTap, shouldAsk, showsWhileOpen } from "@/lib/notification-rules";
 import { askNotificationPermission, notificationPermission, registerThisPhone } from "@/lib/notifications";
 import { failures } from "@/lib/observability";
 
@@ -19,10 +23,60 @@ const ASKED_KEY = "addone.notifications.asked";
 const AFTER_START_MS = 2_000;
 const AFTER_CELEBRATION_MS = 6_000;
 
-// AddOne is open: Home and People already show it.
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({ shouldPlaySound: false, shouldSetBadge: false, shouldShowBanner: false, shouldShowList: false }),
+  handleNotification: async (notification) => {
+    const shows = showsWhileOpen(notification.request.content.data);
+    return { shouldPlaySound: false, shouldSetBadge: false, shouldShowBanner: shows, shouldShowList: shows };
+  },
 });
+
+/** People stays open at most this long until the person's boards are known. */
+const PERSON_WITHIN_MS = 6_000;
+
+/** "Mia checked in today": from People on to Mia's boards, the one with the check-in in front. Back leads to People. */
+function OpenPerson({ onDone, userId }: { onDone: () => void; userId: string }) {
+  const router = useRouter();
+  const path = usePathname();
+  const { hasCommunity, refreshCommunityBoards, sharedBoards } = useFriends({ live: false });
+  const { entries } = useFollowing(hasCommunity);
+  const [isRead, setIsRead] = useState(false);
+  const [isLate, setIsLate] = useState(false);
+  const wasOnPeople = useRef(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setIsLate(true), PERSON_WITHIN_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  // What the app kept can be older than the check-in, or know only an earlier one on another board.
+  useEffect(() => {
+    if (!hasCommunity) return;
+    let stopped = false;
+    void Promise.resolve(refreshCommunityBoards()).finally(() => {
+      // One step later: the query tells the page of its new boards only after it has answered here.
+      setTimeout(() => (stopped ? undefined : setIsRead(true)), 0);
+    });
+    return () => {
+      stopped = true;
+    };
+  }, [hasCommunity, refreshCommunityBoards]);
+
+  const latest = byCheckIn(sharedBoards.filter((board) => board.ownerUserId === userId)).at(0);
+  const handle = latest?.ownerHandle ?? entries.find((entry) => entry.ownerUserId === userId)?.handle ?? null;
+  const isKnown = isRead || isLate;
+  const boardId = latest?.boardId;
+  useEffect(() => {
+    if (path !== "/friends") {
+      // They went somewhere else meanwhile.
+      if (wasOnPeople.current || isLate) onDone();
+      return;
+    }
+    wasOnPeople.current = true;
+    if (handle && isKnown) router.push(personRoute(handle, boardId) as Href);
+    else if (!isLate) return;
+    onDone();
+  }, [boardId, handle, isKnown, isLate, onDone, path, router]);
+  return null;
+}
 
 /** Keeps the server's address of this phone right, opens what was tapped, and asks for permission once. */
 export function NotificationSync() {
@@ -60,6 +114,8 @@ export function NotificationSync() {
 
   const response = Notifications.useLastNotificationResponse();
   const handled = useRef<string | null>(null);
+  const [person, setPerson] = useState<{ id: string; tap: string } | null>(null);
+  const personOpened = useCallback(() => setPerson(null), []);
   const [tapped, setTapped] = useState<{ cheer: string[]; days: string[]; now: boolean; title: string | null } | null>(null);
   useEffect(() => {
     // Until the terms are checked, the app shows its start screen and has no pages to open.
@@ -81,10 +137,11 @@ export function NotificationSync() {
       return;
     }
     if (tap.open === "followers") {
-      router.navigate("/community/people?list=followers" as Href);
+      router.navigate("/community/people" as Href);
       return;
     }
     router.navigate("/friends");
+    setPerson(tap.person ? { id: tap.person, tap: id } : null);
     if (tap.now || tap.ask) setTapped({ ...tap, title: response.notification.request.content.title });
   }, [legalAcceptanceStatus, ready, response, router, status]);
 
@@ -155,5 +212,5 @@ export function NotificationSync() {
     };
   }, [available, cheersOn, hasDays, onHome, pressedToday]);
 
-  return null;
+  return person ? <OpenPerson key={person.tap} onDone={personOpened} userId={person.id} /> : null;
 }

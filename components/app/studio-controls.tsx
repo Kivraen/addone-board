@@ -1,8 +1,10 @@
 import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
 import type { ReactNode } from "react";
-import { ActivityIndicator, Pressable, Text, useWindowDimensions, View } from "react-native";
+import { Text, useWindowDimensions, View } from "react-native";
 import { UpdateDot } from "@/components/settings/update-dot";
+import { Busy } from "@/components/ui/busy";
 import { Icon, type IconName } from "@/components/ui/icon";
+import { Press } from "@/components/ui/press";
 import { theme } from "@/constants/theme";
 import { withAlpha } from "@/lib/color";
 import { isWideWebLayout } from "@/lib/web-layout";
@@ -10,12 +12,13 @@ import { isWideWebLayout } from "@/lib/web-layout";
 /** A round button in a page's top bar: back, more, edit. */
 export function BarButton({ disabled, dot, icon, label, onPress }: { disabled?: boolean; /** Something new waits behind it. */ dot?: boolean; icon: IconName; label: string; onPress: () => void }) {
   return (
-    <Pressable
+    <Press
       accessibilityLabel={label}
       accessibilityRole="button"
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => ({ opacity: disabled ? 0.45 : pressed ? 0.7 : 1, transform: [{ scale: pressed ? 0.96 : 1 }] })}
+      feedback={isLiquidGlassAvailable() ? "none" : "push"}
+      style={{ opacity: disabled ? 0.45 : 1 }}
     >
       <GlassView
         colorScheme="dark"
@@ -36,7 +39,7 @@ export function BarButton({ disabled, dot, icon, label, onPress }: { disabled?: 
           <UpdateDot />
         </View>
       ) : null}
-    </Pressable>
+    </Press>
   );
 }
 
@@ -64,13 +67,14 @@ export function StudioAction({
   const blocked = !!(busy || disabled);
   const color = disabled ? theme.colors.textTertiary : quiet ? theme.colors.textPrimary : theme.colors.textInverse;
   return (
-    <Pressable
+    <Press
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ busy, disabled: blocked }}
       disabled={blocked}
       onPress={onPress}
-      style={({ pressed }) => ({
+      feedback="push"
+      style={{
         minHeight: 44,
         paddingHorizontal: 20,
         borderRadius: 22,
@@ -78,18 +82,19 @@ export function StudioAction({
         alignItems: "center",
         justifyContent: "center",
         backgroundColor: disabled || quiet ? withAlpha(theme.colors.textPrimary, quiet ? 0.09 : 0.07) : theme.colors.control,
-        opacity: pressed ? 0.78 : 1,
-      })}
+      }}
     >
-      <Text style={{ fontSize: 16, fontWeight: "600", letterSpacing: -0.25, color, opacity: busy ? 0 : 1 }}>{label}</Text>
-      {busy ? <ActivityIndicator color={color} size="small" style={{ position: "absolute" }} /> : null}
-    </Pressable>
+      <Busy busy={Boolean(busy)} color={color}>
+        <Text style={{ fontSize: 16, fontWeight: "600", letterSpacing: -0.25, color }}>{label}</Text>
+      </Busy>
+    </Press>
   );
 }
 
 export function StudioTitle({ title, action }: { title: string; action?: ReactNode }) {
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+    // With large text the action goes below: beside it the word would break in the middle.
+    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
       <Text
         accessibilityRole="header"
         // Large already: beyond this a long word breaks in the middle.

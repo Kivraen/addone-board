@@ -1,6 +1,6 @@
 import { Stack, useRouter } from "expo-router";
 import { useRef, useState, type ReactNode } from "react";
-import { Pressable, ScrollView, Text, useWindowDimensions, View, type LayoutChangeEvent, type ScrollViewInstance } from "react-native";
+import { ScrollView, Text, useWindowDimensions, View, type LayoutChangeEvent, type ScrollViewInstance } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 
 import { StudioBack, StudioHeader } from "@/components/app/studio-controls";
@@ -10,6 +10,7 @@ import { ScreenView } from "@/components/layout/screen-frame";
 import { SettingsGroup, SettingsRow } from "@/components/settings/device-settings-scaffold";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
+import { Press } from "@/components/ui/press";
 import { theme } from "@/constants/theme";
 import { useMeasuredWidth } from "@/hooks/use-measured-width";
 import { TRY_MS } from "@/lib/board-art/after-checkin";
@@ -51,25 +52,24 @@ const CHOSEN = "#30D158";
 
 function Tile({ choice, inUse, onLayout, onPress, picked, width }: { choice: Choice; inUse: boolean; onLayout?: (event: LayoutChangeEvent) => void; onPress: () => void; picked: boolean; width: number }) {
   return (
-    <Pressable
+    <Press
       accessibilityLabel={inUse ? `${choice.name}, saved` : choice.name}
       accessibilityRole="radio"
       accessibilityState={{ checked: picked }}
       aria-checked={picked}
       onLayout={onLayout}
       onPress={onPress}
-      style={({ pressed }) => ({
+      style={{
         backgroundColor: picked ? withAlpha(CHOSEN, 0.2) : "transparent",
         borderColor: picked ? CHOSEN : "transparent",
         borderCurve: "continuous",
         borderRadius: 16,
         borderWidth: 3,
         gap: 7,
-        opacity: pressed ? 0.7 : 1,
         padding: 6,
         paddingBottom: 9,
         width,
-      })}
+      }}
     >
       {choice.tile}
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 4 }}>
@@ -82,7 +82,7 @@ function Tile({ choice, inUse, onLayout, onPress, picked, width }: { choice: Cho
           {choice.name}
         </Text>
       </View>
-    </Pressable>
+    </Press>
   );
 }
 

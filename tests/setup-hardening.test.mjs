@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test, { after, before } from "node:test";
 
 import { loadWebSetupModules } from "./setup-web-loader.mjs";
@@ -200,6 +201,30 @@ test("a refused password keeps the session and token; the retry reuses them; fin
   ]) {
     assert.equal(reduce(started, event).state.ctx.claimToken, null, JSON.stringify(event));
   }
+});
+
+test("after a refused password and a sign-out the board can be set up without an account; a claimed board can't", async () => {
+  const { reduce } = m.machine;
+  // The sign-in screen offers it by this value (signInScreen in web/setup/src/main.ts).
+  const waiting = reduce(at("sending", { claimToken: TOKEN, provisionSent: true, sessionId: S1 }), {
+    ack: { accepted: true, next_step: "connect_to_cloud" },
+    type: "PROVISION_ACK",
+  }).state;
+  const refused = reduce(waiting, { event: { event: "wifi_failed", final: true, reason: "wrong_password" }, type: "BOARD_EVENT" }).state;
+  const refusedOut = reduce(refused, { type: "SIGNED_OUT" }).state;
+  assert.equal(refusedOut.name, "signing_in");
+  assert.equal(refusedOut.ctx.provisionSent, false);
+  // Another try counts again.
+  assert.equal(reduce(refused, { password: PASSWORD, ssid: "Home", type: "WIFI_ENTERED" }).state.ctx.provisionSent, true);
+
+  const claimed = reduce(waiting, { event: { event: "claimed" }, type: "BOARD_EVENT" }).state;
+  for (const expired of [false, true]) {
+    const claimedOut = reduce(claimed, { expired, type: "SIGNED_OUT" }).state;
+    assert.equal(claimedOut.name, "signing_in");
+    assert.equal(claimedOut.ctx.provisionSent, true);
+  }
+  const page = await readFile(new URL("../web/setup/src/main.ts", import.meta.url), "utf8");
+  assert.match(page, /const noAccount = !canGoBack && !provisionSent && info/);
 });
 
 // --- Provisioning needs a claim token ----------------------------------------------------

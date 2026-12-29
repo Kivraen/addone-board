@@ -8,11 +8,11 @@ import { Text, View } from "react-native";
 import { CheerButton } from "@/components/cheers/cheer-button";
 import { theme } from "@/constants/theme";
 import { useCheers } from "@/hooks/use-cheers";
-import { buildBoardCells, getMergedPalette } from "@/lib/board";
+import { buildBoardCells, getMergedPalette, todayCell } from "@/lib/board";
 import { boardStatsForMode, type BoardStats } from "@/lib/board-stats";
 import { hasCheered } from "@/lib/cheers";
 import { communityBoardEntity, keptUp } from "@/lib/community/board-entity";
-import { quietBoardText } from "@/lib/community/rules";
+import { HIDDEN_BOARD_NOTE, quietBoardText } from "@/lib/community/rules";
 import { checkedInToday } from "@/lib/community/today";
 import type { CommunityBoard } from "@/lib/community/types";
 import type { PixelCellState } from "@/types/addone";
@@ -54,7 +54,8 @@ export function BoardMetrics({ stats }: { stats: BoardStats }) {
 
 const EMPTY_CELLS: PixelCellState[][] = Array.from({ length: 8 }, () => Array.from({ length: 21 }, () => "future"));
 
-function lightsOf(board: CommunityBoard) {
+/** What a small or large picture of the board is drawn from. */
+export function lightsOf(board: CommunityBoard) {
   const entity = communityBoardEntity(board);
   return {
     entity,
@@ -64,54 +65,73 @@ function lightsOf(board: CommunityBoard) {
   };
 }
 
-function PersonCheer({ board, day }: { board: CommunityBoard; day: string }) {
-  const { cheers } = useCheers();
-  if (!cheers.available) return null;
-  return <CheerButton cheered={hasCheered(cheers, board.ownerUserId, day)} day={day} name={board.displayName} userId={board.ownerUserId} />;
+/** Done today, or not yet; undefined for a board that has been quiet for days. */
+function doneToday(board: CommunityBoard, entity: ReturnType<typeof communityBoardEntity>) {
+  return entity && !quietBoardText(board.lastActivityAt) ? checkedInToday(entity) : undefined;
 }
 
-const NO_OTHERS: CommunityBoard[] = [];
+/** Beside the name on a person's page, where the Following card has it: for the board in front, which plays it only when I follow it. Grey until they check in. */
+export function PersonCheer({ board }: { board: CommunityBoard }) {
+  const { cheers } = useCheers();
+  const entity = communityBoardEntity(board);
+  const day = entity?.logicalToday;
+  return (
+    <CheerButton boardId={board.boardId} cheered={Boolean(day) && hasCheered(cheers, board.ownerUserId, day!, board.boardId)} day={day} icon name={board.displayName} ready={doneToday(board, entity) === true} userId={board.ownerUserId} />
+  );
+}
 
+/** On Find people, in its list and its search: who it is and their boards. */
 export const CommunityBoardCard = memo(function CommunityBoardCard(props: {
-  board: CommunityBoard;
-  /** The person's other boards, beside this one on the card. */
-  others?: CommunityBoard[];
-  onOpenPerson?: () => void;
+  /** All of one person. */
+  boards: CommunityBoard[];
+  /** The one of them that stands for the person: in front at first. */
+  first: CommunityBoard;
+  /** `boardId`: the board in front on the card. */
+  onOpenPerson?: (boardId: string) => void;
   /** Far down the list: its "New" mark stands still. */
   isCalm?: boolean;
-  action?: ReactNode;
-  /** On the person's own page: the board as large as Home, without who it is. */
-  onPersonPage?: boolean;
-  /** I follow this person: their page offers a cheer. */
-  isFollowed?: boolean;
+  /** `front`: the board in front on the card. */
+  action?: (front: string) => ReactNode;
 }) {
-  const { board } = props;
-  const { isCalm, onPersonPage, others = NO_OTHERS } = props;
-  const { entity, ...shown } = useMemo(() => lightsOf(board), [board]);
-  const stats = useMemo(() => (onPersonPage && entity ? boardStatsForMode(entity) : null), [entity, onPersonPage]);
+  const { first, isCalm } = props;
   const boards = useMemo(
     () =>
-      [board, ...others].map((theirs) => {
-        const { entity: read, ...lights } = lightsOf(theirs);
-        return { ...lights, id: theirs.boardId, isNew: theirs.isNew && isCalm ? ("still" as const) : theirs.isNew, keptUp: read ? keptUp(read) : null };
+      props.boards.map((theirs) => {
+        const { entity, ...lights } = lightsOf(theirs);
+        return { ...lights, id: theirs.boardId, isNew: theirs.isNew && isCalm ? ("still" as const) : theirs.isNew, keptUp: entity ? keptUp(entity) : null };
       }),
-    [board, isCalm, others],
+    [isCalm, props.boards],
   );
-
-  if (onPersonPage) {
-    const quiet = entity ? quietBoardText(board.lastActivityAt) : null;
-    const done = entity && !quiet ? checkedInToday(entity) : undefined;
-    const day = done && props.isFollowed ? entity?.logicalToday : undefined;
-    return <PersonHero {...shown} cheer={day ? <PersonCheer board={board} day={day} /> : null} stats={stats} done={done} note={entity ? quiet : "Nothing on this board yet."} />;
-  }
   return (
     <MeetCard
       action={props.action}
-      avatarUrl={board.avatarUrl}
+      avatarUrl={first.avatarUrl}
       boards={boards}
-      handle={board.handle}
-      name={board.displayName}
+      first={first.boardId}
+      handle={first.handle}
+      name={first.displayName}
       onOpen={props.onOpenPerson}
     />
   );
 });
+
+/** The boards on a person's own page, without who it is. */
+export function PersonBoards({ boards, index, isHidden, onIndex }: { boards: CommunityBoard[]; /** The board in front. */ index: number; /** It isn't shown to everyone. */ isHidden: boolean; onIndex: (index: number) => void }) {
+  const read = useMemo(
+    () =>
+      boards.map((board) => {
+        const { entity, ...lights } = lightsOf(board);
+        return {
+          ...lights,
+          done: doneToday(board, entity),
+          id: board.boardId,
+          note: entity ? quietBoardText(board.lastActivityAt) : "Nothing on this board yet.",
+          stats: entity ? boardStatsForMode(entity) : null,
+          today: entity ? todayCell(entity) : null,
+        };
+      }),
+    [boards],
+  );
+  const note = [isHidden ? HIDDEN_BOARD_NOTE : null, read[index].note].filter(Boolean).join(" ") || null;
+  return <PersonHero boards={read} index={index} note={note} onIndex={onIndex} />;
+}

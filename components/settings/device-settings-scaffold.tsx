@@ -1,15 +1,18 @@
 import { Stack, useRouter } from "expo-router";
-import { Children, Fragment, PropsWithChildren, ReactNode } from "react";
+import { Children, Fragment, PropsWithChildren, ReactNode, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { StudioAction, StudioBack, StudioHeader } from "@/components/app/studio-controls";
 import { BoardBeside } from "@/components/layout/board-beside";
 import { ScreenScrollView } from "@/components/layout/screen-frame";
+import { Appear } from "@/components/ui/appear";
 import { GlassCard } from "@/components/ui/glass-card";
 import { Icon } from "@/components/ui/icon";
+import { Press } from "@/components/ui/press";
 import { Toggle } from "@/components/ui/toggle";
 import { theme } from "@/constants/theme";
 import { useDeviceSettingsDraft } from "@/hooks/use-device-settings-draft";
+import { MOTION } from "@/lib/motion";
 import { withAlpha } from "@/lib/color";
 import { isDeviceControlReady } from "@/lib/device-recovery";
 import { deviceSettingsPath } from "@/lib/device-routes";
@@ -169,9 +172,9 @@ export function SettingsRow({
   );
   if (!onPress) return body;
   return (
-    <Pressable {...(holdsName ? HOLDS_A_NAME : null)} accessibilityRole="button" onPress={onPress} style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}>
+    <Press {...(holdsName ? HOLDS_A_NAME : null)} accessibilityRole="button" onPress={onPress}>
       {body}
-    </Pressable>
+    </Press>
   );
 }
 
@@ -199,7 +202,7 @@ export function SettingsChoiceRow({
   trailing?: ReactNode;
 }) {
   return (
-    <Pressable
+    <Press
       {...(holdsName ? HOLDS_A_NAME : null)}
       accessibilityLabel={detail ? `${title}, ${detail}` : title}
       accessibilityRole="radio"
@@ -207,7 +210,7 @@ export function SettingsChoiceRow({
       aria-checked={selected}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => ({ minHeight: 54, paddingVertical: 11, flexDirection: "row", alignItems: "center", gap: 12, opacity: disabled ? 0.5 : pressed ? 0.6 : 1 })}
+      style={{ minHeight: 54, paddingVertical: 11, flexDirection: "row", alignItems: "center", gap: 12, opacity: disabled ? 0.5 : 1 }}
     >
       <View style={{ width: 20, alignItems: "center" }}>{selected ? <Icon color={theme.colors.textPrimary} name="check" size={16} weight="semibold" /> : null}</View>
       <View style={{ flex: 1, gap: 2 }}>
@@ -215,7 +218,7 @@ export function SettingsChoiceRow({
         {detail ? <SettingsNote>{detail}</SettingsNote> : null}
       </View>
       {trailing}
-    </Pressable>
+    </Press>
   );
 }
 
@@ -282,6 +285,10 @@ export function DeviceSettingsScaffold({
         )
       : undefined);
   const wide = isWideWebLayout(useWindowDimensions().width);
+  // The first part is just there; the other one comes up softly in its place.
+  const [firstPart] = useState(Boolean(page));
+  const [hasSwitched, setHasSwitched] = useState(false);
+  if (firstPart !== Boolean(page) && !hasSwitched) setHasSwitched(true);
   const fields = (
     <>
       {subtitle || settings.statusError || needsBoard ? (
@@ -306,7 +313,9 @@ export function DeviceSettingsScaffold({
   const content = underTitle ? (
     <View style={{ gap: wide ? SETTINGS_PAGE_GAP : 24 }}>
       <View style={wide ? { width: 420 } : undefined}>{underTitle}</View>
-      {part}
+      <Appear disabled={!hasSwitched} duration={MOTION.fade} key={page ? "page" : "fields"}>
+        {part}
+      </Appear>
     </View>
   ) : (
     part

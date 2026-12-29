@@ -7,7 +7,6 @@ test("side navigation: every page belongs to a tab, and sign-in has none", () =>
   assert.equal(sideNavTab("/"), "/");
   assert.equal(sideNavTab("/devices/board-1/settings/routine"), "/");
   assert.equal(sideNavTab("/onboarding"), "/");
-  assert.equal(sideNavTab("/friends-arrange"), "/friends");
   assert.equal(sideNavTab("/community/u/ava"), "/friends");
   assert.equal(sideNavTab("/community/profile"), "/profile");
   assert.equal(sideNavTab("/profile/edit"), "/profile");

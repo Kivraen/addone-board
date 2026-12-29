@@ -1,23 +1,23 @@
-import { type Href, useRouter } from "expo-router";
 import { useIsFocused } from "expo-router/react-navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   NativeScrollEvent,
   NativeSyntheticEvent,
-  Pressable,
   ScrollView,
   View,
-  useWindowDimensions, type ScrollViewInstance } from "react-native";
+  useWindowDimensions, type ScrollViewInstance
+} from "react-native";
 
-import { useBoardToday } from "@/hooks/use-board-today";
-import { triggerNavigationHaptic } from "@/lib/haptics";
-import { homePageIndexAtOffset, homePageIndicatorValue, isHomePageAligned, type HomePage } from "@/lib/owned-boards";
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from "react-native-reanimated";
+
+import { MOTION, timing } from "@/lib/motion";
+import { homePageIndexAtOffset, isHomePageAligned, type HomePage } from "@/lib/owned-boards";
 import { isWideWebLayout, SIDE_RAIL_WIDTH } from "@/lib/web-layout";
-import type { AddOneDevice } from "@/types/addone";
 
 // Settle only after the scroll has been quiet this long and rests on a page edge. Covers the
 // web build (scroll snapping sends no drag or momentum events) and a release with no momentum.
 const SETTLE_QUIET_MS = 120;
+const SLIDE_LOST_MS = 600;
 
 export type HomePagerPageProps = {
   page: HomePage;
@@ -65,6 +65,12 @@ export function HomeBoardPager({
   // iOS and Android honour the initial contentOffset; the web build starts at 0 and is moved.
   const offsetRef = useRef(process.env.EXPO_OS === "web" ? 0 : index * pageWidth);
   const draggingRef = useRef(false);
+  /** The page it slides to by itself: what it passes, or a scroll that ends early, is nobody's choice. */
+  const goesToRef = useRef<number | null>(null);
+  const shownRef = useRef({ index, keys: "", pageWidth });
+  const reduced = useReducedMotion();
+  const lit = useSharedValue(1);
+  const lighting = useAnimatedStyle(() => ({ opacity: lit.value }));
   const movingRef = useRef(false);
   const settleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latest = useRef({ onMovingChange, onSettle, pageCount: pages.length, pageWidth });
@@ -91,8 +97,9 @@ export function HomeBoardPager({
       return;
     }
 
-    const nearest = homePageIndexAtOffset(offsetRef.current, width, pageCount);
-    if (!isHomePageAligned(offsetRef.current, width)) {
+    const nearest = goesToRef.current ?? homePageIndexAtOffset(offsetRef.current, width, pageCount);
+    goesToRef.current = null;
+    if (Math.abs(offsetRef.current - nearest * width) > 1 || !isHomePageAligned(offsetRef.current, width)) {
       // Came to rest between pages (a width change mid-swipe, a cut-short scroll): snap, so the
       // pager never stays half-way with the check-in held.
       offsetRef.current = nearest * width;
@@ -119,31 +126,55 @@ export function HomeBoardPager({
     [],
   );
 
+  const isFocused = useIsFocused();
+  const keys = pages.map((page) => page.key).join(" ");
   // Follow the index when it changes from outside (a board added or removed, the selected board
   // changed elsewhere, the web previous/next controls) or when the page width changes.
   useEffect(() => {
-    if (!measured || draggingRef.current || movingRef.current) {
+    if (!measured || draggingRef.current || (movingRef.current && goesToRef.current === null)) {
       return;
     }
 
     const target = index * pageWidth;
+    const before = shownRef.current;
+    shownRef.current = { index, keys, pageWidth };
+    // Behind another page nothing slides: a browser drops that, and Home would come back on the old board.
+    // Chosen below the board or with the keys, not a board that came or went or a window that changed.
+    const isChosen = isFocused && readyRef.current && !reduced && before.keys === keys && before.pageWidth === pageWidth && before.index !== index;
+    // After a swipe it is there already.
+    const isThere = goesToRef.current === null && Math.abs(offsetRef.current - target) <= 1;
+    if (isChosen && !isThere && Math.abs(before.index - index) === 1) {
+      goesToRef.current = index;
+      // A check-in waits from here on, until the board it goes to is the one on the screen,
+      // also when the slide never starts.
+      setMoving(true);
+      scrollRef.current?.scrollTo({ x: target, y: 0, animated: true });
+      clearSettleTimer();
+      settleTimerRef.current = setTimeout(settle, SLIDE_LOST_MS);
+      return;
+    }
+    if (isChosen && !isThere) {
+      // Pages further away aren't drawn yet, so they fade in.
+      lit.value = 0;
+      lit.value = withTiming(1, timing(MOTION.move));
+    }
+    goesToRef.current = null;
     if (Math.abs(offsetRef.current - target) > 1) {
       offsetRef.current = target;
       scrollRef.current?.scrollTo({ x: target, y: 0, animated: false });
     }
     readyRef.current = true;
-  }, [index, measured, pageWidth]);
+  }, [index, isFocused, keys, lit, measured, pageWidth, reduced]);
 
   // A browser drops a scroll made while another page covers Home (a board opened from the list of
   // boards, a new order), so the page is put in place again once Home is back.
-  const isFocused = useIsFocused();
   useEffect(() => {
     if (process.env.EXPO_OS !== "web" || !isFocused || !measured) {
       return;
     }
 
     const frame = requestAnimationFrame(() => {
-      if (!movingRef.current) {
+      if (!draggingRef.current && goesToRef.current === null) {
         scrollRef.current?.scrollTo({ x: offsetRef.current, y: 0, animated: false });
       }
     });
@@ -159,130 +190,58 @@ export function HomeBoardPager({
   };
 
   return (
-    <ScrollView
-      ref={scrollRef}
-      horizontal
-      pagingEnabled
-      // One page per fling, however fast the swipes come.
-      disableIntervalMomentum
-      decelerationRate="fast"
-      scrollEnabled={pages.length > 1}
-      showsHorizontalScrollIndicator={false}
-      contentOffset={initialOffsetRef.current}
-      scrollEventThrottle={16}
-      onLayout={(event) => {
-        const next = Math.round(event.nativeEvent.layout.width);
-        if (next > 0 && next !== pageWidth) {
-          setPageWidth(next);
-        }
-        if (next > 0 && !measured) {
-          setMeasured(true);
-        }
-      }}
-      onScroll={handleScroll}
-      onScrollBeginDrag={() => {
-        draggingRef.current = true;
-        setMoving(true);
-        clearSettleTimer();
-      }}
-      onScrollEndDrag={() => {
-        draggingRef.current = false;
-        scheduleSettle();
-      }}
-      onMomentumScrollEnd={(event) => {
-        offsetRef.current = event.nativeEvent.contentOffset.x;
-        settle();
-      }}
-      style={{ flexGrow: 0 }}
-    >
-      {pages.map((page, pageIndex) => (
-        <View key={page.key} style={{ width: pageWidth }}>
-          {renderPage({
-            active: pageIndex === index,
-            index: pageIndex,
-            near: Math.abs(pageIndex - index) <= 1,
-            page,
-            width: pageWidth,
-          })}
-        </View>
-      ))}
-    </ScrollView>
-  );
-}
-
-const WHITE = "#F8F9FA";
-const GRAY = "#6B6E74";
-
-/** A board as one light: in its color once today is done, an empty frame before. */
-export function TodayLight({ device, dim = false, size = 9, wide = false }: { device: AddOneDevice; dim?: boolean; size?: number; wide?: boolean }) {
-  const { accent, done } = useBoardToday(device);
-  return (
-    <View
-      style={{
-        width: wide ? size * 2.2 : size,
-        height: size,
-        borderRadius: size * 0.3,
-        borderCurve: "continuous",
-        borderWidth: 1.5,
-        borderColor: done ? accent : dim ? GRAY : WHITE,
-        backgroundColor: done ? accent : "transparent",
-        opacity: done && dim ? 0.62 : 1,
-      }}
-    />
-  );
-}
-
-/**
- * One light per board, the one on screen wider, and a small plus for the "Add a board" page.
- * A tap opens the list of boards. For VoiceOver and TalkBack it is one adjustable element
- * ("Board 2 of 3"): swipe up or down to change the page.
- */
-export function HomePagerDots({ devices, pages, index, onGo }: { devices: AddOneDevice[]; pages: HomePage[]; index: number; onGo: (index: number) => void }) {
-  const router = useRouter();
-  const shown = devices.find((device) => device.id === pages[index]?.key);
-  const { done } = useBoardToday(shown ?? devices[0]);
-  const where = `${homePageIndicatorValue(pages, index)}${shown ? (done ? ", done today" : ", not done today") : ""}`;
-  return (
-    <Pressable
-      accessibilityRole="adjustable"
-      accessibilityLabel="Boards"
-      accessibilityHint="Opens the list of your boards"
-      // In a browser nothing can be adjusted here: it says where you are and opens the list.
-      {...(process.env.EXPO_OS === "web" ? { "aria-label": `Your boards, ${where}`, role: "button" as const } : null)}
-      accessibilityValue={{ text: where }}
-      accessibilityActions={[{ name: "increment" }, { name: "decrement" }, { name: "activate" }]}
-      onAccessibilityAction={(event) => {
-        const { actionName } = event.nativeEvent;
-        if (actionName === "activate") {
-          router.push("/boards" as Href);
-          return;
-        }
-        const next = actionName === "increment" ? index + 1 : actionName === "decrement" ? index - 1 : index;
-        if (next !== index && next >= 0 && next < pages.length) {
-          onGo(next);
-        }
-      }}
-      hitSlop={{ top: 14, bottom: 10, left: 24, right: 24 }}
-      onPress={() => {
-        triggerNavigationHaptic();
-        router.push("/boards" as Href);
-      }}
-      style={({ pressed }) => ({ alignSelf: "center", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, height: 20, opacity: pressed ? 0.6 : 1 })}
-    >
-      {pages.map((page, pageIndex) => {
-        const selected = pageIndex === index;
-        const color = selected ? WHITE : GRAY;
-        if (page.kind === "add") {
-          return (
-            <View key={page.key} style={{ width: 9, height: 9, alignItems: "center", justifyContent: "center" }}>
-              <View style={{ position: "absolute", width: 9, height: 1.6, borderRadius: 1, backgroundColor: color }} />
-              <View style={{ position: "absolute", width: 1.6, height: 9, borderRadius: 1, backgroundColor: color }} />
-            </View>
-          );
-        }
-        const device = devices.find((candidate) => candidate.id === page.deviceId);
-        return device ? <TodayLight device={device} dim={!selected} key={page.key} wide={selected} /> : null;
-      })}
-    </Pressable>
+    <Animated.View style={lighting}>
+      <ScrollView
+        ref={scrollRef}
+        horizontal
+        pagingEnabled
+        // One page per fling, however fast the swipes come.
+        disableIntervalMomentum
+        decelerationRate="fast"
+        scrollEnabled={pages.length > 1}
+        showsHorizontalScrollIndicator={false}
+        contentOffset={initialOffsetRef.current}
+        scrollEventThrottle={16}
+        onLayout={(event) => {
+          const next = Math.round(event.nativeEvent.layout.width);
+          if (next > 0 && next !== pageWidth) {
+            setPageWidth(next);
+          }
+          if (next > 0 && !measured) {
+            setMeasured(true);
+          }
+        }}
+        onScroll={handleScroll}
+        onScrollBeginDrag={() => {
+          draggingRef.current = true;
+          goesToRef.current = null;
+          setMoving(true);
+          clearSettleTimer();
+        }}
+        onScrollEndDrag={() => {
+          draggingRef.current = false;
+          scheduleSettle();
+        }}
+        onMomentumScrollEnd={(event) => {
+          offsetRef.current = event.nativeEvent.contentOffset.x;
+          // The end of a slide that another tap has already replaced.
+          if (goesToRef.current !== null && Math.abs(offsetRef.current - goesToRef.current * pageWidth) > 1) return scheduleSettle();
+          settle();
+        }}
+        style={{ flexGrow: 0 }}
+      >
+        {pages.map((page, pageIndex) => (
+          <View key={page.key} style={{ width: pageWidth }}>
+            {renderPage({
+              active: pageIndex === index,
+              index: pageIndex,
+              near: Math.abs(pageIndex - index) <= 1,
+              page,
+              width: pageWidth,
+            })}
+          </View>
+        ))}
+      </ScrollView>
+    </Animated.View>
   );
 }

@@ -1,6 +1,6 @@
 import { useRouter } from "expo-router";
 import { useMemo } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 
 import { BoardPhoto } from "@/components/board/board-photo";
 import { useRoutedDevice } from "@/components/devices/device-route-context";
@@ -14,6 +14,7 @@ import {
   SettingsSwitchRow,
 } from "@/components/settings/device-settings-scaffold";
 import { Icon } from "@/components/ui/icon";
+import { Press } from "@/components/ui/press";
 import { boardPalettes } from "@/constants/palettes";
 import { Slider } from "@/components/ui/slider";
 import { theme } from "@/constants/theme";
@@ -31,14 +32,14 @@ function PaletteRow({ active, colors, label, onEdit, onPress, renamed }: { activ
       <View style={{ flex: 1 }}>
         <SettingsChoiceRow onPress={onPress} selected={active} title={label} trailing={<SettingsSwatchStrip colors={colors} />} />
       </View>
-      <Pressable
+      <Press
         accessibilityLabel={`Edit ${label}`}
         accessibilityRole="button"
         onPress={onEdit}
-        style={({ pressed }) => ({ width: 44, height: 44, marginLeft: 6, alignItems: "center", justifyContent: "center", opacity: pressed ? 0.5 : 1 })}
+        style={{ width: 44, height: 44, marginLeft: 6, alignItems: "center", justifyContent: "center" }}
       >
         <Icon color={theme.colors.textSecondary} name="edit" size={18} />
-      </Pressable>
+      </Press>
     </View>
   );
 }

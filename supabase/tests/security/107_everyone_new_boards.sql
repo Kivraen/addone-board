@@ -150,6 +150,14 @@ select pg_temp.report('AO_T107_b', 6, array[]::integer[]) \g /dev/null
 select pg_temp.assert(pg_temp.checked_in('b') = date_trunc('hour', now(), 'UTC') and pg_temp.everyone() in ('ab', 'ba'),
   'a new habit after one without a lit day stays off the list: ' || pg_temp.everyone());
 
+-- Following has the same hour (20261231150000).
+select pg_temp.sign_in(pg_temp.u('e')) \g /dev/null
+set local role authenticated;
+select public.follow_person(pg_temp.u('a')) \g /dev/null
+select last_check_in_at as following_hour from public.list_following_boards() \gset
+reset role;
+select pg_temp.assert(:'following_hour'::timestamptz = pg_temp.checked_in('a'), 'Following has another hour than Everyone');
+
 select pg_temp.assert(
   not has_function_privilege('anon', call, 'execute') and has_function_privilege('authenticated', call, 'execute'), 'the wrong people can call ' || call)
 from unnest(array['public.list_community_boards(timestamptz, uuid)', 'public.search_community_boards(text)']) call;

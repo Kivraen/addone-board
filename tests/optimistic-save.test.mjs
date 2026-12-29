@@ -10,13 +10,15 @@ const later = () => new Promise((resolve) => setTimeout(resolve, 5));
 
 /** A switch that is off on the server. `answers`: what each save ends with. */
 function make(...answers) {
+  // Whether the server also answers when it is asked again after a failure.
+  const reachable = answers.at(-1) !== "no answer";
   const queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity, retry: false } } });
   const server = { on: false, saves: 0 };
   queryClient.setQueryData(KEY, server.on);
   const reads = [];
   queryClient.invalidateQueries = async ({ queryKey }) => {
     reads.push(queryKey);
-    queryClient.setQueryData(KEY, server.on);
+    if (reachable) queryClient.setQueryData(KEY, server.on);
   };
   const tap = (on) =>
     new MutationObserver(queryClient, {
@@ -42,6 +44,18 @@ test("two quick taps that both fail end on what the server has", async () => {
   const both = make("fails", "fails");
   await Promise.allSettled([both.tap(true), both.tap(false)]);
   assert.equal(both.shown(), both.server.on);
+});
+
+test("two quick taps that both fail go back to what was saved, also when the server can't be asked", async () => {
+  const both = make("fails", "fails", "no answer");
+  await Promise.allSettled([both.tap(true), both.tap(true)]);
+  assert.equal(both.shown(), false);
+  const three = make("fails", "ok", "fails", "no answer");
+  await Promise.allSettled([three.tap(false), three.tap(true), three.tap(false)]);
+  assert.equal(three.shown(), true);
+  const odd = make("fails", "fails", "fails", "no answer");
+  await Promise.allSettled([odd.tap(true), odd.tap(false), odd.tap(true)]);
+  assert.equal(odd.shown(), false);
 });
 
 test("an earlier tap that failed doesn't take the last one back", async () => {

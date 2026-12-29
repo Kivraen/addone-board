@@ -29,8 +29,9 @@ SEEN = seen on a real board. CODE = read in the source, not seen by us.
 
 ## What the page can rely on
 
+- Since the button and clock test runs before Wi-Fi, a new board shows only the blue middle light at that step: the test closes the board's own Wi-Fi, and the corners go with it. SEEN on a real board, 2026-12-28.
 - The page knows that the board joined from the board's message over USB or from the server, not from its lights.
-- Safe to say: "five lights" before Wi-Fi, "the middle light pulses blue" while joining, "your board is dark now, that is normal: press the button" at the end.
+- Safe to say: "a blue light in the middle" before Wi-Fi, "the middle light pulses blue" while joining, "your board is dark now, that is normal: press the button" at the end.
 - Nothing on the real board moves during the install.
 
 ## What changes after 2.0.0

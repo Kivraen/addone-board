@@ -22,6 +22,8 @@ export function Toggle({ disabled, label, onChange, value }: ToggleProps) {
       disabled={disabled}
       ios_backgroundColor={withAlpha(theme.colors.textPrimary, 0.16)}
       onValueChange={onChange}
+      // React Native puts it at the top of a row otherwise.
+      style={{ alignSelf: "center" }}
       thumbColor={value ? onAccent(accent) : "#FFFFFF"}
       trackColor={{ false: withAlpha(theme.colors.textPrimary, 0.16), true: accent }}
       value={value}

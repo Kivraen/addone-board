@@ -12,9 +12,10 @@
 
 import * as Clipboard from "expo-clipboard";
 import * as Linking from "expo-linking";
-import { Pressable } from "react-native";
+import { } from "react-native";
 
 import { Icon } from "@/components/ui/icon";
+import { Press } from "@/components/ui/press";
 import { ADDONE_SUPPORT_EMAIL } from "@/constants/external-links";
 import { theme } from "@/constants/theme";
 import { showDialog, showMenu } from "@/lib/dialog";
@@ -74,20 +75,19 @@ export function ReportUserOverflow(props: ReportUserOverflowProps) {
   }
 
   return (
-    <Pressable
+    <Press
       accessibilityLabel={`Report ${props.displayName?.trim() || "user"}`}
       accessibilityRole="button"
       hitSlop={Math.max(0, (44 - size) / 2)}
       onPress={openMenu}
-      style={({ pressed }) => ({
+      style={{
         alignItems: "center",
         justifyContent: "center",
         width: size,
         height: size,
-        opacity: pressed ? 0.5 : 1,
-      })}
+      }}
     >
       <Icon color={theme.colors.textSecondary} name="more" size={18} />
-    </Pressable>
+    </Press>
   );
 }

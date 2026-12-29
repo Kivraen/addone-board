@@ -61,6 +61,8 @@ export interface CommunityBoard {
   dayLog: unknown;
   /** Under Everyone the hour of its last check-in, elsewhere of its last report. */
   lastActivityAt: string | null;
+  /** The hour of its last check-in; only the boards I follow say so. Null: an older backend. */
+  lastCheckInAt?: string | null;
   isFollowing: boolean;
   /** In its first week; only Everyone and its search say so. */
   isNew?: boolean;
@@ -112,9 +114,18 @@ export interface FollowingEntry {
   /** Null for a pending request: a requester never learns board ids. */
   boardId: string | null;
   flashEnabled: boolean;
-  /** "legacy" when the follow came from a share code. list_following does not send it yet: then "community". */
+  /** "legacy" when the follow came from a share code. */
   source: "legacy" | "community";
   since: string | null;
+  /** I picked boards of this person: one they add later isn't followed by itself. The same on all of their entries. */
+  onlyThese: boolean;
+}
+
+/** The answer to following some boards of a person. */
+export interface FollowedBoards {
+  status: FollowStatus;
+  /** How many of them are followed now: one can have been hidden meanwhile. Null when nothing was followed. */
+  followed: number | null;
 }
 
 export interface FollowerEntry {
@@ -126,6 +137,8 @@ export interface FollowerEntry {
   /** "legacy" for a share-code connection, "community" otherwise. */
   source: "legacy" | "community";
   since: string | null;
+  /** They picked these boards of mine. The same on all of their entries. */
+  onlyThese: boolean;
 }
 
 export interface IncomingRequest {

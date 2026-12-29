@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AppState, Linking, View } from "react-native";
 
 import { BootScreen } from "@/components/app/boot-screen";
-import { Body, CommunityScreen, Headline, LoadingCard, Notice } from "@/components/community/community-ui";
+import { Body, CommunityScreen, Headline, Notice } from "@/components/community/community-ui";
 import { SettingsGroup, SettingsSwitchRow } from "@/components/settings/device-settings-scaffold";
 import { Button } from "@/components/ui/button";
 import { GlassCard } from "@/components/ui/glass-card";
@@ -17,11 +17,15 @@ import { showToast } from "@/lib/dialog";
 import { askNotificationPermission, hasNotifications, notificationPermission, type Permission, registerThisPhone } from "@/lib/notifications";
 import { failures } from "@/lib/observability";
 
+/** iOS has answered late, right after the phone started: the page doesn't wait for it any longer than this. */
+const ANSWER_WITHIN_MS = 3_000;
+
 export default function NotificationsRoute() {
   const { mode, status } = useAuth();
   const { choices, error, isLoading, save } = useNotificationChoices();
   const { cheers } = useCheers();
   const [permission, setPermission] = useState<Permission | null>(null);
+  const [isLate, setIsLate] = useState(false);
   const [asking, setAsking] = useState(false);
 
   const look = useCallback(() => {
@@ -31,7 +35,11 @@ export default function NotificationsRoute() {
     look();
     // Back from the phone's settings.
     const watching = AppState.addEventListener("change", (state) => (state === "active" ? look() : undefined));
-    return () => watching.remove();
+    const timer = setTimeout(() => setIsLate(true), ANSWER_WITHIN_MS);
+    return () => {
+      clearTimeout(timer);
+      watching.remove();
+    };
   }, [look]);
 
   if (!hasNotifications || mode === "demo") return <Redirect href="/profile" />;
@@ -60,12 +68,11 @@ export default function NotificationsRoute() {
     save({ checkins, cheer, followers, people, restart, week }).catch(() => showToast("This could not be saved. Check your connection.", "error"));
   }
 
-  const allowed = permission === "allowed";
+  // Until iOS answers, nothing is said about it, and the choices can be made: they are kept in the account.
+  const allowed = permission === "allowed" || permission === null;
   return (
-    <CommunityScreen fallbackHref="/settings" title="Notifications">
-      {isLoading || permission === null ? (
-        <LoadingCard label="Loading notifications" />
-      ) : error || !choices ? (
+    <CommunityScreen fallbackHref="/settings" loading={(isLoading || (permission === null && !isLate)) && "Loading notifications"} title="Notifications">
+      {error || !choices ? (
         <Notice text={plainProblem(error, "This page could not be loaded. Open it again.")} tone="error" />
       ) : (
         <>

@@ -207,10 +207,9 @@ test("no boards: no pages (the empty state is not a pager)", () => {
   assert.deepEqual(boards.buildHomePages([]), []);
 });
 
-test("one board: one page, no add page, no dots (Home is as it was; the settings add boards)", () => {
+test("one board: one page, no add page (Home is as it was; the settings add boards)", () => {
   const pages = boards.buildHomePages([A]);
   assert.deepEqual(pages.map((page) => page.kind), ["board"]);
-  assert.equal(boards.showsHomePageDots(pages), false);
   assert.equal(boards.showsAddBoard(1), true);
 });
 
@@ -293,11 +292,10 @@ test("the cap message names the cap and the way out", () => {
   assert.match(boards.BOARD_CAP_MESSAGE, /Remove a board/);
 });
 
-test("two to four boards: a page each, then the add page, with dots", () => {
+test("two to four boards: a page each, then the add page", () => {
   for (const ids of [[A, B], [A, B, C, "d"]]) {
     const pages = boards.buildHomePages(ids);
     assert.deepEqual(pages.map((page) => page.key), [...ids, boards.ADD_BOARD_PAGE_KEY]);
-    assert.equal(boards.showsHomePageDots(pages), true);
   }
 });
 
@@ -313,7 +311,6 @@ test("a board whose setup isn't finished: the last page says so, whatever else i
     const pages = boards.buildHomePages(ids, true);
     assert.deepEqual(pages.at(-1), { finishes: true, key: boards.ADD_BOARD_PAGE_KEY, kind: "add" });
     assert.equal(pages.length, ids.length + 1);
-    assert.equal(boards.showsHomePageDots(pages), true);
     assert.equal(boards.homePageIndicatorValue(pages, ids.length), "Finish your setup");
     assert.equal(boards.homePageIndex(pages, boards.ADD_BOARD_PAGE_KEY, A), ids.length);
     assert.equal(boards.dockActionDeviceId(pages.at(-1)), null);
@@ -491,7 +488,7 @@ test("the demo boards are in the week of the day they are opened, with today sti
   }
 });
 
-test("home layout: the reviewer link and the dots end above the dock on every page", () => {
+test("home layout: the reviewer link ends above the dock on every page", () => {
   // iPhone 17 Pro: 874 points tall, 62 top inset, dock 56 + inset 26.
   const screen = { windowHeight: 874, topInset: 62, spaceAboveTabs: 82 };
   const plain = boards.homePageMinHeight({ ...screen, reviewerPreview: false });
@@ -500,13 +497,9 @@ test("home layout: the reviewer link and the dots end above the dock on every pa
 
   const preview = boards.homePageMinHeight({ ...screen, reviewerPreview: true });
   assert.equal(plain - preview, boards.HOME_REVIEWER_LINK_HEIGHT);
-  // Scroll content: 4 top padding, the page, the dots (20, in the gap above the dock) and the link,
-  // then the dock's own space. It must fit in the screen below the top inset.
-  for (const dots of [0, 20]) {
-    const dockGap = dots ? 0 : 20;
-    const content = 4 + preview + dots + boards.HOME_REVIEWER_LINK_HEIGHT + screen.spaceAboveTabs + dockGap;
-    assert.ok(content <= screen.windowHeight - screen.topInset, `fits with ${dots ? "" : "no "}dots`);
-  }
+  // Scroll content: 4 top padding, the page, the link and the gap of 20 above the dock, then the
+  // dock's own space. It must fit in the screen below the top inset.
+  assert.ok(4 + preview + boards.HOME_REVIEWER_LINK_HEIGHT + 20 + screen.spaceAboveTabs <= screen.windowHeight - screen.topInset);
 
   // An offline page's recovery button comes out of its flexible space: no page is taller than the rest.
   assert.equal(boards.homeDesignMinHeight(preview, true) + boards.HOME_RECOVERY_BUTTON_HEIGHT, preview);

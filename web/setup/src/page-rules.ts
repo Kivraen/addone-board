@@ -308,7 +308,6 @@ export const BOARD_COLUMNS = 21;
 // "classic", the colours of a new board), by what they mean on it.
 export const LED_RGB = {
   alert: "#e46e58", // kTimeErrorColor
-  corner: "#3cd6d7", // the four corners of a board waiting for setup
   day: "#ffffff",
   goal: "#4dff00",
   joined: "#78e08a", // kRecoverySuccessColor
@@ -417,15 +416,10 @@ function ownDays(facts: BoardFacts): BoardPicture {
   return { by: "page", caption: "keeps_days", pixels: [] };
 }
 
-// A board waiting for setup: a blue light in the middle, and one in each corner
-// until it was first sent a Wi-Fi. setup_info does not report the corners; the
-// page has just restarted the board, and that is when they are on.
-function waitingPixels(facts: BoardFacts): BoardPixel[] {
-  const middle: BoardPixel = { ...CENTRE, color: "setup" };
-  if (facts.info?.ready_for_tracking !== false || facts.wifiSent || facts.boardEvent) return [middle];
-  const [bottom, right] = [BOARD_ROWS - 1, BOARD_COLUMNS - 1];
-  return [middle, ...[[0, 0], [0, right], [bottom, 0], [bottom, right]].map(([row, col]): BoardPixel => ({ col, color: "corner", row }))];
-}
+// A board waiting for setup: a blue light in the middle. The firmware adds the four corners after a
+// power-on, while a phone may still pair; the button and clock test closes the board's own Wi-Fi and
+// ends that. setup_info doesn't say which it is, so the corners are never drawn.
+const WAITING: BoardPixel[] = [{ ...CENTRE, color: "setup" }];
 
 // What a board shows that the page has read but not yet asked to do anything,
 // from the firmware state it reported.
@@ -433,7 +427,7 @@ function fromInfo(facts: BoardFacts): BoardPicture {
   if (facts.usbUnavailable || !facts.info) return NOT_CONNECTED;
   switch (facts.info.state) {
     case "SetupRecovery":
-      return { by: "board", caption: "setup", pixels: waitingPixels(facts) };
+      return { by: "board", caption: "setup", pixels: WAITING };
     case "TimeInvalid":
       return { by: "board", caption: "time", pixels: timeErrorPixels(facts.info.wifi_connected === true) };
     case "Tracking":

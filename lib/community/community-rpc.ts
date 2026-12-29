@@ -28,6 +28,7 @@ import type {
   FollowingBoard,
   FollowingEntry,
   FollowStatus,
+  FollowedBoards,
   PersonRelation,
   ProfileResult,
   ProfileStatus,
@@ -371,6 +372,13 @@ export const communityRpc = {
     map: (data) => ({ status: statusOf(data, FOLLOW_STATUSES, "unavailable") }),
   }),
 
+  /** Exactly these boards of a person: the others are no longer followed, and later ones aren't added. */
+  followBoards: spec<{ userId: string; boardIds: string[] }, FollowedBoards>({
+    name: "follow_boards",
+    args: (input) => ({ p_user_id: input.userId, p_board_ids: input.boardIds }),
+    map: (data) => ({ status: statusOf(data, FOLLOW_STATUSES, "unavailable"), followed: int(asRow(data) ?? {}, "followed_boards") }),
+  }),
+
   unfollowPerson: spec<{ ownerUserId: string }, { ok: boolean }>({
     name: "unfollow_person",
     args: (input) => ({ p_owner_user_id: input.ownerUserId }),
@@ -418,6 +426,7 @@ export const communityRpc = {
         const dwell = int(row, "flash_dwell_seconds");
         return [{
           ...board,
+          lastCheckInAt: text(row, "last_check_in_at"),
           isFollowing: true,
           flashEnabled: bool(row, "flash_enabled"),
           flashTransition: text(row, "flash_transition"),
@@ -448,6 +457,7 @@ export const communityRpc = {
           flashEnabled: bool(row, "flash_enabled"),
           source: row.source === "legacy" ? "legacy" : "community",
           since: text(row, "since"),
+          onlyThese: bool(row, "only_these"),
         }];
       }),
   }),
@@ -467,6 +477,7 @@ export const communityRpc = {
           boardId: text(row, "board_id"),
           source: row.source === "legacy" ? "legacy" : "community",
           since: text(row, "since"),
+          onlyThese: bool(row, "only_these"),
         }];
       }),
   }),

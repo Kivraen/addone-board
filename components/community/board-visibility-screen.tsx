@@ -12,7 +12,7 @@ import { askFirst } from "@/lib/dialog";
 import { triggerPrimaryActionFailureHaptic, triggerPrimaryActionSuccessHaptic } from "@/lib/haptics";
 
 import { OwnBoard } from "@/components/board/own-board";
-import { Body, Button, CommunityClosedCard, CommunityScreen, LoadingCard, Notice, ProblemCard, SwitchRow } from "./community-ui";
+import { Body, Button, CommunityClosedCard, CommunityScreen, Notice, ProblemCard, SwitchRow } from "./community-ui";
 import { ShowBoardQuestion } from "./show-board-card";
 
 export function BoardVisibilityScreen() {
@@ -51,11 +51,10 @@ export function BoardVisibilityScreen() {
       board={me?.available ? <OwnBoard device={device} /> : undefined}
       boardOnPhone={false}
       fallbackHref={deviceSettingsPath(device.id)}
+      loading={(loadingMe || visibility.isLoading) && "Loading…"}
       title={whoSeesTitle(device)}
     >
-      {loadingMe || visibility.isLoading ? (
-        <LoadingCard label="Loading…" />
-      ) : problem ? (
+      {problem ? (
         <ProblemCard
           onRetry={() => {
             void refetchMe();

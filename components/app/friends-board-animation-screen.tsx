@@ -2,7 +2,7 @@
 // it on my board.
 
 import { BoardPhoto } from "@/components/board/board-photo";
-import { CommunityScreen, LoadingCard, StateCard } from "@/components/community/community-ui";
+import { CommunityScreen, StateCard } from "@/components/community/community-ui";
 import { SettingsGroup, SettingsRow } from "@/components/settings/device-settings-scaffold";
 import { Icon } from "@/components/ui/icon";
 import { theme } from "@/constants/theme";
@@ -22,6 +22,7 @@ export function FriendsBoardAnimationScreen() {
       board={board ? <BoardPhoto cells={buildBoardCells(board)} palette={getMergedPalette(board.paletteId, board.customPalette)} /> : undefined}
       boardOnPhone={false}
       fallbackHref="/friends"
+      loading={!board && isLoading && "Loading…"}
       title="Animation"
     >
       {board ? (
@@ -39,8 +40,6 @@ export function FriendsBoardAnimationScreen() {
             />
           ))}
         </SettingsGroup>
-      ) : isLoading ? (
-        <LoadingCard label="Loading…" />
       ) : (
         <StateCard actionLabel="Refresh" body="It may have been removed." icon="grid" onAction={refresh} title="This board isn’t here any more" />
       )}

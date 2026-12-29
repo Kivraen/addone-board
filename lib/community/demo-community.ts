@@ -44,6 +44,8 @@ export interface DemoFollow {
   flashTransitionSpeed?: string;
   flashDwellSeconds?: number;
   since: string;
+  /** Picked: later boards of this person stay out. */
+  chosen?: boolean;
 }
 
 export interface DemoCommunityState {
@@ -209,7 +211,10 @@ export function createDemoCommunity(options?: { joined?: boolean; status?: Commu
       displayName: "Sam Rivera",
       avatarUrl: null,
       status: "active",
-      boards: [simpleBoard(board(now, "board-sam-1", "Guitar practice", "rose", "public", 44, 18, 4, 3), 75)],
+      boards: [
+        simpleBoard(board(now, "board-sam-1", "Guitar practice", "rose", "public", 44, 18, 4, 3), 75),
+        board(now, "board-sam-2", "Gym", "ice", "public", 46, 11, 3, 2),
+      ],
     },
     {
       userId: "demo-maya",
@@ -309,6 +314,7 @@ export function createDemoCommunity(options?: { joined?: boolean; status?: Commu
       // A community follow (a Simple board): flash off by default. Its card
       // comes from list_following_boards, polled, never live.
       { boardId: "board-sam-1", ownerUserId: "demo-sam", source: "community", flashEnabled: false, since: hoursAgo(now, 24 * 3) },
+      { boardId: "board-sam-2", ownerUserId: "demo-sam", source: "community", flashEnabled: false, since: hoursAgo(now, 24 * 3) },
     ],
     followers: [
       { followerUserId: "demo-morgan", boardId: "studio-01", source: "legacy", since: hoursAgo(now, 24 * 60) },

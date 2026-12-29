@@ -64,12 +64,18 @@ export function applePayload(claimed: Claimed, cheers = false, now = Date.now())
       alert: body ? { title, body } : { title },
       "thread-id": claimed.kind,
       ...(cheerable.length > 0 ? { category: "cheerable" } : {}),
-      // Only the week can't wait: the others are there when the phone is picked up.
-      "interruption-level": claimed.kind === "week" ? "active" : "passive",
+      // The week can't wait, and whoever turned on check-ins wants to see them now. The others are there when the phone
+      // is picked up. Only the week has a sound.
+      "interruption-level": claimed.kind === "week" || claimed.kind === "checkins" ? "active" : "passive",
       ...(claimed.kind === "week" ? { sound: "default" } : {}),
     },
-    // Where Expo's module looks for the data of a notification.
-    body: { kind: claimed.kind, ...(claimed.device_id ? { deviceId: claimed.device_id } : {}), ...(cheerable.length > 0 ? { cheer: cheerable.map((person) => person.user_id), days: cheerable.map((person) => person.day) } : {}) },
+    // Where Expo's module looks for the data of a notification. `person`: the only one who checked in; a tap opens their boards.
+    body: {
+      kind: claimed.kind,
+      ...(claimed.device_id ? { deviceId: claimed.device_id } : {}),
+      ...(claimed.kind === "checkins" && claimed.people.length === 1 ? { person: claimed.people[0].user_id } : {}),
+      ...(cheerable.length > 0 ? { cheer: cheerable.map((person) => person.user_id), days: cheerable.map((person) => person.day) } : {}),
+    },
   };
 }
 

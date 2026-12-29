@@ -10,6 +10,7 @@ import { useRoutedDevice } from "@/components/devices/device-route-context";
 import { ScreenView } from "@/components/layout/screen-frame";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
+import { Press } from "@/components/ui/press";
 import { theme } from "@/constants/theme";
 import { useDrawings, useTryOnBoard } from "@/hooks/use-board-art";
 import { useSwipeBackLock } from "@/hooks/use-swipe-back-lock";
@@ -119,13 +120,13 @@ function Tool({ disabled, label, onPress, selected }: { disabled?: boolean; labe
   // A browser cuts a word that is too long, where the iPhone app makes it smaller. With little room a longer word gets more of it.
   const tight = process.env.EXPO_OS === "web" && (width < 350 || (width > height && width < 700) || (isWideWebLayout(width) && width < 1040));
   return (
-    <Pressable
+    <Press
       accessibilityLabel={label}
       accessibilityRole="button"
       accessibilityState={{ disabled, selected }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => ({
+      style={{
         alignItems: "center",
         backgroundColor: selected ? c.control : withAlpha(c.textPrimary, 0.09),
         borderRadius: 18,
@@ -135,11 +136,11 @@ function Tool({ disabled, label, onPress, selected }: { disabled?: boolean; labe
         justifyContent: "center",
         minHeight: 36,
         paddingHorizontal: tight ? 2 : 6,
-        opacity: disabled ? 0.4 : pressed ? 0.7 : 1,
-      })}
+        opacity: disabled ? 0.4 : 1,
+      }}
     >
       <Text adjustsFontSizeToFit minimumFontScale={0.6} numberOfLines={1} style={{ color: selected ? c.textInverse : c.textPrimary, fontSize: tight ? 14 : 15, fontWeight: "500", letterSpacing: -0.2 }}>{label}</Text>
-    </Pressable>
+    </Press>
   );
 }
 

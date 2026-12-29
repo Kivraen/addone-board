@@ -1,11 +1,12 @@
 import { Redirect, useRouter, type Href } from "expo-router";
 import { useEffect, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 
 import { BootScreen } from "@/components/app/boot-screen";
 import { CheerButton } from "@/components/cheers/cheer-button";
-import { CheerFace } from "@/components/cheers/cheers-line";
-import { CommunityScreen, LoadingCard, Notice, SectionLabel, StateCard } from "@/components/community/community-ui";
+import { CheerFace } from "@/components/cheers/cheers-badge";
+import { CommunityScreen, Notice, SectionLabel, StateCard } from "@/components/community/community-ui";
+import { Press } from "@/components/ui/press";
 import { theme } from "@/constants/theme";
 import { useAuth } from "@/hooks/use-auth";
 import { useCheers } from "@/hooks/use-cheers";
@@ -20,21 +21,21 @@ function CheerRow({ back, cheer, onCheered }: { /** Offer a cheer in return. */ 
   const reason = cheerReason(cheer);
   return (
     <View style={{ minHeight: 72, flexDirection: "row", alignItems: "center", gap: 13 }}>
-      <Pressable
+      <Press
         {...HOLDS_A_NAME}
         accessibilityHint={cheer.handle ? "Opens their page" : undefined}
         accessibilityLabel={`${cheer.name}, ${reason}`}
         accessibilityRole={cheer.handle ? "button" : undefined}
         disabled={!cheer.handle}
         onPress={() => router.push(personRoute(cheer.handle!) as Href)}
-        style={({ pressed }) => ({ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 13, opacity: pressed ? 0.6 : 1 })}
+        style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 13 }}
       >
         <CheerFace cheer={cheer} size={50} />
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text numberOfLines={1} style={{ color: theme.colors.textPrimary, fontSize: 17, lineHeight: 22, fontWeight: "600", letterSpacing: -0.4 }}>{cheer.name}</Text>
           <Text numberOfLines={1} style={{ color: theme.colors.textSecondary, fontSize: 14, lineHeight: 19, letterSpacing: -0.1 }}>{reason}</Text>
         </View>
-      </Pressable>
+      </Press>
       {back ? <CheerButton cheered={!cheer.canCheer} label="Cheer back" name={cheer.name} onCheered={onCheered} userId={cheer.userId} /> : null}
     </View>
   );
@@ -59,10 +60,8 @@ export default function CheersRoute() {
   // One button for each person, on their latest cheer.
   const offered = new Set<string>();
   return (
-    <CommunityScreen fallbackHref="/" title="Cheers">
-      {isLoading ? (
-        <LoadingCard label="Loading cheers" />
-      ) : error && !cheers.available ? (
+    <CommunityScreen fallbackHref="/" loading={isLoading && "Loading cheers"} title="Cheers">
+      {error && !cheers.available ? (
         <Notice text={plainProblem(error, "This page could not be loaded. Open it again.")} tone="error" />
       ) : cheers.received.length === 0 ? (
         <StateCard body="When somebody who follows you cheers a day, you see it here and on your board." icon="people" title="No cheers yet" />

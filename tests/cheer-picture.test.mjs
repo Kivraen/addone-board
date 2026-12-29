@@ -15,7 +15,7 @@ await writeFile(
   path.join(dir, "picture.mjs"),
   ts.transpileModule(await readFile(path.resolve("lib/cheer-picture.ts"), "utf8"), { compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 } }).outputText,
 );
-const { CHEER_PICTURES, cheerPicture, cheerPiece, cheerScene, landingCheers, ON_BOARD, WHITE } = await import(pathToFileURL(path.join(dir, "picture.mjs")).href);
+const { CHEER_PICTURES, cheerPicture, cheerPiece, cheerScene, isForBoard, landingCheers, ON_BOARD, WHITE } = await import(pathToFileURL(path.join(dir, "picture.mjs")).href);
 test.after(() => rm(dir, { force: true, recursive: true }));
 
 const pictures = (scene) => Array.from({ length: CHEER_PICTURES }, (_, picture) => cheerPicture(scene, picture));
@@ -75,4 +75,8 @@ test("the app plays for the days that are lit, a week before a day, and sparks f
   assert.equal(play([1, 2, 3, 4, 5].map((minute) => cheer(minute, 0, minute === 5 ? "1" : "0", minute === 5, `u${minute % 4}`))).kind, "plus");
   // Who cheered twice is drawn once.
   assert.deepEqual(play([cheer(1, 0, "0", false, "a"), cheer(2, 0, "1", false, "a"), cheer(3, 1, "0"), cheer(4, 2, "0"), cheer(5, 3, "0")]).friends, [0, 1, 2, 3]);
+});
+
+test("a cheer for one of my boards plays only there", () => {
+  assert.deepEqual([isForBoard({ boardId: "gym" }, "gym"), isForBoard({ boardId: "gym" }, "reading"), isForBoard({ boardId: "gym" }, null), isForBoard({ boardId: null }, "gym")], [true, false, false, true]);
 });

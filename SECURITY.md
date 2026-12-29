@@ -45,10 +45,10 @@ A board you add to an account sends its state to the AddOne server over an encry
 
 This is for boards in an account.
 
-- **You choose whether everyone who is signed in to AddOne sees your board.** The setup page and app versions after 2.4.0 ask at the end of setup, and nothing is shown before you say yes. In the app up to 2.4.0 your first board is shown from the start: the setup says so and shows or asks for your name. Leave the name empty, and the board stays hidden. Boards you add later follow the same choice. A shown board leaves the list after 21 weeks without a check-in.
+- **You choose whether everyone who is signed in to AddOne sees your board.** The setup page and the app from version 2.5.0 on ask at the end of setup, and nothing is shown before you say yes. In older app versions your first board is shown from the start: the setup says so and shows or asks for your name. Leave the name empty, and the board stays hidden. Boards you add later follow the same choice. A shown board leaves the list after 21 weeks without a check-in.
 - **What they see:** your name, username and photo, the habit's name, the goal and colours, the lights with their dates, and roughly when the board was last active. They don't see your email address, your time zone or anything about your Wi-Fi. Pick a habit name you don't mind others reading.
 - **You can hide each board** in Profile. Then only people who already follow it and people you follow can see it. You can remove a follower, or block someone.
-- **When you follow someone, they can see your boards too**, also the hidden ones, until you stop following them. The app tells you before you do it.
+- **When you follow someone, even just one of their boards, they can see your boards too**, also the hidden ones, until you stop following them. The app tells you before you do it.
 - **Had a board before this existed?** It stays hidden until you say yes in the app. Friends you connected with by a share code keep seeing what they saw before, which includes some technical details of the board.
 
 ## The board's own Wi-Fi

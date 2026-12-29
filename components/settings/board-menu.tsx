@@ -1,11 +1,13 @@
-import { type ComponentRef, type RefObject, useEffect, useState } from "react";
+import { type ComponentRef, type RefObject, useEffect, useRef, useState } from "react";
 import { Modal, Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from "react-native-reanimated";
 
 import { Icon } from "@/components/ui/icon";
+import { Press } from "@/components/ui/press";
 import { HOLDS_A_NAME } from "@/lib/measure";
 import { theme } from "@/constants/theme";
 import { withAlpha } from "@/lib/color";
+import { MOTION, timing } from "@/lib/motion";
 import { triggerNavigationHaptic } from "@/lib/haptics";
 import { boardLabels } from "@/lib/owned-boards";
 import type { AddOneDevice } from "@/types/addone";
@@ -30,15 +32,27 @@ export function BoardMenu({ anchor, boards, currentId, onChoose, onClose }: {
   useEffect(() => {
     anchor.current?.measureInWindow((x, y, _width, height) => {
       setPlace({ left: x, top: y + height + 8 });
-      shown.value = reduced ? 1 : withTiming(1, { duration: 160 });
+      shown.value = reduced ? 1 : withTiming(1, timing(MOTION.fade));
     });
   }, [anchor, reduced, shown, window.height, window.width]);
 
+  /** It goes as it came, and only then does what was chosen happen. */
+  const isLeaving = useRef(false);
+  function leave(then: () => void) {
+    if (isLeaving.current) return;
+    isLeaving.current = true;
+    shown.value = withTiming(0, timing(MOTION.leave, reduced));
+    setTimeout(then, reduced ? 0 : MOTION.leave);
+  }
+
+  const dimming = useAnimatedStyle(() => ({ opacity: shown.value }));
   const appearing = useAnimatedStyle(() => ({ opacity: shown.value, transform: [{ scale: 0.94 + shown.value * 0.06 }] }));
 
   return (
-    <Modal animationType="none" onRequestClose={onClose} statusBarTranslucent transparent visible>
-      <Pressable accessibilityLabel="Close the list" accessibilityRole="button" onPress={onClose} style={{ position: "absolute", inset: 0, backgroundColor: "rgba(0,0,0,0.32)" }} />
+    <Modal animationType="none" onRequestClose={() => leave(onClose)} statusBarTranslucent transparent visible>
+      <Pressable accessibilityLabel="Close the list" accessibilityRole="button" onPress={() => leave(onClose)} style={{ position: "absolute", inset: 0 }}>
+        <Animated.View style={[{ flex: 1, backgroundColor: "rgba(0,0,0,0.32)" }, dimming]} />
+      </Pressable>
       {place ? (
         <Animated.View
           style={[
@@ -64,16 +78,16 @@ export function BoardMenu({ anchor, boards, currentId, onChoose, onClose }: {
             {boards.map((board) => {
               const selected = board.id === currentId;
               return (
-                <Pressable
+                <Press
                   accessibilityRole="radio"
                   accessibilityState={{ checked: selected }}
                   aria-checked={selected}
                   key={board.id}
                   onPress={() => {
                     triggerNavigationHaptic();
-                    onChoose(board.id);
+                    leave(() => onChoose(board.id));
                   }}
-                  style={({ pressed }) => ({
+                  style={{
                     minHeight: 46,
                     flexDirection: "row",
                     alignItems: "center",
@@ -82,14 +96,14 @@ export function BoardMenu({ anchor, boards, currentId, onChoose, onClose }: {
                     borderCurve: "continuous",
                     paddingHorizontal: 12,
                     paddingVertical: 10,
-                    backgroundColor: withAlpha(theme.colors.textPrimary, pressed ? 0.12 : selected ? 0.07 : 0),
-                  })}
+                    backgroundColor: withAlpha(theme.colors.textPrimary, selected ? 0.07 : 0),
+                  }}
                 >
                   <Text {...HOLDS_A_NAME} numberOfLines={2} style={{ flex: 1, color: theme.colors.textPrimary, fontSize: 16, fontWeight: selected ? "600" : "400", lineHeight: 21, letterSpacing: -0.2 }}>
                     {labels[board.id] ?? board.name}
                   </Text>
                   {selected ? <Icon color={theme.colors.textPrimary} name="check" size={15} weight="semibold" /> : null}
-                </Pressable>
+                </Press>
               );
             })}
           </ScrollView>

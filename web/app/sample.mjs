@@ -38,8 +38,8 @@ for (const file of files.filter((name) => name.endsWith(".js"))) {
 }
 const index = path.join(OUT, "index.html");
 const from = '<script>globalThis.addOneFrom=new URL("./",document.baseURI).href</script>';
-// The app reads its screen from the address. After the app's own script tag, which is still found from the first one.
-const home = '<script>history.replaceState(null,"","/")</script>';
+// The app reads its screen from the address, and ?demoBoards=3 for three boards. After the app's own script tag, which is still found from the first one.
+const home = '<script>history.replaceState(null,"","/"+location.search)</script>';
 writeFileSync(
   index,
   readFileSync(index, "utf8")

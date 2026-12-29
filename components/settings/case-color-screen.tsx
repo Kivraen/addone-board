@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import ColorPicker, { HueSlider, Panel1 } from "reanimated-color-picker";
 
 import { BoardCase } from "@/components/board/board-case";
@@ -7,6 +7,8 @@ import { BoardPhoto } from "@/components/board/board-photo";
 import { useRoutedDevice } from "@/components/devices/device-route-context";
 import { DeviceSettingsScaffold, SettingsNote } from "@/components/settings/device-settings-scaffold";
 import { Icon } from "@/components/ui/icon";
+import { Press } from "@/components/ui/press";
+import { Shows } from "@/components/ui/shows";
 import { TextField } from "@/components/ui/text-field";
 import { theme } from "@/constants/theme";
 import { buildBoardCells, getMergedPalette } from "@/lib/board";
@@ -20,20 +22,23 @@ import { useCaseColors } from "@/store/case-color";
 
 function Dot({ color, name, onPress, selected }: { color: string; name: string; onPress: () => void; selected: boolean }) {
   return (
-    <Pressable
+    <Press
       accessibilityLabel={name}
       accessibilityRole="radio"
       accessibilityState={{ checked: selected }}
       aria-checked={selected}
       onPress={onPress}
-      style={({ pressed }) => ({ padding: 4, opacity: pressed ? 0.6 : 1 })}
+      style={{ padding: 4 }}
     >
-      <View style={{ width: 36, height: 36, borderRadius: 18, padding: 3, borderWidth: 2, borderColor: selected ? theme.colors.textPrimary : "transparent" }}>
+      <View style={{ width: 36, height: 36, borderRadius: 18, padding: 5 }}>
+        <Shows on={selected} style={{ position: "absolute", inset: 0, borderRadius: 18, borderWidth: 2, borderColor: theme.colors.textPrimary }} />
         <View style={{ flex: 1, borderRadius: 15, borderWidth: 1, borderColor: withAlpha(theme.colors.textPrimary, 0.16), backgroundColor: color, alignItems: "center", justifyContent: "center" }}>
-          {selected ? <Icon color={onAccent(color)} name="check" size={12} weight="semibold" /> : null}
+          <Shows on={selected}>
+            <Icon color={onAccent(color)} name="check" size={12} weight="semibold" />
+          </Shows>
         </View>
       </View>
-    </Pressable>
+    </Press>
   );
 }
 

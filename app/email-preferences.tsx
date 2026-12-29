@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { BootScreen } from "@/components/app/boot-screen";
 import { StudioAction } from "@/components/app/studio-controls";
-import { CommunityScreen, LoadingCard, Notice } from "@/components/community/community-ui";
+import { CommunityScreen, Notice } from "@/components/community/community-ui";
 import { SettingsGroup, SettingsSwitchRow } from "@/components/settings/device-settings-scaffold";
 import { useAuth } from "@/hooks/use-auth";
 import { useEmailPreferences } from "@/hooks/use-email-preferences";
@@ -104,11 +104,10 @@ export default function EmailPreferencesRoute() {
     <CommunityScreen
       action={<StudioAction busy={isSaving} disabled={!hasChanges || isLoading} label="Save" onPress={() => void handleSave()} />}
       fallbackHref="/settings"
+      loading={isLoading && "Loading email preferences"}
       title="Emails"
     >
-      {isLoading ? (
-        <LoadingCard label="Loading email preferences" />
-      ) : error ? (
+      {error ? (
         <Notice text={plainProblem(error, "Email preferences could not be loaded. Open this page again.")} tone="error" />
       ) : (
         <>

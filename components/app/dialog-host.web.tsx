@@ -41,7 +41,7 @@ function Overlay({ request }: { request: DialogRequest }) {
   const backdrop = useAnimatedStyle(() => ({ opacity: shown.value }));
   const card = useAnimatedStyle(() =>
     sheet
-      ? { transform: [{ translateY: (1 - shown.value) * 420 }] }
+      ? { transform: [{ translateY: `${(1 - shown.value) * 100}%` }] }
       : { opacity: shown.value, transform: [{ scale: 0.97 + shown.value * 0.03 }] },
   );
 

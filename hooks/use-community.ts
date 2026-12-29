@@ -1,4 +1,4 @@
-import { type InfiniteData, infiniteQueryOptions, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type InfiniteData, infiniteQueryOptions, type QueryClient, type QueryKey, queryOptions, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { useAuth } from "@/hooks/use-auth";
@@ -18,8 +18,10 @@ import {
   peopleGateState,
   recordOrEmpty,
 } from "@/lib/community/rules";
+import { personFromBoards, withMoreBoards } from "@/lib/community/today";
 import { boardCountWithUnfinished } from "@/lib/owned-boards";
 import { NoAnswerError, withReadLimit } from "@/lib/read-limit";
+import { getSupabaseClient } from "@/lib/supabase";
 import type { SharedBoard } from "@/types/addone";
 import type {
   BoardChoice,
@@ -30,6 +32,7 @@ import type {
   EveryonePage,
   FollowFlashPatch,
   FollowingBoard,
+  FollowStatus,
   ReportReason,
 } from "@/lib/community/types";
 
@@ -44,6 +47,16 @@ export function useCommunityScope() {
   const backend: CommunityBackend = isDemo ? demoCommunityBackend : cloudCommunityBackend;
   const scope = isDemo ? "demo" : userId ?? "signed-out";
   return { backend, enabled, scope, userId };
+}
+
+/** Asked before something is saved after a wait: another tab can have signed someone else in meanwhile. */
+export function useIsStillMe() {
+  const { scope, userId } = useCommunityScope();
+  return useCallback(async () => {
+    if (scope === "demo") return true;
+    const session = await getSupabaseClient()?.auth.getSession();
+    return session?.data.session?.user.id === userId;
+  }, [scope, userId]);
 }
 
 export const communityKeys = {
@@ -91,19 +104,33 @@ export function useCommunityMe() {
   };
 }
 
-export function useFollowing(enabledByCaller = true) {
-  const { backend, enabled, scope } = useCommunityScope();
-  const query = useQuery({
-    enabled: enabled && enabledByCaller,
+// Somebody waits for it: without a connection it fails instead of waiting for one.
+const ANSWER_NOW = { networkMode: "always", staleTime: 15_000 } as const;
+
+function followingQuery(backend: CommunityBackend, scope: string) {
+  return queryOptions({
     queryKey: communityKeys.following(scope),
     queryFn: () => withReadLimit(backend.listFollowing()),
     retry: shouldRetry,
   });
+}
+
+/** Who I follow, for an answer that has to be right now: read again unless it just was. */
+export function useReadFollowing() {
+  const { backend, scope } = useCommunityScope();
+  const queryClient = useQueryClient();
+  return useCallback(() => queryClient.fetchQuery({ ...followingQuery(backend, scope), ...ANSWER_NOW }), [backend, queryClient, scope]);
+}
+
+export function useFollowing(enabledByCaller = true) {
+  const { backend, enabled, scope } = useCommunityScope();
+  const query = useQuery({ ...followingQuery(backend, scope), enabled: enabled && enabledByCaller });
   return {
     entries: listOrEmpty(query.data),
     isLoaded: query.data !== undefined,
     isLoading: query.isLoading && enabled && enabledByCaller,
     problem: query.error ? classifyCommunityError(query.error) : null,
+    readAt: query.dataUpdatedAt,
     refetch: query.refetch,
   };
 }
@@ -118,12 +145,8 @@ export function useFollowing(enabledByCaller = true) {
 // effects run forever while this query had no data (not joined, or loading).
 const NO_FOLLOWING_BOARDS: FollowingBoard[] = [];
 
-export function useFollowingBoards(options: { enabled: boolean; poll?: boolean }) {
-  const { backend, enabled, scope } = useCommunityScope();
-  const queryClient = useQueryClient();
-  const isEnabled = enabled && options.enabled;
-  const query = useQuery({
-    enabled: isEnabled,
+function followingBoardsQuery(backend: CommunityBackend, scope: string, queryClient: QueryClient) {
+  return queryOptions({
     queryKey: communityKeys.followingBoards(scope),
     queryFn: async () => {
       try {
@@ -139,7 +162,17 @@ export function useFollowingBoards(options: { enabled: boolean; poll?: boolean }
     },
     retry: shouldRetry,
     staleTime: 30_000,
-    refetchInterval: options.poll ? FOLLOWED_BOARDS_POLL_MS : false,
+  });
+}
+
+export function useFollowingBoards(options: { enabled: boolean; /** `slow`: once a minute, for a page that only names who checked in. */ poll?: boolean | "slow" }) {
+  const { backend, enabled, scope } = useCommunityScope();
+  const queryClient = useQueryClient();
+  const isEnabled = enabled && options.enabled;
+  const query = useQuery({
+    ...followingBoardsQuery(backend, scope, queryClient),
+    enabled: isEnabled,
+    refetchInterval: options.poll === "slow" ? FOLLOWING_BOARDS_POLL_MS : options.poll ? FOLLOWED_BOARDS_POLL_MS : false,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
   });
@@ -174,22 +207,58 @@ export function useFollowers(enabledByCaller = true, { poll = true }: { poll?: b
   };
 }
 
+function followerBoardsQuery(backend: CommunityBackend, scope: string) {
+  return queryOptions({
+    queryKey: communityKeys.followerBoards(scope),
+    queryFn: () => withReadLimit(backend.listFollowerBoards()),
+    retry: shouldRetry,
+    staleTime: 30_000,
+  });
+}
+
 /** Boards of the people who follow me, hidden ones too. */
 export function useFollowerBoards(enabledByCaller = true) {
   const { backend, enabled, scope } = useCommunityScope();
   const query = useQuery({
+    ...followerBoardsQuery(backend, scope),
     enabled: enabled && enabledByCaller,
-    queryKey: communityKeys.followerBoards(scope),
-    queryFn: () => withReadLimit(backend.listFollowerBoards()),
     refetchInterval: FOLLOWING_BOARDS_POLL_MS,
-    retry: shouldRetry,
-    staleTime: 30_000,
   });
   return {
     boards: listOrEmpty(query.data),
-    failed: query.isError && !query.data,
-    isLoading: query.isLoading && enabled && enabledByCaller,
+    // Also while it is read again after a failure: a page would else go back to loading every minute.
+    failed: query.errorUpdateCount > 0 && !query.data,
+    isLoading: query.isLoading && query.errorUpdateCount === 0 && enabled && enabledByCaller,
     refetch: query.refetch,
+  };
+}
+
+const EXTRA_BOARDS_WAIT_MS = 1500;
+
+/**
+ * The boards that I see though their owner may hide them from everyone: those I
+ * follow, and those of the people who follow me. A person's card and their page
+ * show the same boards with it.
+ */
+export function useBoardsShownToMe(enabledByCaller = true) {
+  const following = useFollowingBoards({ enabled: enabledByCaller });
+  const followers = useFollowerBoards(enabledByCaller);
+  const boards = useMemo(() => withMoreBoards<CommunityBoard>(followers.boards, following.boards), [followers.boards, following.boards]);
+  const isReading = following.isLoading || followers.isLoading;
+  const [isLate, setIsLate] = useState(false);
+  useEffect(() => {
+    if (!isReading) return;
+    const timer = setTimeout(() => setIsLate(true), EXTRA_BOARDS_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [isReading]);
+  return {
+    boards,
+    /** One of the two lists couldn't be read, so a board can be missing. */
+    failed: followers.failed || Boolean(following.problem && !following.hasLoaded),
+    /** For a page that can do without them: it waits a moment, so that nothing moves, but not longer. */
+    isLoading: isReading && !isLate,
+    isReading,
+    refetch: () => Promise.all([following.refetch(), followers.refetch()]),
   };
 }
 
@@ -274,17 +343,20 @@ function everyoneQuery(backend: CommunityBackend, scope: string) {
   });
 }
 
-/** Reads the first page of Everyone before it is opened. */
+/** Reads what Find people needs before it is opened. */
 export function usePrefetchEveryone() {
   const { backend, enabled, scope } = useCommunityScope();
   const queryClient = useQueryClient();
   return useCallback(() => {
-    if (enabled) void queryClient.prefetchInfiniteQuery(everyoneQuery(backend, scope));
+    if (!enabled) return;
+    void queryClient.prefetchInfiniteQuery(everyoneQuery(backend, scope));
+    void queryClient.prefetchQuery(followerBoardsQuery(backend, scope));
   }, [backend, enabled, queryClient, scope]);
 }
 
-export function useEveryone(options: { poll: boolean }) {
-  const { backend, enabled, scope, userId } = useCommunityScope();
+export function useEveryone(options: { /** Off until it is known who sees my board: nothing of others is read before. */ enabled?: boolean; poll: boolean }) {
+  const { backend, enabled: isOn, scope, userId } = useCommunityScope();
+  const enabled = isOn && options.enabled !== false;
   const query = useInfiniteQuery({
     ...everyoneQuery(backend, scope),
     enabled,
@@ -313,17 +385,58 @@ export function useEveryone(options: { poll: boolean }) {
   };
 }
 
+function personQuery(backend: CommunityBackend, scope: string, handle: string) {
+  return queryOptions({
+    queryKey: communityKeys.person(scope, handle),
+    queryFn: () => withReadLimit(backend.getPerson(handle)),
+    retry: shouldRetry,
+  });
+}
+
+/**
+ * Every board of a person that I may see, read when it is asked for: a list
+ * can hold only some of them (a page of Everyone, a search).
+ */
+export function useReadBoardsOf() {
+  const { backend, scope } = useCommunityScope();
+  const queryClient = useQueryClient();
+  return useCallback(
+    async (userId: string, handle: string | null) => {
+      const [person, following, followers] = await Promise.all([
+        handle ? queryClient.fetchQuery({ ...personQuery(backend, scope, handle.toLowerCase()), ...ANSWER_NOW }) : null,
+        queryClient.fetchQuery({ ...followingBoardsQuery(backend, scope, queryClient), networkMode: "always" }),
+        queryClient.fetchQuery({ ...followerBoardsQuery(backend, scope), networkMode: "always" }),
+      ]);
+      const shown = withMoreBoards<CommunityBoard>(followers, following).filter((board) => board.ownerUserId === userId);
+      return withMoreBoards(person?.userId === userId ? person.publicBoards : [], shown);
+    },
+    [backend, queryClient, scope],
+  );
+}
+
 export function useCommunityPerson(handle: string | null) {
   const { backend, enabled, scope } = useCommunityScope();
   const normalized = (handle ?? "").trim().replace(/^@/, "").toLowerCase();
+  const queryClient = useQueryClient();
   const query = useQuery({
+    ...personQuery(backend, scope, normalized),
     enabled: enabled && Boolean(normalized),
-    queryKey: communityKeys.person(scope, normalized),
-    queryFn: () => withReadLimit(backend.getPerson(normalized)),
-    retry: shouldRetry,
+    // Opened from their card, the page shows what the card did while it is read.
+    placeholderData: () => {
+      // Only what was read just now: an older list can still have a board that is hidden since.
+      const isFresh = (key: QueryKey) => Date.now() - (queryClient.getQueryState(key)?.dataUpdatedAt ?? 0) < 60_000;
+      const everyone = communityKeys.everyone(scope);
+      const pages = (isFresh(everyone) && queryClient.getQueryData<InfiniteData<EveryonePage>>(everyone)?.pages) || [];
+      const searched = queryClient
+        .getQueriesData<CommunityBoard[]>({ queryKey: [...COMMUNITY_ROOT, scope, "board-search"] })
+        .flatMap(([key, boards]) => (isFresh(key) && boards) || []);
+      return personFromBoards(withMoreBoards(pages.flatMap((page) => page.boards), searched), normalized);
+    },
   });
   return {
     person: query.data ?? null,
+    /** From a card, not read yet: it can't say which boards are hidden. */
+    isFromCard: query.isPlaceholderData,
     isLoading: enabled && Boolean(normalized) && query.isLoading,
     notFound: query.isSuccess && query.data === null,
     problem: query.error ? classifyCommunityError(query.error) : null,
@@ -422,18 +535,19 @@ export function useCommunityActions() {
 
   // Everyone keeps its order while it is open: only the buttons change. People I
   // follow come first the next time it is read.
-  const markFollowed = (userId: string, isFollowing: boolean) => {
+  const markFollowed = (userId: string, isFollowed: (boardId: string) => boolean) => {
+    const mark = (board: CommunityBoard) => (board.ownerUserId === userId ? { ...board, isFollowing: isFollowed(board.boardId) } : board);
     queryClient.setQueryData<InfiniteData<EveryonePage>>(communityKeys.everyone(scope), (current) =>
       current && {
         ...current,
         pages: current.pages.map((page) => ({
           ...page,
-          boards: page.boards.map((board) => (board.ownerUserId === userId ? { ...board, isFollowing } : board)),
+          boards: page.boards.map(mark),
         })),
       },
     );
     queryClient.setQueriesData<CommunityBoard[]>({ queryKey: [...COMMUNITY_ROOT, scope, "board-search"] }, (current) =>
-      current?.map((board) => (board.ownerUserId === userId ? { ...board, isFollowing } : board)),
+      current?.map(mark),
     );
     void queryClient.invalidateQueries({ queryKey: communityKeys.everyone(scope), refetchType: "none" });
   };
@@ -461,18 +575,37 @@ export function useCommunityActions() {
     ["visibility", "everyone"],
   );
   const removeAllFollowers = make((deviceId: string) => backend.removeAllBoardFollowers(deviceId), ["followers", "follower-boards"]);
-  const follow = make((userId: string) => backend.follow(userId), ["following", "following-boards", "follower-boards", "person"], (userId) =>
-    markFollowed(userId, true),
+  const isDone = (status: FollowStatus) => status === "following" || status === "following_and_requested";
+  const follow = make((userId: string) => backend.follow(userId), ["following", "following-boards", "follower-boards", "person"], (userId, status) => {
+    if (isDone(status)) markFollowed(userId, () => true);
+  });
+  // The ones left out can have been share-code follows.
+  const followBoards = make(
+    (input: { userId: string; boardIds: string[] }) => backend.followBoards(input),
+    ["following", "following-boards", "follower-boards", "person", "shared-boards"],
+    ({ boardIds, userId: ownerUserId }, { followed, status }) => {
+      if (isDone(status) && followed === boardIds.length) markFollowed(ownerUserId, (boardId) => boardIds.includes(boardId));
+    },
   );
   // Unfollowing a person ends share-code follows of theirs too.
+  // Their follow of a hidden board of mine can end with it.
   const unfollow = make((ownerUserId: string) => backend.unfollow(ownerUserId), [
+    "followers",
     "following",
     "following-boards",
     "follower-boards",
     "person",
     "shared-boards",
-  ], (ownerUserId) => markFollowed(ownerUserId, false));
-  const removeFollower = make((followerUserId: string) => backend.removeFollower(followerUserId), ["followers", "follower-boards"]);
+  ], (ownerUserId) => markFollowed(ownerUserId, () => false));
+  // Their hidden boards go with it: I saw those because they follow me.
+  const removeFollower = make((followerUserId: string) => backend.removeFollower(followerUserId), [
+    "followers",
+    "follower-boards",
+    "following",
+    "following-boards",
+    "person",
+    "shared-boards",
+  ]);
   const setFollowFlash = make((input: FollowFlashPatch) => backend.setFollowFlash(input), ["following", "following-boards", "person"]);
   const setBoardFlash = make(
     (input: { boardId: string; enabled: boolean }) => backend.setBoardFlashForFollowers(input),
@@ -503,6 +636,7 @@ export function useCommunityActions() {
     setVisibility,
     removeAllFollowers,
     follow,
+    followBoards,
     unfollow,
     removeFollower,
     setFollowFlash,

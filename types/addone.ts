@@ -340,6 +340,8 @@ export interface SharedBoard {
    * time zone, so lib/community/today.ts needs it to know whether "today" is.
    */
   lastActivityAt?: string | null;
+  /** Community boards I follow: the hour of the last check-in. A report alone doesn't move it. */
+  lastCheckInAt?: string | null;
   recordedDaysTotal: number;
   successfulWeeksTotal: number;
   weeklyTarget: number;

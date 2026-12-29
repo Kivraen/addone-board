@@ -1,15 +1,19 @@
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+import { type ReactElement, useEffect } from "react";
+import Animated, { interpolateColor, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from "react-native-reanimated";
 import { Portal, PortalHost, PortalProvider } from "@gorhom/portal";
-import type { BottomTabBarProps } from "expo-router/js-tabs";
+import type { BottomTabBarProps, BottomTabNavigationOptions } from "expo-router/js-tabs";
 import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
 import { LinearGradient } from "expo-linear-gradient";
-import { Tabs } from "expo-router";
-import { ActivityIndicator, Image, Pressable, Text, View, type ViewStyle, useWindowDimensions } from "react-native";
+import { Tabs, useIsFocused } from "expo-router";
+import { ActivityIndicator, Easing, Image, Pressable, Text, View, type ViewStyle, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { Appear } from "@/components/ui/appear";
 import { Icon } from "@/components/ui/icon";
+import { Swap } from "@/components/ui/swap";
 import { theme } from "@/constants/theme";
 import { useAccent } from "@/hooks/use-accent";
+import { MOTION, timing } from "@/lib/motion";
 import type { PrimaryActionState } from "@/components/ui/primary-action-button";
 
 const glass = isLiquidGlassAvailable();
@@ -146,14 +150,40 @@ export function Dock({ emitter, navigateToTab, requests, state }: BottomTabBarPr
   );
 }
 
+/**
+ * iOS lays the tabs over each other in their order. So the one on the left just stays, and the one on the right
+ * fades in over it or out again. Expo's own "fade" lets both go half transparent, and the screen goes dark. When a
+ * tab is drawn for the first time Expo starts the move anew and puts the old one at its end: here that is harmless.
+ */
+function tabFade(reduced: boolean): BottomTabNavigationOptions {
+  if (reduced) return { animation: "none" };
+  return {
+    animation: "fade",
+    sceneStyleInterpolator: ({ current }) => ({
+      sceneStyle: { opacity: current.progress.interpolate({ extrapolate: "clamp", inputRange: [0, 1], outputRange: [1, 0] }) },
+    }),
+    transitionSpec: { animation: "timing", config: { duration: MOTION.fade, easing: Easing.out(Easing.cubic) } },
+  };
+}
+
+/** A page fading out lies on top of the new one for a moment: a tap must not land on it. */
+function TouchOnlyInFront({ children }: { children: ReactElement }) {
+  return (
+    <View pointerEvents={useIsFocused() ? "auto" : "none"} style={{ flex: 1 }}>
+      {children}
+    </View>
+  );
+}
+
 export function IosTabs({ requests }: { requests: number }) {
+  const reduced = useReducedMotion();
   return (
     <PortalProvider shouldAddRootHost={false}>
       <Tabs
         backBehavior="initialRoute"
+        screenLayout={({ children }) => <TouchOnlyInFront>{children}</TouchOnlyInFront>}
         screenOptions={{
-          // At once, as Apple's own tab bars do: the "fade" here first drops the old page and goes dark for a moment.
-          animation: "none",
+          ...tabFade(reduced),
           freezeOnBlur: false,
           headerShown: false,
           sceneStyle: { backgroundColor: theme.colors.bgBase },
@@ -195,11 +225,19 @@ function DockButton({ state, doneToday, habit, locked, onPress }: DockActionProp
   const busy = state === "applying";
   const disabled = locked || busy || state === "disabled";
   const color = disabled ? "#C0C2C4" : done ? accent : "#141516";
+  const reduced = useReducedMotion();
   const depth = useSharedValue(0);
+  const lit = useSharedValue(!done && !disabled ? 1 : 0);
   const push = useAnimatedStyle(() => ({
+    backgroundColor: interpolateColor(lit.value, [0, 1], ["#202224", theme.colors.control]),
+    borderColor: interpolateColor(lit.value, [0, 1], ["#37393B", "#F3F3F0"]),
     transform: [{ translateY: depth.value * 1 }, { scale: 1 - depth.value * 0.024 }],
   }));
   const ready = !done && !disabled;
+  // Saved, it goes dark softly, as it was pressed.
+  useEffect(() => {
+    lit.value = withTiming(ready ? 1 : 0, timing(MOTION.fade, reduced));
+  }, [lit, ready, reduced]);
   const title = busy ? "Saving" : done ? "Undo" : state === "disabled" && doneToday ? "Done" : "Check in";
   return (
     <Pressable
@@ -210,10 +248,10 @@ function DockButton({ state, doneToday, habit, locked, onPress }: DockActionProp
       accessibilityHint={"Your habit, " + habit}
       accessibilityState={{ busy, disabled }}
       onPressIn={() => {
-        depth.value = withTiming(1, { duration: 85 });
+        depth.value = withTiming(1, timing(MOTION.pressIn, reduced));
       }}
       onPressOut={() => {
-        depth.value = withTiming(0, { duration: 135 });
+        depth.value = withTiming(0, timing(MOTION.pressOut, reduced));
       }}
       style={{ height: dockHeight, justifyContent: "center", marginLeft: width < 380 ? 9 : 13 }}
     >
@@ -227,32 +265,32 @@ function DockButton({ state, doneToday, habit, locked, onPress }: DockActionProp
             borderCurve: "continuous",
             alignItems: "center",
             justifyContent: "center",
-            flexDirection: "row",
-            gap: 7,
-            backgroundColor: ready ? theme.colors.control : "#202224",
             borderWidth: 1,
-            borderColor: ready ? "#F3F3F0" : "#37393B",
           },
           push,
         ]}
       >
-        {busy ? (
-          <ActivityIndicator color={color} />
-        ) : done ? (
-          <Icon color={color} name="undo" size={16} />
-        ) : (
-          <Image
-            source={require("../../assets/branding/logos/ao_black_chmrk.png")}
-            resizeMode="contain"
-            style={{ height: 15, width: 17, tintColor: color }}
-          />
-        )}
-        <Text
-          maxFontSizeMultiplier={1.12}
-          style={{ color, fontSize: width < 380 ? 15 : 16, fontWeight: "600", letterSpacing: -0.45 }}
-        >
-          {title}
-        </Text>
+        <Swap id={`${title} ${color}`} style={{ alignSelf: "stretch" }}>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7 }}>
+            {busy ? (
+              <ActivityIndicator color={color} />
+            ) : done ? (
+              <Icon color={color} name="undo" size={16} />
+            ) : (
+              <Image
+                source={require("../../assets/branding/logos/ao_black_chmrk.png")}
+                resizeMode="contain"
+                style={{ height: 15, width: 17, tintColor: color }}
+              />
+            )}
+            <Text
+              maxFontSizeMultiplier={1.12}
+              style={{ color, fontSize: width < 380 ? 15 : 16, fontWeight: "600", letterSpacing: -0.45 }}
+            >
+              {title}
+            </Text>
+          </View>
+        </Swap>
       </Animated.View>
     </Pressable>
   );

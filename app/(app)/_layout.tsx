@@ -8,10 +8,12 @@ import { BootScreen } from "@/components/app/boot-screen";
 import { theme } from "@/constants/theme";
 import { useAuth } from "@/hooks/use-auth";
 import { asksForTerms } from "@/lib/legal-gate";
+import { useBoardSwitch } from "@/store/board-switch";
 import { clearReturnPath, getReturnPath, rememberReturnPath } from "@/lib/return-path";
 
 export default function AppLayout() {
   const reduced = useReducedMotion();
+  const isSwitching = useBoardSwitch((state) => state.isSwitching);
   const { legalAcceptanceStatus, mode, status } = useAuth();
   const segments = useSegments();
   const pathname = usePathname();
@@ -20,6 +22,8 @@ export default function AppLayout() {
   // Only for a link opened while signed out, not after signing out on some screen.
   const wasSignedIn = useRef(false);
   const wasReady = useRef(false);
+  // The next person to sign in may be somebody else: the opened link isn't theirs.
+  const hasSignedOut = useRef(false);
   const ready = status === "signedIn" && legalAcceptanceStatus !== "checking" && legalAcceptanceStatus !== "required";
 
   useEffect(() => {
@@ -27,9 +31,14 @@ export default function AppLayout() {
       wasReady.current = true;
     } else if (status === "signedOut") {
       wasReady.current = false;
+      if (wasSignedIn.current) hasSignedOut.current = true;
     }
     if (status === "signedIn") {
       wasSignedIn.current = true;
+      // New terms come before the page that a link opened.
+      if (legalAcceptanceStatus === "required" && !wasReady.current && !hasSignedOut.current && getReturnPath() === "/" && openedAt !== "/" && openedAt !== "/legal-consent") {
+        rememberReturnPath(openedAt);
+      }
     } else if (mode === "cloud" && status !== "loading" && !wasSignedIn.current && openedAt !== "/" && openedAt !== "/sign-in") {
       rememberReturnPath(openedAt);
     }
@@ -37,7 +46,7 @@ export default function AppLayout() {
     if (ready && pathname === getReturnPath()) {
       clearReturnPath();
     }
-  }, [mode, openedAt, pathname, ready, status]);
+  }, [legalAcceptanceStatus, mode, openedAt, pathname, ready, status]);
 
   if (mode === "cloud" && (status === "loading" || (status === "signedIn" && legalAcceptanceStatus === "checking"))) {
     return <BootScreen />;
@@ -70,7 +79,7 @@ export default function AppLayout() {
               contentStyle: { backgroundColor: theme.colors.bgBase },
             }}
           />
-          <Stack.Screen name="devices/[deviceId]" options={{ contentStyle: { backgroundColor: theme.colors.bgBase } }} />
+          <Stack.Screen name="devices/[deviceId]" options={{ animation: reduced ? "none" : isSwitching ? "fade" : "default", contentStyle: { backgroundColor: theme.colors.bgBase } }} />
         </Stack>
       </StackMotion>
     </View>

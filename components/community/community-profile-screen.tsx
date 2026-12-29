@@ -2,9 +2,10 @@
 
 import { useRouter, type Href } from "expo-router";
 import { useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 
 import { Icon } from "@/components/ui/icon";
+import { Press } from "@/components/ui/press";
 import { theme } from "@/constants/theme";
 import { useBlockedPeople, useCommunityActions, useCommunityMe } from "@/hooks/use-community";
 import { openReportFor } from "@/lib/community/report-target";
@@ -19,7 +20,6 @@ import {
   Button,
   CommunityClosedCard,
   CommunityScreen,
-  LoadingCard,
   Notice,
   PersonRow,
   ProblemCard,
@@ -34,15 +34,15 @@ export function CommunityProfileScreen() {
 
   if (isLoading) {
     return (
-      <CommunityScreen fallbackHref={"/profile" as Href} title="Blocked people">
-        <LoadingCard label="Loading…" />
+      <CommunityScreen fallbackHref={"/profile" as Href} loading="Loading…" title="Blocked people">
+        {null}
       </CommunityScreen>
     );
   }
   if (problem || !me) {
     return (
-      <CommunityScreen fallbackHref={"/profile" as Href} title="Blocked people">
-        {problem ? <ProblemCard onRetry={() => void refetch()} problem={problem} /> : <LoadingCard label="Loading…" />}
+      <CommunityScreen fallbackHref={"/profile" as Href} loading={!problem && "Loading…"} title="Blocked people">
+        {problem ? <ProblemCard onRetry={() => void refetch()} problem={problem} /> : null}
       </CommunityScreen>
     );
   }
@@ -68,13 +68,11 @@ export function CommunityProfileScreen() {
   }
 
   return (
-    <CommunityScreen fallbackHref={"/profile" as Href} title="Blocked people">
+    <CommunityScreen fallbackHref={"/profile" as Href} loading={blocked.isLoading && "Loading…"} title="Blocked people">
       {notice ? <Notice text={`${notice.title}. ${notice.body}`} tone="info" /> : null}
 
       <View style={{ gap: 12 }}>
-        {blocked.isLoading ? (
-          <LoadingCard label="Loading…" />
-        ) : blocked.problem ? (
+        {blocked.problem ? (
           <ProblemCard onRetry={() => void blocked.refetch()} problem={blocked.problem} />
         ) : blocked.blocked.length === 0 ? (
           <Body>You haven’t blocked anyone.</Body>
@@ -92,14 +90,14 @@ export function CommunityProfileScreen() {
                 onPress={() => void unblock(person.userId, person.displayName)}
                 tone="secondary"
               />
-              <Pressable
+              <Press
                 accessibilityLabel={`Report ${person.displayName}`}
                 accessibilityRole="button"
                 onPress={() => router.push(openReportFor({ userId: person.userId, displayName: person.displayName, handle: person.handle }) as Href)}
-                style={({ pressed }) => ({ alignItems: "center", justifyContent: "center", width: 44, height: 44, marginRight: -12, opacity: pressed ? 0.5 : 1 })}
+                style={{ alignItems: "center", justifyContent: "center", width: 44, height: 44, marginRight: -12 }}
               >
                 <Icon color={theme.colors.textSecondary} name="flag" size={17} />
-              </Pressable>
+              </Press>
             </View>
           ))
         )}
