@@ -93,11 +93,13 @@ function BeforePeople({ bottomInset = theme.layout.tabScrollBottom }: FriendsTab
   const wide = isWideWebLayout(useWindowDimensions().width);
   const { choice, problem, refetch, state } = usePeopleGate();
   return (
-    <ScreenScrollView {...(wide ? WIDE_PAGE : { bottomInset, contentContainerStyle: { paddingTop: 20 }, contentMaxWidth: 520 })}>
-      <ScreenSection style={{ gap: wide ? 36 : 24 }}>
-        <View style={wide ? { minHeight: 48, justifyContent: "center" } : undefined}>
-          <StudioTitle title="People" />
-        </View>
+    <ScreenScrollView {...(wide ? WIDE_PAGE : { bottomInset, contentMaxWidth: 520, tabTop: { title: "People" } })}>
+      <ScreenSection style={wide ? { gap: 36 } : { paddingTop: 24 }}>
+        {wide ? (
+          <View style={{ minHeight: 48, justifyContent: "center" }}>
+            <StudioTitle title="People" />
+          </View>
+        ) : null}
         <View style={wide ? { width: 440, maxWidth: "100%", alignSelf: "center" } : undefined}>
           {state === "ask" && choice ? <ShowBoardQuestion choice={choice} /> : problem ? <ProblemCard onRetry={() => void refetch()} problem={problem} /> : null}
         </View>
@@ -192,9 +194,9 @@ function People({ bottomInset = theme.layout.tabScrollBottom }: FriendsTabConten
       showToast("The board wasn’t removed. Try again.", "error");
     }
   }
-  // Community boards are not live: re-read them about once a minute while
-  // this tab is on screen (the server allows 360 reads an hour), on focus and
-  // on pull to refresh. Friends' boards stay live through Realtime.
+  // The server tells of a change at once (use-people-live). In case that is lost,
+  // they are also read every 20 seconds while this tab is on screen (the server
+  // allows 360 reads an hour), on focus and on pull to refresh.
   useFollowingBoards({ enabled: hasCommunity, poll: hasCommunity && isFocused });
   const [isPullRefreshing, setIsPullRefreshing] = useState(false);
   const [reads, setReads] = useState(0);
@@ -502,12 +504,11 @@ function People({ bottomInset = theme.layout.tabScrollBottom }: FriendsTabConten
       keepsFieldVisible={false}
       bottomInset={bottomInset}
       contentMaxWidth={520}
-      contentContainerStyle={{ gap: 18, paddingTop: 14 }}
       refreshControl={refreshControl}
+      tabTop={{ action: findButton, title: "People" }}
     >
       <ScreenSection style={{ gap: 20 }}>
         <View>
-          <StudioTitle action={findButton} title="People" />
           <Fold>{followersLine ? <View style={{ paddingTop: 10 }}>{followersLine}</View> : null}</Fold>
           <Fold>{searchField ? <View style={{ paddingTop: 14 }}>{searchField}</View> : null}</Fold>
         </View>

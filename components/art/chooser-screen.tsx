@@ -3,7 +3,6 @@ import { useRef, useState, type ReactNode } from "react";
 import { ScrollView, Text, useWindowDimensions, View, type LayoutChangeEvent, type ScrollViewInstance } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 
-import { StudioBack, StudioHeader } from "@/components/app/studio-controls";
 import { BoardLights } from "@/components/board/board-lights";
 import { useElapsed } from "@/components/art/art-board";
 import { ScreenView } from "@/components/layout/screen-frame";
@@ -18,6 +17,7 @@ import type { Frame } from "@/lib/board-art/draw";
 import { withAlpha } from "@/lib/color";
 import { afterCheckInPath } from "@/lib/device-routes";
 import { showToast } from "@/lib/dialog";
+import { HAS_NATIVE_BAR } from "@/lib/page-bar-options";
 import { isWideWebLayout } from "@/lib/web-layout";
 
 const c = theme.colors;
@@ -227,6 +227,7 @@ export function ChooserScreen({
   const gallery = (
     <ScrollView
       ref={list}
+      alwaysBounceVertical={false}
       contentContainerStyle={{ paddingBottom: 24, paddingTop: 6 }}
       onContentSizeChange={() => {
         if (wanted.current !== null) list.current?.scrollTo({ animated: false, y: wanted.current });
@@ -259,26 +260,16 @@ export function ChooserScreen({
       </View>
     </ScrollView>
   );
-  const heading = (
-    <View style={{ alignItems: "center", flexDirection: "row", gap: 12, minHeight: 44 }}>
-      <StudioBack onPress={back} />
-      <Text accessibilityRole="header" numberOfLines={1} style={{ flex: 1, color: c.textPrimary, fontSize: 20, lineHeight: 26, fontWeight: "600", letterSpacing: -0.4 }}>
-        {title}
-      </Text>
-    </View>
-  );
-
   return (
     <>
-      <Stack.Screen options={{ headerShown: false }} />
-      <ScreenView bottomInset={0} contentMaxWidth={beside ? 1360 : theme.layout.narrowContentWidth} style={wide ? { paddingHorizontal: 40 - theme.layout.pagePadding, paddingTop: 18 } : undefined}>
+      {HAS_NATIVE_BAR ? null : <Stack.Screen options={{ headerShown: false }} />}
+      <ScreenView bar={{ onBack: back, title }} bottomInset={0} contentMaxWidth={beside ? 1360 : theme.layout.narrowContentWidth}>
         {beside ? (
           <View style={{ flex: 1, gap: wide ? 24 : 10 }}>
-            {wide ? <StudioHeader left={<StudioBack onPress={back} />} title={title} /> : heading}
             <View style={{ flex: 1, flexDirection: "row", gap: wide ? 48 : 24 }}>
               <View style={{ flex: 1, gap: wide ? 24 : 10, minWidth: 0, paddingBottom: 12 }}>
                 {/* In a low window it scrolls, so that the buttons stay in sight. */}
-                <ScrollView showsVerticalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 1 }}>
+                <ScrollView alwaysBounceVertical={false} showsVerticalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 1 }}>
                   {stage}
                 </ScrollView>
                 <View style={{ maxWidth: 440 }}>{buttons}</View>
@@ -290,7 +281,6 @@ export function ChooserScreen({
           </View>
         ) : (
           <View style={{ flex: 1, gap: 12 }}>
-            {heading}
             {stage}
             {gallery}
             <View style={{ paddingBottom: 12, paddingTop: 4 }}>{buttons}</View>

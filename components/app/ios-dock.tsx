@@ -1,5 +1,7 @@
-import { type ReactElement, useEffect } from "react";
-import Animated, { interpolateColor, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from "react-native-reanimated";
+import { type ReactElement, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import Animated, { interpolateColor, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
 import { Portal, PortalHost, PortalProvider } from "@gorhom/portal";
 import type { BottomTabBarProps, BottomTabNavigationOptions } from "expo-router/js-tabs";
 import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
@@ -19,6 +21,8 @@ import type { PrimaryActionState } from "@/components/ui/primary-action-button";
 const glass = isLiquidGlassAvailable();
 const BROWSER_GLASS =
   process.env.EXPO_OS === "web" ? ({ backdropFilter: "blur(24px) saturate(1.6)", WebkitBackdropFilter: "blur(24px) saturate(1.6)" } as ViewStyle) : null;
+/** What scrolls under the bar shows in it. */
+const seesThrough = glass || BROWSER_GLASS !== null;
 const host = "addone-check-in";
 const items = {
   index: ["Home", "home", "homeFill"],
@@ -29,7 +33,70 @@ const items = {
 export const dockHeight = 56;
 const dockCorner = 16;
 const tabInset = 4;
+/** How the light behind the chosen tab goes to the next one: quick, with a hint of give. */
+const SLIDE = { damping: 26, mass: 0.7, stiffness: 340 };
 export const dockInset = (bottom: number) => Math.max(12, bottom - 8);
+
+/**
+ * The light behind the chosen tab. It slides to the next one, and a finger that moves along the bar
+ * takes it with it, as on Apple's own bar.
+ */
+function useTabLight({ count, go, index }: { count: number; go: (index: number) => void; index: number }) {
+  const reduced = useReducedMotion();
+  const [width, setWidth] = useState(0);
+  const step = width / count;
+  const x = useSharedValue(0);
+  const lifted = useSharedValue(0);
+  const startedAt = useSharedValue(0);
+  /** The tab under the light while a finger moves it: its icon is lit already. */
+  const [over, setOver] = useState<number | null>(null);
+  const overAt = useSharedValue(-1);
+  const placedAt = useRef(0);
+  const choose = useRef(go);
+  choose.current = go;
+  // Only another tab makes it slide, not the bar appearing or changing its width.
+  useLayoutEffect(() => {
+    x.value = placedAt.current === step && !reduced ? withSpring(index * step, SLIDE) : index * step;
+    placedAt.current = step;
+  }, [index, reduced, step, x]);
+  const light = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }, { scale: 1 + lifted.value * 0.05 }] }));
+  const drag = useMemo(() => {
+    const chosen = (to: number) => choose.current(to);
+    const up = timing(MOTION.pressIn, reduced);
+    const down = timing(MOTION.pressOut, reduced);
+    return Gesture.Pan()
+      // A browser opens the tab where the press began once the finger is lifted.
+      .enabled(process.env.EXPO_OS !== "web")
+      .activeOffsetX([-8, 8])
+      .failOffsetY([-24, 24])
+      .onStart(() => {
+        startedAt.value = x.value;
+        lifted.value = withTiming(1, up);
+      })
+      .onUpdate((event) => {
+        x.value = Math.max(0, Math.min((count - 1) * step, startedAt.value + event.translationX));
+        const at = step > 0 ? Math.round(x.value / step) : 0;
+        if (at !== overAt.value) {
+          overAt.value = at;
+          scheduleOnRN(setOver, at);
+        }
+      })
+      .onEnd((_event, finished) => {
+        if (!finished) return;
+        const to = step > 0 ? Math.round(x.value / step) : 0;
+        x.value = withSpring(to * step, SLIDE);
+        scheduleOnRN(chosen, to);
+      })
+      .onFinalize((_event, finished) => {
+        lifted.value = withTiming(0, down);
+        overAt.value = -1;
+        scheduleOnRN(setOver, null);
+        // Taken away by the system, it goes back to where it was.
+        if (!finished) x.value = withSpring(index * step, SLIDE);
+      });
+  }, [count, index, lifted, overAt, reduced, startedAt, step, x]);
+  return { drag, light, measure: setWidth, over, step };
+}
 
 export function Dock({ emitter, navigateToTab, requests, state }: BottomTabBarProps & { requests: number }) {
   const { width } = useWindowDimensions();
@@ -38,6 +105,13 @@ export function Dock({ emitter, navigateToTab, requests, state }: BottomTabBarPr
   const primary = useAccent();
   const base = theme.colors.bgBase;
   const inset = Math.round(Math.min(width, 520) * 0.06);
+  const shown = state.routes.filter((route) => route.name in items);
+  const open = (route: (typeof shown)[number], selected: boolean) => {
+    const e = emitter.emit({ type: "tabPress", target: route.key, canPreventDefault: true });
+    if (!selected && !e.defaultPrevented) navigateToTab(route.key);
+  };
+  const current = Math.max(0, shown.findIndex((route) => route.key === state.routes[state.index]?.key));
+  const { drag, light, measure, over, step } = useTabLight({ count: shown.length, go: (to) => to !== current && open(shown[to], false), index: current });
   return (
     <View
       pointerEvents="box-none"
@@ -55,7 +129,8 @@ export function Dock({ emitter, navigateToTab, requests, state }: BottomTabBarPr
       <PortalHost name="check-in-feedback" />
       <LinearGradient
         pointerEvents="none"
-        colors={[base + "00", base + "ED", base]}
+        // Glass needs something behind it to bend and reflect: there the page only gets darker.
+        colors={seesThrough ? [base + "00", base + "73", base + "CC"] : [base + "00", base + "ED", base]}
         locations={[0, 0.48, 1]}
         style={{ position: "absolute", left: 0, right: 0, bottom: 0, top: -22 }}
       />
@@ -71,6 +146,8 @@ export function Dock({ emitter, navigateToTab, requests, state }: BottomTabBarPr
       >
         <GlassView
           colorScheme="dark"
+          // It answers the finger with light, as Apple's own bars do.
+          isInteractive
           role={process.env.EXPO_OS === "web" ? "tablist" : undefined}
           style={{
             flex: 1,
@@ -80,67 +157,71 @@ export function Dock({ emitter, navigateToTab, requests, state }: BottomTabBarPr
             borderCurve: "continuous",
             backgroundColor: glass ? undefined : process.env.EXPO_OS === "web" ? "#25262999" : "#252629",
             ...BROWSER_GLASS,
-            borderWidth: 0.8,
+            // Glass draws its own edge.
+            borderWidth: glass ? 0 : 0.8,
             borderColor: "#FFFFFF16",
             padding: tabInset,
-            flexDirection: "row",
           }}
         >
-          {state.routes.map((route, index) => {
-            const item = items[route.name as keyof typeof items];
-            if (!item) return null;
-            const selected = state.index === index;
-            const color = selected ? primary : "#D7D8D9";
-            const badge = route.name === "friends" && requests > 0;
-            return (
-              <Pressable
-                key={route.key}
-                accessibilityRole="tab"
-                accessibilityState={{ selected }}
-                aria-selected={selected}
-                accessibilityLabel={badge ? `People, ${requests} new` : item[0]}
-                onPress={() => {
-                  const e = emitter.emit({ type: "tabPress", target: route.key, canPreventDefault: true });
-                  if (!selected && !e.defaultPrevented) navigateToTab(route.key);
-                }}
-                onLongPress={() => emitter.emit({ type: "tabLongPress", target: route.key })}
-                style={({ pressed }) => ({
-                  flex: 1,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  borderRadius: dockCorner - tabInset,
-                  borderCurve: "continuous",
-                  gap: 1,
-                  backgroundColor: selected ? "#FFFFFF19" : pressed ? "#FFFFFF10" : "transparent",
-                })}
-              >
-                <View style={{ height: 22, justifyContent: "center" }}>
-                  <Icon color={color} name={item[selected ? 2 : 1]} size={20} />
-                </View>
-                <Text maxFontSizeMultiplier={1.25} style={{ fontSize: 11, fontWeight: "600", color }}>
-                  {item[0]}
-                </Text>
-                {badge && (
-                  <View
-                    style={{
-                      position: "absolute",
-                      left: "62%",
-                      top: 1,
-                      minWidth: 17,
-                      height: 17,
-                      borderRadius: 9,
+          <GestureDetector gesture={drag}>
+            <View onLayout={(event) => measure(event.nativeEvent.layout.width)} style={{ flex: 1, flexDirection: "row" }}>
+              {step > 0 ? (
+                <Animated.View pointerEvents="none" style={[{ position: "absolute", top: 0, bottom: 0, left: 0, width: step, borderRadius: dockCorner - tabInset, borderCurve: "continuous", backgroundColor: "#FFFFFF19" }, light]} />
+              ) : null}
+              {shown.map((route, index) => {
+                const item = items[route.name as keyof typeof items];
+                const selected = current === index;
+                const lit = (over ?? current) === index;
+                const color = lit ? primary : "#D7D8D9";
+                const badge = route.name === "friends" && requests > 0;
+                return (
+                  <Pressable
+                    key={route.key}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected }}
+                    aria-selected={selected}
+                    accessibilityLabel={badge ? `People, ${requests} new` : item[0]}
+                    onPress={() => open(route, selected)}
+                    onLongPress={() => emitter.emit({ type: "tabLongPress", target: route.key })}
+                    style={({ pressed }) => ({
+                      flex: 1,
                       alignItems: "center",
-                      backgroundColor: "#FF514A",
-                    }}
+                      justifyContent: "center",
+                      borderRadius: dockCorner - tabInset,
+                      borderCurve: "continuous",
+                      gap: 1,
+                      backgroundColor: pressed && !selected && !glass ? "#FFFFFF10" : "transparent",
+                    })}
                   >
-                    <Text style={{ fontSize: 11, fontWeight: "700", color: "white" }}>
-                      {requests > 9 ? "9+" : requests}
+                    <View style={{ height: 22, justifyContent: "center" }}>
+                      <Icon color={color} name={item[lit ? 2 : 1]} size={20} />
+                    </View>
+                    <Text maxFontSizeMultiplier={1.25} style={{ fontSize: 11, fontWeight: "600", color }}>
+                      {item[0]}
                     </Text>
-                  </View>
-                )}
-              </Pressable>
-            );
-          })}
+                    {badge && (
+                      <View
+                        style={{
+                          position: "absolute",
+                          left: "62%",
+                          top: 1,
+                          minWidth: 17,
+                          height: 17,
+                          borderRadius: 9,
+                          alignItems: "center",
+                          backgroundColor: "#FF514A",
+                        }}
+                      >
+                        <Text maxFontSizeMultiplier={1.15} style={{ fontSize: 11, fontWeight: "700", color: "white" }}>
+                          {requests > 9 ? "9+" : requests}
+                        </Text>
+                      </View>
+                    )}
+                  </Pressable>
+                );
+              })}
+            </View>
+          </GestureDetector>
         </GlassView>
         <View>
           <PortalHost name={host} />

@@ -67,7 +67,8 @@ select entry ->> 'name' as name, entry -> 'expected' ->> 'data' as expected, pub
   entry -> 'input' ->> 'kind', entry -> 'input' ->> 'board',
   array(select jsonb_array_elements_text(entry -> 'input' -> 'colors')),
   array(select jsonb_array_elements_text(entry -> 'input' -> 'lights')::integer),
-  array(select jsonb_array_elements_text(entry -> 'input' -> 'friends')::integer)) as data
+  array(select jsonb_array_elements_text(entry -> 'input' -> 'friends')::integer),
+  p_seed => (entry -> 'input' ->> 'seed')::integer) as data
 from jsonb_array_elements(:'pieces'::jsonb -> 'cases') entry;
 select pg_temp.assert((select count(*) > 7 and bool_and(public.board_art_data_is_valid(data)) from drawn), 'the board would refuse a cheer');
 select pg_temp.assert((select bool_and(data = expected) from drawn), 'drawn differently here: ' || coalesce((select string_agg(name, '; ') from drawn where data <> expected), ''));
@@ -150,7 +151,8 @@ $$;
 
 insert into auth.users (id, email) select pg_temp.u(number), 'test-cheer-' || number || '@example.invalid' from generate_series(1, 8) number;
 update public.community_settings set community_enabled = true, flash_quiet_hours_enforced = false where id;
-update public.notification_settings set enabled = true, cheers = false;
+-- One a day and one play an hour, as until 20270107100000: 119 has them without a limit.
+update public.notification_settings set enabled = true, cheers = false, cheers_a_day = 1, cheer_pause = '1 hour';
 select (now() at time zone 'UTC')::date as today \gset
 select pg_temp.board(1, 'AO_T103_0001', array[:'today'::date]) as board_a \gset
 select pg_temp.board(1, 'AO_T103_0002', array[date_trunc('week', :'today'::date)::date - 3]) as board_b \gset
@@ -164,7 +166,7 @@ do $$ begin
   end loop;
 end $$;
 select pg_temp.sign_in(null);
-select pg_temp.assert(has_function_privilege('authenticated', 'public.cheer_people(uuid[], date[], uuid[])', 'execute') and not has_function_privilege('anon', 'public.cheer_people(uuid[], date[], uuid[])', 'execute')
+select pg_temp.assert(has_function_privilege('authenticated', 'public.cheer_people(uuid[], date[], uuid[], integer)', 'execute') and not has_function_privilege('anon', 'public.cheer_people(uuid[], date[], uuid[], integer)', 'execute')
   and not has_function_privilege('authenticated', 'public.play_cheers(uuid)', 'execute') and not has_function_privilege('authenticated', 'public.play_waiting_cheers()', 'execute')
   and not has_function_privilege('authenticated', 'public.open_cheer(uuid, uuid, timestamptz, uuid)', 'execute')
   and not has_table_privilege('authenticated', 'public.cheers', 'select') and not has_table_privilege('authenticated', 'public.cheer_colors', 'select')
@@ -207,12 +209,14 @@ update public.devices set last_seen_at = now() where id = :'board_a';
 update public.device_runtime_snapshots set settings = settings - 'art_caps' where device_id = :'board_a';
 select pg_temp.assert(public.play_waiting_cheers() = 0, 'a board that can''t play it was sent a cheer');
 update public.device_runtime_snapshots set settings = settings || '{"art_caps": 1}' where device_id = :'board_a';
+-- One after the other, not all in the same moment.
+update public.cheers set created_at = created_at - interval '1 minute' + right(from_user_id::text, 1)::integer * interval '1 second';
 select pg_temp.assert(public.play_waiting_cheers() = 1, 'the five that waited didn''t play together');
 select pg_temp.assert((select count(*) = 6 from public.cheer_plays), 'not everybody was in it');
 
-select pg_temp.assert((select public.cheer_piece('sparks', public.board_lights('weekly_goal', :'today'::date - 100, day_log, week_targets), public.board_colors(null, null),
-    array_fill((extract(isodow from :'today'::date)::integer - 1) * 21, array[4]), array[1, 2, 3, 0]) from public.device_runtime_snapshots where device_id = :'board_a')
-  = (select payload ->> 'data' from public.device_commands where device_id = :'board_a' and request_key like 'cheer:%' and status = 'queued'), 'five friends at once didn''t get the sparks');
+select pg_temp.assert((select public.cheer_piece('comet', public.board_lights('weekly_goal', :'today'::date - 100, day_log, week_targets), public.board_colors(null, null),
+    array_fill((extract(isodow from :'today'::date)::integer - 1) * 21, array[5]), array[1, 2, 3, 0, 1], p_seed => (select (payload ->> 'seed')::integer from public.device_commands where device_id = :'board_a' and request_key like 'cheer:%' and status = 'queued')) from public.device_runtime_snapshots where device_id = :'board_a')
+  = (select payload ->> 'data' from public.device_commands where device_id = :'board_a' and request_key like 'cheer:%' and status = 'queued'), 'five friends at once didn''t get one show');
 
 -- Failed, or never fetched: again after the hour, but not after a day.
 select pg_temp.hour();
@@ -263,7 +267,7 @@ select pg_temp.assert(pg_temp.open_at(:'last_week'::date + 6 + time '12:00') = '
 select pg_temp.sign_in(null);
 select pg_temp.assert(public.play_cheers(:'board_b'), 'the board of that week didn''t play');
 select pg_temp.assert((select pg_temp.light(payload ->> 'data', 14, 3 * 21 + 9) = 15 from public.device_commands where device_id = :'board_b' and request_key like 'cheer:%'), 'a week didn''t get the plus');
--- A friend who cheered twice is drawn once, for the week.
+-- A friend who cheered twice gets two lights, both on the week's; the others' first lights come before the second.
 select pg_temp.hour();
 update public.device_commands set status = 'applied' where request_key like 'cheer:%';
 delete from public.cheers;
@@ -275,8 +279,8 @@ insert into public.cheers (from_user_id, to_user_id, for_day, week_start, color,
 select pg_temp.assert(public.play_cheers(:'board_b'), 'three cheers of two friends didn''t play');
 select pg_temp.assert((select count(*) = 3 from public.cheer_plays), 'a second cheer of the same friend stays waiting');
 select pg_temp.assert((select public.cheer_piece('plus', public.board_lights('weekly_goal', :'today'::date - 100, day_log, week_targets), public.board_colors(null, null),
-    array[4 * 21 + 1, 5 * 21 + 1], array[0, 1]) from public.device_runtime_snapshots where device_id = :'board_b')
-  = (select payload ->> 'data' from public.device_commands where device_id = :'board_b' and request_key like 'cheer:%' and status = 'queued'), 'a friend was drawn twice');
+    array[4 * 21 + 1, 5 * 21 + 1, 4 * 21 + 1], array[0, 1, 0], p_seed => (select (payload ->> 'seed')::integer from public.device_commands where device_id = :'board_b' and request_key like 'cheer:%' and status = 'queued')) from public.device_runtime_snapshots where device_id = :'board_b')
+  = (select payload ->> 'data' from public.device_commands where device_id = :'board_b' and request_key like 'cheer:%' and status = 'queued'), 'two cheers of one friend aren''t two lights on the week');
 
 -- The board was reset an hour ago and counts from the start again: days from before it, maybe somebody else's, are not drawn.
 select pg_temp.hour();
@@ -300,7 +304,7 @@ select pg_temp.assert(not public.play_cheers(:'board_b'), 'a cheer drew the days
 update public.devices set took_over_at_revision = null where id = :'board_b';
 select pg_temp.assert(public.play_cheers(:'board_b'), 'a cheer didn''t play after a reset');
 select pg_temp.assert((select public.cheer_piece('comet', public.board_lights('weekly_goal', :'today'::date - 100, day_log, week_targets), public.board_colors(null, null),
-    array[5 * 21 + 1], array[0]) from public.device_runtime_snapshots where device_id = :'board_b' and revision = 1)
+    array[5 * 21 + 1], array[0], p_seed => (select (payload ->> 'seed')::integer from public.device_commands where device_id = :'board_b' and request_key like 'cheer:%' order by requested_at desc, ctid desc limit 1)) from public.device_runtime_snapshots where device_id = :'board_b' and revision = 1)
   = (select payload ->> 'data' from public.device_commands where device_id = :'board_b' and request_key like 'cheer:%' and status = 'queued'), 'a cheer drew other days than those since the reset');
 
 -- One person, two boards, both done today: a cheer is for one of them.
@@ -367,6 +371,6 @@ select pg_temp.assert((select count(*) = 0 from public.cheer_colors where friend
 
 -- Closing People closes cheers.
 update public.community_settings set community_enabled = false where id;
-select pg_temp.assert(not has_function_privilege('authenticated', 'public.cheer_people(uuid[], date[], uuid[])', 'execute') and not has_function_privilege('authenticated', 'public.get_cheers()', 'execute'), 'cheers stay open without People');
+select pg_temp.assert(not has_function_privilege('authenticated', 'public.cheer_people(uuid[], date[], uuid[], integer)', 'execute') and not has_function_privilege('authenticated', 'public.get_cheers()', 'execute'), 'cheers stay open without People');
 
 rollback;

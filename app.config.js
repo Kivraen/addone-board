@@ -80,7 +80,7 @@ module.exports = {
     name: variantConfig.name,
     slug: "addone-app",
     scheme: variantConfig.scheme,
-    version: "2.7.0",
+    version: "2.9.0",
     orientation: "default",
     userInterfaceStyle: "dark",
     icon: "./assets/branding/app-icon-rounded.png",
@@ -104,8 +104,10 @@ module.exports = {
       // The words and the moment come from the server (send-notifications); nothing wakes the app.
       ["expo-notifications", { mode: variant === "development" ? "development" : "production" }],
       [
-        "expo-widgets",
+        // expo-widgets, and what lets the widgets update while the app is closed.
+        "./plugins/with-widget-updates",
         {
+          apsEnvironment: variant === "development" ? "development" : "production",
           bundleIdentifier: `${variantConfig.bundleIdentifier}.widgets`,
           groupIdentifier: `group.${variantConfig.bundleIdentifier}`,
           widgets: [

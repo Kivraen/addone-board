@@ -1,4 +1,4 @@
-import { Stack, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 
@@ -11,7 +11,7 @@ import {
   SetupFeedbackOverlay,
   SetupNumberedSteps as NumberedSteps,
   SetupProgressList,
-  SetupRouteHeader,
+  setupBar,
   SetupSelectionCard as SelectionCard,
   SetupBottomActionBar,
   SetupStageLayout,
@@ -547,9 +547,8 @@ export default function DeviceRecoveryRoute() {
     <>
       <ScreenFrame
         footer={recoveryBottomAction ? <SetupBottomActionBar>{recoveryBottomAction}</SetupBottomActionBar> : undefined}
-        contentContainerStyle={{ flexGrow: 1 }}
         contentMaxWidth={theme.layout.narrowContentWidth}
-        header={<SetupRouteHeader onClose={closeRecoveryScreen} step={recoveryStepNumber} totalSteps={3} />}
+        bar={setupBar({ onClose: closeRecoveryScreen, step: recoveryStepNumber, totalSteps: 3 })}
         scroll
       >
         <SetupFeedbackOverlay
@@ -640,11 +639,6 @@ export default function DeviceRecoveryRoute() {
         </View>
       </ScreenFrame>
 
-      <Stack.Screen
-        options={{
-          headerShown: false,
-        }}
-      />
     </>
   );
 }

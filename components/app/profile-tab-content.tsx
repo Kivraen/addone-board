@@ -1,10 +1,10 @@
 import * as Clipboard from "expo-clipboard";
 import { type Href, useRouter } from "expo-router";
-import { Text, useWindowDimensions, View } from "react-native";
+import { Share, Text, useWindowDimensions, View } from "react-native";
 
 import { BarButton, StudioTitle } from "@/components/app/studio-controls";
-import { BoardVisibilityProfileSection } from "@/components/community/board-visibility-settings-row";
 import { Avatar } from "@/components/community/community-ui";
+import { useStacked } from "@/components/community/people-cards";
 import { TextBar } from "@/components/community/people-loading";
 import { ScreenScrollView, ScreenSection } from "@/components/layout/screen-frame";
 import { SettingsGroup, SettingsRow } from "@/components/settings/device-settings-scaffold";
@@ -12,14 +12,15 @@ import { Button } from "@/components/ui/button";
 import { theme } from "@/constants/theme";
 import { useAuth } from "@/hooks/use-auth";
 import { useCommunityMe } from "@/hooks/use-community";
-import { useDevices } from "@/hooks/use-devices";
-import { useCheers } from "@/hooks/use-cheers";
+import { useMyColor } from "@/hooks/use-my-color";
 import { useSocialProfile } from "@/hooks/use-social-profile";
 import { useWaitingUpdates } from "@/hooks/use-waiting-updates";
 import { personShareLink } from "@/lib/community/links";
 import { SETTINGS_PATH } from "@/lib/device-routes";
 import { askFirst, showToast } from "@/lib/dialog";
+import { friendColorName } from "@/lib/friend-color";
 import { triggerNavigationHaptic } from "@/lib/haptics";
+import { failures } from "@/lib/observability";
 import { webAppAddress } from "@/lib/web-app";
 import { isWideWebLayout, WIDE_PAGE } from "@/lib/web-layout";
 
@@ -30,12 +31,12 @@ interface ProfileTabContentProps {
 export function ProfileTabContent({ bottomInset = theme.layout.tabScrollBottom }: ProfileTabContentProps) {
   const router = useRouter();
   const wide = isWideWebLayout(useWindowDimensions().width);
+  const stacked = useStacked();
   const { exitReviewerPreview, isReviewerPreview, mode, signOut, userEmail } = useAuth();
   const { isComplete, isLoading: isLoadingProfile, isProfileKnown, isProfileOutOfReach, profile, retryProfile } = useSocialProfile();
   const isLoading = isLoadingProfile || !isProfileKnown;
-  const { devices } = useDevices();
   const { isLoading: isLoadingCommunity, me: communityMe } = useCommunityMe();
-  const { cheers } = useCheers();
+  const myColor = useMyColor();
   const updates = useWaitingUpdates();
 
   const joined = Boolean(communityMe?.available && communityMe.joined);
@@ -51,9 +52,15 @@ export function ProfileTabContent({ bottomInset = theme.layout.tabScrollBottom }
     router.push("/profile/edit" as Href);
   }
 
-  async function copyLink(handle: string) {
-    await Clipboard.setStringAsync(personShareLink(handle, { origin: webAppAddress() }));
-    showToast("Link copied");
+  /** The page others follow me from. */
+  async function sharePage(handle: string) {
+    const link = personShareLink(handle, { origin: webAppAddress() });
+    if (process.env.EXPO_OS === "web") {
+      await Clipboard.setStringAsync(link);
+      showToast("Link copied");
+      return;
+    }
+    await Share.share(process.env.EXPO_OS === "ios" ? { url: link } : { message: link }).catch((error) => failures.note(error, "share"));
   }
 
   function handleExitPreview() {
@@ -121,12 +128,10 @@ export function ProfileTabContent({ bottomInset = theme.layout.tabScrollBottom }
   );
   const groups = (
     <>
-      <BoardVisibilityProfileSection devices={devices} />
-
       {isLoadingCommunity || communityMe?.available ? (
         <SettingsGroup title="People">
-          {isLoadingCommunity || (joined && communityMe?.handle) ? <SettingsRow onPress={communityMe?.handle ? () => void copyLink(communityMe.handle!) : undefined} plain title="Copy your link" /> : null}
-          {cheers.available ? <SettingsRow onPress={() => router.push("/cheers" as Href)} title="Cheers" /> : null}
+          {isLoadingCommunity || (joined && communityMe?.handle) ? <SettingsRow onPress={communityMe?.handle ? () => void sharePage(communityMe.handle!) : undefined} plain title="Invite a friend" /> : null}
+          {myColor.available ? <SettingsRow onPress={() => router.push("/profile/color" as Href)} title="Your color" value={friendColorName(myColor.color)} /> : null}
           <SettingsRow onPress={() => router.push("/community/profile" as Href)} title="Blocked people" />
         </SettingsGroup>
       ) : null}
@@ -164,13 +169,25 @@ export function ProfileTabContent({ bottomInset = theme.layout.tabScrollBottom }
   }
 
   return (
-    <ScreenScrollView bottomInset={bottomInset} contentContainerStyle={{ paddingTop: 20 }} contentMaxWidth={520} header={<StudioTitle action={settingsButton} title="Profile" />}>
-      <ScreenSection style={{ gap: 32, paddingTop: 8 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
-          <Avatar name={faceName} size={72} url={previewAvatarUri} />
-          {shownAs}
-          {editButton}
-        </View>
+    <ScreenScrollView bottomInset={bottomInset} contentMaxWidth={520} tabTop={{ action: settingsButton, title: "Profile" }}>
+      <ScreenSection style={{ gap: 32, paddingTop: 24 }}>
+        {stacked ? (
+          // With large text the name needs the whole width.
+          <View key="stacked" style={{ gap: 14 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+              <Avatar name={faceName} size={72} url={previewAvatarUri} />
+              {editButton}
+            </View>
+            <View style={{ flexDirection: "row" }}>{shownAs}</View>
+          </View>
+        ) : (
+          // A key of its own: with the parts of the other one, the text size changed while away pushed Edit off the page.
+          <View key="row" style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
+            <Avatar name={faceName} size={72} url={previewAvatarUri} />
+            {shownAs}
+            {editButton}
+          </View>
+        )}
         {groups}
       </ScreenSection>
     </ScreenScrollView>

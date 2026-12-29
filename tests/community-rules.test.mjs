@@ -523,11 +523,11 @@ test("visibility row says when it couldn't load", () => {
 });
 
 test("flash copy matches the server's limits, from one constants place", () => {
-  assert.deepEqual({ ...rules.FLASH_LIMITS }, { perPersonPerDay: 5, perBoardPerDay: 20, settingChangesPerHour: 60, quietFrom: "10 PM", quietTo: "7 AM" });
+  assert.deepEqual({ ...rules.FLASH_LIMITS }, { perPersonPerDay: 5, perBoardPerDay: 20, settingChangesPerHour: 60 });
   const copy = rules.followFlashCopy("Morgan Lee");
   assert.equal(
     copy.body,
-    "Morgan Lee's board shows on yours for a moment when they complete a day. At most 5 times a day, and not between 10 PM and 7 AM.",
+    "Morgan Lee's board shows on yours for a moment when they complete a day. At most 5 times a day.",
   );
   assert.equal(rules.FLASH_MAX_PER_DAY, undefined);
   // The per-board switch is the receiving side.

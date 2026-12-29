@@ -33,6 +33,14 @@ export const useDialogStore = create<DialogStore>(() => ({ queue: [], toast: nul
 
 let nextId = 0;
 
+/** iOS presents nothing new while a sheet is still on its way out, and says nothing about it. */
+const AFTER_CLOSE_MS = 450;
+let closedAt = 0;
+let waitingMenu: ReturnType<typeof setTimeout> | undefined;
+
+/** How long the last sheet still needs to be gone, in ms. */
+export const untilSheetLeft = () => Math.max(0, closedAt + AFTER_CLOSE_MS - Date.now());
+
 function ask(request: Omit<DialogRequest, "id">) {
   nextId += 1;
   const id = nextId;
@@ -69,6 +77,7 @@ export function dismissButton(request: DialogRequest): AlertButton | null {
 export function settleDialog(id: number, chosen: AlertButton | null) {
   const request = useDialogStore.getState().queue.find((entry) => entry.id === id);
   if (!request) return;
+  closedAt = Date.now();
   useDialogStore.setState((state) => ({ queue: state.queue.filter((entry) => entry.id !== id) }));
   const button = chosen ?? dismissButton(request);
   if (button) button.onPress?.();
@@ -77,6 +86,8 @@ export function settleDialog(id: number, chosen: AlertButton | null) {
 
 /** At a sign-out: what is open belongs to the last person, and nothing of it is run. */
 export function clearDialogs() {
+  clearTimeout(waitingMenu);
+  if (useDialogStore.getState().queue.length > 0) closedAt = Date.now();
   if (process.env.EXPO_OS === "ios") ActionSheetIOS.dismissActionSheet();
   useDialogStore.setState({ queue: [], toast: null });
 }
@@ -106,15 +117,20 @@ export interface MenuItem {
 export function showMenu(title: string, items: MenuItem[]) {
   if (process.env.EXPO_OS === "ios") {
     const destructive = items.flatMap((item, index) => (item.destructive ? [index] : []));
-    ActionSheetIOS.showActionSheetWithOptions(
-      {
-        cancelButtonIndex: items.length,
-        destructiveButtonIndex: destructive.length > 0 ? destructive : undefined,
-        options: [...items.map((item) => item.label), "Cancel"],
-        userInterfaceStyle: "dark",
-      },
-      (index) => items[index]?.onPress(),
-    );
+    const show = () =>
+      ActionSheetIOS.showActionSheetWithOptions(
+        {
+          cancelButtonIndex: items.length,
+          destructiveButtonIndex: destructive.length > 0 ? destructive : undefined,
+          options: [...items.map((item) => item.label), "Cancel"],
+          userInterfaceStyle: "dark",
+        },
+        (index) => items[index]?.onPress(),
+      );
+    const wait = untilSheetLeft();
+    clearTimeout(waitingMenu);
+    if (wait > 0) waitingMenu = setTimeout(show, wait);
+    else show();
     return;
   }
   showDialog(title, undefined, [

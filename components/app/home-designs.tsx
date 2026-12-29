@@ -14,7 +14,6 @@ export type HomeDesignProps = {
   subtitle: string;
   date: string;
   status: string;
-  statusColor: string;
   refreshing: boolean;
   count: number;
   target: number;
@@ -37,8 +36,8 @@ export type HomeDesignProps = {
   board: ReactNode;
   /** All my boards, small, below this one; not there with one board. */
   boards?: ReactNode;
-  /** Friends to cheer. */
-  cheers?: ReactNode;
+  /** Friends to cheer. `hasPlace`: their line has a place of its own, `top` is the space above it. */
+  cheers?: (at: { hasPlace: boolean; top: number }) => ReactNode;
   /** The cheers this board got. */
   cheersBadge?: ReactNode;
   minHeight: number;

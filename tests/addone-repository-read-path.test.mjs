@@ -20,6 +20,7 @@ const SOURCES = [
   "lib/board-layout.ts",
   "lib/board-art/settings.ts",
   "lib/board-recipe.ts",
+  "lib/nudge-picture.ts",
   "lib/celebration-transitions.ts",
   "lib/device-connection.ts",
   "lib/device-onboarding-session.ts",

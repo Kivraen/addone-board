@@ -2,7 +2,6 @@ import { Stack, useRouter } from "expo-router";
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Text, useWindowDimensions, View } from "react-native";
 
-import { StudioBack, StudioHeader } from "@/components/app/studio-controls";
 import { SettingsChoiceRow, SettingsGroup } from "@/components/settings/device-settings-scaffold";
 import { OwnBoard } from "@/components/board/own-board";
 import { BoardBeside } from "@/components/layout/board-beside";
@@ -13,6 +12,7 @@ import { useDeviceActions, useDevices } from "@/hooks/use-devices";
 import { askFirst } from "@/lib/dialog";
 import { plainProblem, RESTORE_WAITING_MESSAGE } from "@/lib/device-command-messages";
 import { listReplacementRestoreCandidates } from "@/lib/device-recovery";
+import { HAS_NATIVE_BAR } from "@/lib/page-bar-options";
 import { isWideWebLayout, WIDE_PAGE } from "@/lib/web-layout";
 import { AddOneDevice } from "@/types/addone";
 
@@ -180,13 +180,9 @@ function RestoreLayout({ children, device, title }: { children: ReactNode; devic
   const router = useRouter();
   const wide = isWideWebLayout(useWindowDimensions().width);
   return (
-    <ScreenScrollView contentMaxWidth={theme.layout.narrowContentWidth} {...(wide ? WIDE_PAGE : null)}>
-      <Stack.Screen options={{ headerShown: false }} />
+    <ScreenScrollView bar={{ onBack: () => (router.canGoBack() ? router.back() : router.replace("/")), title }} contentMaxWidth={theme.layout.narrowContentWidth} {...(wide ? WIDE_PAGE : null)}>
+      {HAS_NATIVE_BAR ? null : <Stack.Screen options={{ headerShown: false }} />}
       <View style={{ gap: 24 }}>
-        <StudioHeader
-          left={<StudioBack onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} />}
-          title={title}
-        />
         <BoardBeside board={<OwnBoard device={device} />} gap={24} onPhone={false}>
           {children}
         </BoardBeside>

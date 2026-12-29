@@ -14,7 +14,7 @@ await writeFile(
   path.join(dir, "today.mjs"),
   ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 } }).outputText,
 );
-const { boardsOnCard, byCheckIn, byHabit, byOwner, checkedInToday, followedPeople, matchesPerson, onePerOwner, personFromBoards, toMeet, withMoreBoards } = await import(pathToFileURL(path.join(dir, "today.mjs")).href);
+const { boardsOnCard, byCheckIn, byHabit, byOwner, checkedInToday, cheerOf, completedWeek, followedPeople, goalLight, matchesPerson, onePerOwner, personFromBoards, toMeet, withMoreBoards } = await import(pathToFileURL(path.join(dir, "today.mjs")).href);
 test.after(() => rm(dir, { force: true, recursive: true }));
 
 const now = new Date(2026, 11, 23, 8, 0);
@@ -167,4 +167,15 @@ test("a person's page starts with what the cards already show, and only with tha
   assert.equal(person.relation, "none");
   assert.equal(personFromBoards([shown("a", "leo", { isFollowing: true })], "leo").relation, "following");
   assert.equal(personFromBoards([shown("b", "mia")], "leo"), undefined);
+});
+
+test("a completed week can be cheered until it is over, and never lands in today", () => {
+  const now = new Date(2026, 11, 31, 12);
+  const week = (lit, more = {}) => ({ boardMode: "goal", days: [[0, 1, 2, 3, 4, 5, 6].map((day) => lit.includes(day))], logicalToday: "2026-12-31", today: { weekIndex: 0, dayIndex: 3 }, weekTargets: null, weeklyTarget: 2, ...more });
+  assert.deepEqual(cheerOf(week([0, 2]), now), { week: "2026-12-28" });
+  assert.deepEqual(goalLight(week([0, 2])), { col: 0, row: 2 });
+  // Today comes first; not enough days; no goal; a lower goal kept for this week.
+  assert.deepEqual([cheerOf(week([0, 2, 3]), now), cheerOf(week([0]), now), cheerOf(week([0, 2], { boardMode: "simple" }), now), cheerOf(week([0], { weekTargets: [1] }), now)], ["2026-12-31", null, null, { week: "2026-12-28" }]);
+  // Away since then: its week counts until Sunday.
+  assert.deepEqual([completedWeek(week([0, 2]), new Date(2027, 0, 3, 23)), completedWeek(week([0, 2]), new Date(2027, 0, 4, 1))], ["2026-12-28", null]);
 });

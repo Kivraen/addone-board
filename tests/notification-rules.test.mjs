@@ -44,6 +44,7 @@ test("the app understands what the server sends", () => {
   assert.deepEqual(readTap(sent("followers", { people }), "default"), { open: "followers" });
   assert.deepEqual(readTap(sent("cheer", { people }), "default"), { open: "cheers" });
   assert.deepEqual(readTap(sent("week", { device_id: "d1" }), "default"), { deviceId: "d1", open: "home" });
+  for (const kind of ["nudge", "nudged"]) assert.deepEqual(readTap(sent(kind, { people }), "default"), { deviceId: null, open: "home" });
 });
 
 test("anything else opens Home or People and never cheers", () => {
@@ -58,7 +59,7 @@ test("the app asks once, as soon as there is a day", () => {
   for (const change of [{ asked: true }, { available: false }, { hasDays: false }, { permission: "refused" }, { permission: "allowed" }]) assert.equal(shouldAsk({ ...right, ...change }), false, JSON.stringify(change));
 });
 
-test("what no page tells of is shown while the app is open", () => {
-  assert.deepEqual(["checkins", "followers", "cheer", "week", "people", "restart"].map((kind) => showsWhileOpen({ kind })), [true, true, false, false, false, false]);
+test("what no page tells of, or can't wait, is shown while the app is open", () => {
+  assert.deepEqual(["checkins", "followers", "cheer", "week", "people", "restart", "nudge", "nudged"].map((kind) => showsWhileOpen({ kind })), [true, true, false, false, false, false, true, true]);
   for (const data of [null, undefined, "x", {}]) assert.equal(showsWhileOpen(data), false);
 });

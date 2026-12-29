@@ -13,13 +13,18 @@ export const MOTION = {
   fade: 180,
   /** Something changes its shape or its size, or makes room. */
   move: 260,
+  /** Something that arrives by itself, without a tap: nobody waits for it, so it comes softly. */
+  arrive: 450,
   /** What takes less time than this shows no spinner. */
   spinnerAfter: 300,
 } as const;
 
 export const EASE_OUT = Easing.out(Easing.cubic);
 
+/** For a page that moves by itself: it starts as softly as it ends. */
+export const EASE_BOTH = Easing.inOut(Easing.cubic);
+
 /** For `withTiming`; `reduced` is `useReducedMotion()`. */
-export function timing(duration: number, reduced = false): WithTimingConfig {
-  return { duration: reduced ? 0 : duration, easing: EASE_OUT };
+export function timing(duration: number, reduced = false, easing = EASE_OUT): WithTimingConfig {
+  return { duration: reduced ? 0 : duration, easing };
 }

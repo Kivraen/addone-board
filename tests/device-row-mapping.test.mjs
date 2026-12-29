@@ -15,6 +15,7 @@ const SOURCES = [
   "lib/board-layout.ts",
   "lib/board-art/settings.ts",
   "lib/board-recipe.ts",
+  "lib/nudge-picture.ts",
   "lib/celebration-transitions.ts",
   "lib/device-connection.ts",
   "lib/device-onboarding-session.ts",
@@ -305,6 +306,8 @@ test("an owned device maps to the full AddOneDevice shape", () => {
     name: "Read",
     needsSnapshotRefresh: false,
     nextResetLabel: "Resets at midnight",
+    nudgeBlinks: false,
+    nudgeStopped: null,
     ownedSince: null,
     ownerName: "Alex",
     paletteId: "classic",
@@ -1465,6 +1468,7 @@ test("the mapping module imports nothing from React, React Native, Supabase, zus
     "@/lib/device-connection",
     "@/lib/device-onboarding-session",
     "@/lib/device-truth-boundary",
+    "@/lib/nudge-picture",
     "@/lib/runtime-board-projection",
   ]);
 });

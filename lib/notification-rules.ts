@@ -1,6 +1,6 @@
 // What a tapped notification means, and when the app asks for permission. Pure: tested in tests/notification-rules.test.mjs.
 
-export type NotificationKind = "checkins" | "cheer" | "followers" | "people" | "restart" | "week";
+export type NotificationKind = "checkins" | "cheer" | "followers" | "nudge" | "nudged" | "people" | "restart" | "week";
 
 export type NotificationTap =
   | { deviceId: string | null; open: "home" }
@@ -33,10 +33,10 @@ export function readTap(data: unknown, action: string, sentToday = true): Notifi
   return { deviceId: typeof row.deviceId === "string" ? row.deviceId : null, open: "home" };
 }
 
-/** AddOne is open when it arrives. Home tells of the week and of cheers itself; a check-in or a new follower would be lost: each is sent once. */
+/** AddOne is open when it arrives. Home tells of the week, of cheers and of nudges itself, but a nudge can't wait until somebody is there; the others would be lost: each is sent once. */
 export function showsWhileOpen(data: unknown) {
   const kind = (typeof data === "object" && data !== null ? data : {}) as { kind?: unknown };
-  return kind.kind === "checkins" || kind.kind === "followers";
+  return typeof kind.kind === "string" && ["checkins", "followers", "nudge", "nudged"].includes(kind.kind);
 }
 
 /**

@@ -3,8 +3,8 @@ import { useIsFocused } from "expo-router/react-navigation";
 import { type ComponentRef, useEffect, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 
-import { StudioBack } from "@/components/app/studio-controls";
 import { BoardPhoto } from "@/components/board/board-photo";
+import { BoardVisibilityRow } from "@/components/community/board-visibility-settings-row";
 import { Segmented } from "@/components/community/community-ui";
 import { useRoutedDevice } from "@/components/devices/device-route-context";
 import {
@@ -212,7 +212,7 @@ export default function DeviceSettingsOverviewRoute() {
         <BoardPhoto cells={cells} dimmed={!device.isLive} palette={getMergedPalette(settings.draft.paletteId, settings.draft.customPalette)} />
       )}
       device={device}
-      headerLeft={() => <StudioBack onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} />}
+      onBack={() => (router.canGoBack() ? router.back() : router.replace("/"))}
       page={part === "general" ? <GeneralSettings /> : undefined}
       showHeaderApply={false}
       title="Settings"
@@ -266,6 +266,7 @@ export default function DeviceSettingsOverviewRoute() {
                 }
               />
               <SettingsRow onPress={() => router.push(deviceHistoryPath(device.id))} title="History" />
+              <BoardVisibilityRow device={device} />
               <SettingsRow
                 busy={isResettingHistory}
                 onPress={controlReady && !isResettingHistory ? () => router.push(deviceResetHistoryPath(device.id)) : undefined}

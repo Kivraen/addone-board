@@ -1,6 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2.121.0";
 
-import { applePass, pushToPhone } from "../_shared/apple-push.ts";
+import { passInUse, pushToPhone } from "../_shared/apple-push.ts";
 import { jsonResponse } from "../_shared/email-utils.ts";
 import { applePayload, type Claimed, validFor } from "../_shared/notification-text.ts";
 import { serverKey } from "../_shared/server-key.ts";
@@ -14,17 +14,6 @@ const supabase = createClient(read("SUPABASE_URL"), serverKey((name) => Deno.env
 });
 const AT_ONCE = 20;
 
-/** One pass for all runs of 40 minutes: Apple allows a new one every 20 minutes at most. */
-async function passInUse() {
-  const kept = await supabase.rpc("get_notification_pass", { p_key_id: apple.keyId });
-  if (kept.error) throw new Error(kept.error.message);
-  if (typeof kept.data === "string") return kept.data;
-  const pass = await applePass(apple);
-  const { error } = await supabase.rpc("keep_notification_pass", { p_key_id: apple.keyId, p_pass: pass });
-  if (error) throw new Error(error.message);
-  return pass;
-}
-
 Deno.serve(async (request) => {
   if (!syncToken || request.headers.get("x-addone-lifecycle-sync-token") !== syncToken) {
     return jsonResponse({ error: "Unauthorized." }, 401);
@@ -34,12 +23,15 @@ Deno.serve(async (request) => {
   }
 
   try {
-    // Boards that wait for a cheer have their turn here, too. Null: cheers are off. Trouble with them holds no message back.
+    // Boards that wait for a cheer or a nudge have their turn here, too. Null: they are off. Trouble with them holds no message back.
     const cheers = await supabase.rpc("play_waiting_cheers");
     if (cheers.error) console.error("play_waiting_cheers", cheers.error.message);
 
+    const nudges = await supabase.rpc("play_waiting_nudges");
+    if (nudges.error) console.error("play_waiting_nudges", nudges.error.message);
+
     // Before anything is claimed: a wrong key must not use up what is due.
-    const pass = await passInUse();
+    const pass = await passInUse(supabase, apple);
     const { data, error } = await supabase.rpc("claim_notifications");
     if (error) throw new Error(error.message);
 
@@ -61,7 +53,7 @@ Deno.serve(async (request) => {
       }
     }
     if (gone.length > 0) await supabase.rpc("drop_notification_phones", { p_tokens: gone });
-    return jsonResponse({ ...count, cheers: cheers.data ?? null, reasons: [...reasons] }, count.failed > 0 ? 500 : 200);
+    return jsonResponse({ ...count, cheers: cheers.data ?? null, nudges: nudges.data ?? null, reasons: [...reasons] }, count.failed > 0 ? 500 : 200);
   } catch (error) {
     return jsonResponse({ error: error instanceof Error ? error.message : String(error) }, 500);
   }

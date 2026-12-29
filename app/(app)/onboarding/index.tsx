@@ -18,7 +18,7 @@ import {
   SetupFeedbackOverlay,
   SetupNumberedSteps,
   SetupProgressList,
-  SetupRouteHeader,
+  setupBar,
   SetupSelectionCard as SelectionCard,
   SetupStageLayout,
   SetupStageScene,
@@ -979,9 +979,8 @@ function OnboardingScreen() {
         // A footer, not an overlay: the action button used to float over the step, hiding the
         // last palette on the style step behind "Finish setup".
         footer={onboardingBottomAction && !buttonsScroll ? <SetupBottomActionBar>{onboardingBottomAction}</SetupBottomActionBar> : undefined}
-        contentContainerStyle={{ flexGrow: 1 }}
         contentMaxWidth={theme.layout.narrowContentWidth}
-        header={<SetupRouteHeader onClose={() => void handleCloseOnboarding()} step={onboardingStep} totalSteps={ONBOARDING_TOTAL_STEPS + (asksWhoSees ? 1 : 0)} />}
+        bar={setupBar({ hidden: showHandoffOverlay, onClose: () => void handleCloseOnboarding(), step: onboardingStep, totalSteps: ONBOARDING_TOTAL_STEPS + (asksWhoSees ? 1 : 0) })}
         scroll
       >
         <SetupFeedbackOverlay

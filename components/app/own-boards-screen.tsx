@@ -4,11 +4,10 @@ import { type Href, Stack, useRouter } from "expo-router";
 import { useMemo, useState } from "react";
 import { Pressable, Text, useWindowDimensions, View } from "react-native";
 import DragList, { type DragListRenderItemInfo } from "react-native-draglist";
-import { SafeAreaView } from "react-native-safe-area-context";
 
-import { StudioAction, StudioBack, StudioHeader } from "@/components/app/studio-controls";
 import { Lights } from "@/components/board/small-boards";
 import { LoadingCard, StateCard } from "@/components/community/community-ui";
+import { ScreenView } from "@/components/layout/screen-frame";
 import { SettingsDivider, SettingsNote } from "@/components/settings/device-settings-scaffold";
 import { Button } from "@/components/ui/button";
 import { Icon, type IconName } from "@/components/ui/icon";
@@ -21,6 +20,7 @@ import { announce } from "@/lib/announce";
 import { buildBoardCells, getMergedPalette } from "@/lib/board";
 import { triggerNavigationHaptic } from "@/lib/haptics";
 import { HOLDS_A_NAME } from "@/lib/measure";
+import { HAS_NATIVE_BAR } from "@/lib/page-bar-options";
 import { BOARD_CAP_MESSAGE, boardLabels, boardOrderKey, canAddOwnedBoard, ownedBoardCount } from "@/lib/owned-boards";
 import { isWideWebLayout, WIDE_PAGE } from "@/lib/web-layout";
 import { useBoardOrder } from "@/store/board-order";
@@ -142,24 +142,17 @@ export function OwnBoardsScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ headerShown: false }} />
-      <SafeAreaView edges={["top", "left", "right", "bottom"]} style={{ flex: 1, backgroundColor: theme.colors.bgBase }}>
-        <View
-          style={{
-            alignSelf: "center",
-            maxWidth: wide ? WIDE_PAGE.contentMaxWidth + WIDE_PAGE.contentContainerStyle.paddingHorizontal * 2 : theme.layout.narrowContentWidth + theme.layout.pagePadding * 2,
-            width: "100%",
-            flex: 1,
-            paddingHorizontal: wide ? WIDE_PAGE.contentContainerStyle.paddingHorizontal : theme.layout.pagePadding,
-            paddingTop: wide ? WIDE_PAGE.contentContainerStyle.paddingTop : 6,
-          }}
-        >
-          <StudioHeader
-            action={devices.length > 1 ? <StudioAction label={arranging ? "Done" : "Arrange"} onPress={() => setArranging((current) => !current)} quiet={!arranging} /> : undefined}
-            left={<StudioBack onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} />}
-            title="Your boards"
-          />
-          <View style={{ height: wide ? 28 : 12 }} />
+      {HAS_NATIVE_BAR ? null : <Stack.Screen options={{ headerShown: false }} />}
+      <ScreenView
+        bar={{
+          action: devices.length > 1 ? { label: arranging ? "Done" : "Arrange", onPress: () => setArranging((current) => !current), quiet: !arranging, type: "step" } : undefined,
+          onBack: () => (router.canGoBack() ? router.back() : router.replace("/")),
+          title: "Your boards",
+        }}
+        bottomInset={0}
+        contentMaxWidth={wide ? WIDE_PAGE.contentMaxWidth : theme.layout.narrowContentWidth}
+        largeTitle
+      >
           <View style={{ flex: 1, maxWidth: wide ? 640 : undefined }}>
             {!hasLoaded && devices.length === 0 ? <LoadingCard label="Loading boards…" /> : null}
             {hasLoaded && devices.length === 0 ? <StateCard body="Set one up and it shows here." icon="grid" title="No boards yet" /> : null}
@@ -184,8 +177,7 @@ export function OwnBoardsScreen() {
               />
             ) : null}
           </View>
-        </View>
-      </SafeAreaView>
+      </ScreenView>
     </>
   );
 }

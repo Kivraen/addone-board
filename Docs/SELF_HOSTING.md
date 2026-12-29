@@ -97,6 +97,8 @@ Notifications are off in your own database, and the app then doesn't mention the
 
 ## 6. Instant changes (optional)
 
+The app hears of changes through Supabase Realtime, which every Supabase project has. Without it, friends' check-ins show after up to a minute. The part below is for the way to the boards.
+
 `services/realtime-gateway/` passes changes from the database to an MQTT broker such as Mosquitto. Its [README](../services/realtime-gateway/README.md) covers the settings.
 
 Boards you build yourself do not get broker logins by default. Before you turn that on (`broker_login_for_self_registered_enabled` in `device_identity_settings`), the broker must have TLS, one login per board, and rules that keep each board to its own topics. The tool that copies board logins from the database to the broker is not published, so you would need to write that part. Most home servers are fine without it.

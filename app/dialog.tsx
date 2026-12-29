@@ -47,7 +47,7 @@ export default function DialogRoute() {
   };
   // With the largest text sizes a long question scrolls, so that its buttons can be reached.
   return (
-    <ScrollView alwaysBounceVertical={false} style={{ flexGrow: 0, maxHeight: height * 0.9 }}>
+    <ScrollView alwaysBounceVertical={false} automaticallyAdjustKeyboardInsets={process.env.EXPO_OS === "ios"} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, maxHeight: height * 0.9 }}>
       <View style={{ alignSelf: "center", width: "100%", maxWidth: isFloating ? 560 : undefined, paddingLeft: 24 + left, paddingRight: 24 + right, paddingTop: 32, paddingBottom: Math.max(insets.bottom, 16) + 8 }}>
         <DialogContent
           choose={(button) => {

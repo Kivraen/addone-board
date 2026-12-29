@@ -66,6 +66,7 @@ node tools/firmware-core/check.mjs  # is the core untouched?
 ADDONE_SETUP_CONFIG=none node web/setup/build.mjs && node web/setup/serve.mjs
                                     # then http://localhost:5174/?fake=board, a pretend board
 npm run web                         # the app with sample data
+node tools/build-widget-content.mjs # after a change to what the iPhone widgets show: the server has a copy of that code
 tools/run-security-sql-tests.sh     # database rules, needs Docker
 ```
 
@@ -109,7 +110,9 @@ Only if the person wants to. Read `CONTRIBUTING.md` and fill in the pull request
 - Some examples are shared between firmware, app and database, for example in `tests/fixtures/`. Change all sides together.
 - The firmware talks to the project's live server, which real people use. Do not send it test traffic or made-up boards. Test with the pretend board, the simulator or your own server.
 - Database changes go in a new file in `supabase/migrations/`. Do not edit an existing one.
+- A follower can't read a friend's board rows. When something on its card changes, the database tells the followers' open apps over Supabase Realtime, and the app reads the card again (`supabase/migrations/20270111100000_tell_open_apps.sql`, `hooks/use-people-live.ts`). A new thing on the card also goes into `snapshot_on_card` there, in a new migration.
 - From version 2.3.0 the iPhone app can send notifications. They are off until a person allows them. With your own server you need your own Apple push key: `Docs/SELF_HOSTING.md`, section 5, says what else.
+- From version 2.9.0 friends who follow each other can nudge each other in the iPhone app, with a short message on a day that isn't done yet. Today's light on the friend's board blinks until its button is pressed: that press only stops the blinking, the next one marks the day. The board needs firmware 2.3.0 or later, which is not in this repository yet. On your own server it is off until `notification_settings.nudges` is true.
 - Code is MIT. Everything in `hardware/` is CC BY-NC-SA 4.0: free to build and change, not to sell.
 - The project's own server passwords, backups and working notes are kept in a separate private place. If a task seems to need them, ask the maintainer. Do not recreate them here.
 - Some comments name design notes that are not in this repository. The documents in `Docs/` describe the result.

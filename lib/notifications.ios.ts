@@ -6,6 +6,7 @@ import * as Notifications from "expo-notifications";
 import type { NotificationKind } from "@/lib/notification-rules";
 import { failures } from "@/lib/observability";
 import { getSupabaseClient } from "@/lib/supabase";
+import { forgetWidgetKey } from "@/lib/widget-server";
 
 export const hasNotifications = true;
 
@@ -78,6 +79,7 @@ export function forgetThisPhone(): Promise<unknown> {
     leaving.then(forgetOnServer),
     // A tap on a notification of this person means nothing to the next one.
     Promise.resolve().then(() => Notifications.clearLastNotificationResponse()),
+    forgetWidgetKey(),
     Notifications.unregisterForNotificationsAsync(),
     Notifications.dismissAllNotificationsAsync(),
   ]).then((parts) => {

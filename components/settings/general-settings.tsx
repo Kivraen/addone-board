@@ -8,9 +8,11 @@ import { useAppUpdate } from "@/hooks/use-app-update";
 import { useAuth } from "@/hooks/use-auth";
 import { useDevices } from "@/hooks/use-devices";
 import { useNotificationChoices } from "@/hooks/use-notifications";
+import { useNudges } from "@/hooks/use-nudges";
 import { useStartBoardSetup } from "@/hooks/use-start-board-setup";
 import { useWaitingUpdates } from "@/hooks/use-waiting-updates";
 import { VERSIONS_PATH } from "@/lib/device-routes";
+import { showToast } from "@/lib/dialog";
 import { ownedBoardCount, showsAddBoard } from "@/lib/owned-boards";
 import { useBoardStyle } from "@/store/board-style";
 
@@ -20,6 +22,7 @@ export function GeneralSettings() {
   const { mode } = useAuth();
   const { devices, unfinishedSetup } = useDevices();
   const { choices: notifications } = useNotificationChoices();
+  const { allow, hideWords, nudges } = useNudges();
   const startBoardSetup = useStartBoardSetup();
   const app = useAppUpdate();
   const updates = useWaitingUpdates();
@@ -40,6 +43,25 @@ export function GeneralSettings() {
         <SettingsGroup title="Messages">
           {notifications?.available ? <SettingsRow onPress={() => router.push("/notifications" as Href)} title="Notifications" /> : null}
           {mode === "cloud" ? <SettingsRow onPress={() => router.push("/email-preferences" as Href)} title="Emails" /> : null}
+        </SettingsGroup>
+      ) : null}
+
+      {nudges.available ? (
+        <SettingsGroup title="People">
+          <SettingsSwitchRow
+            detail="While today is open, people you follow who follow you back can send a message, and today’s light blinks on your board. Never once your week is complete."
+            onChange={(allowed) => void allow(allowed).catch(() => showToast("This could not be saved. Check your connection.", "error"))}
+            title="Let friends nudge me"
+            value={nudges.allowed}
+          />
+          {nudges.hidesWords !== undefined ? (
+            <SettingsSwitchRow
+              detail="Messages with offensive words are hidden until you tap Show. Your friends aren’t told."
+              onChange={(hidden) => void hideWords(hidden).catch(() => showToast("This could not be saved. Check your connection.", "error"))}
+              title="Hide offensive words"
+              value={nudges.hidesWords}
+            />
+          ) : null}
         </SettingsGroup>
       ) : null}
 

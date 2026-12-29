@@ -9,6 +9,7 @@ import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 
 import { BoardPhoto } from "@/components/board/board-photo";
 import { CheerStage, CheerTarget } from "@/components/cheers/cheer-flight";
+import { NudgeOnBoard } from "@/components/nudges/nudged-lights";
 import { Lights, LIGHTS_WIDTH, SmallBoards } from "@/components/board/small-boards";
 import { Appear } from "@/components/ui/appear";
 import { Fold } from "@/components/ui/fold";
@@ -17,6 +18,7 @@ import { Press } from "@/components/ui/press";
 import { Swap } from "@/components/ui/swap";
 import { theme } from "@/constants/theme";
 import { accentOf, onAccent } from "@/lib/accent";
+import type { BoardLight } from "@/lib/nudges";
 import { BOARD_PHOTO_HEIGHT, BOARD_PHOTO_WIDTH } from "@/lib/board-photo";
 import type { BoardStats } from "@/lib/board-stats";
 import { withAlpha } from "@/lib/color";
@@ -132,11 +134,15 @@ function Numbers({ accent, cells, large, stats }: { accent: string; cells: Pixel
   );
 }
 
-function TodayLine({ accent, done }: { accent: string; done: boolean }) {
+/** Today, in one quiet line. While it is open it has room for a few words more. */
+function TodayLine({ accent, board: { done, isOffline, says, note, weekDone } }: { accent: string; board: Pick<FriendBoard, "done" | "isOffline" | "note" | "says" | "weekDone"> }) {
+  const text = done ? "Checked in today" : (says ?? (weekDone ? "Week complete" : [isOffline ? "Board offline" : "Not yet today", note].filter(Boolean).join(" · ")));
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
       <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: done ? accent : "#6C7076", boxShadow: done ? `0 0 9px ${withAlpha(accent, 0.6)}` : undefined }} />
-      <Text style={{ color: done ? accent : c.textTertiary, fontSize: 14, lineHeight: 19, fontWeight: "500", letterSpacing: -0.1 }}>{done ? "Checked in today" : "Not yet today"}</Text>
+      <Appear duration={180} key={text}>
+        <Text style={{ color: done ? accent : says || note || weekDone || isOffline ? c.textSecondary : c.textTertiary, fontSize: 14, lineHeight: 19, fontWeight: "500", letterSpacing: -0.1, fontVariant: ["tabular-nums"] }}>{text}</Text>
+      </Appear>
     </View>
   );
 }
@@ -188,30 +194,41 @@ function Opens({ children, onPress, top }: { children: ReactNode; onPress?: () =
 
 /** A board of someone I follow, on their card and on their page. */
 export interface FriendBoard extends Pick<PersonBoard, "cells" | "cheer" | "done" | "habit" | "palette" | "stats"> {
+  /** What nudges do to today's light. */
+  nudge?: BoardLight | null;
   id: string;
+  /** Their board is offline: a check-in there may not have reached us. */
+  isOffline?: boolean;
+  /** What became of my nudge, in a few words. */
+  note?: string | null;
+  /** Said for a moment in place of the line about today. */
+  says?: string | null;
   /** Where today's light is: a cheer flies there. */
   today?: { col: number; row: number } | null;
+  /** The day that completed the week, while today is open: then a cheer flies there. */
+  weekDone?: { col: number; row: number } | null;
 }
 
-function BoardOrSpace({ bottom = CARD_AIR, cells, isNear, palette, today }: { bottom?: number; cells: PixelCellState[][]; /** On screen or beside it: worth drawing. */ isNear: boolean; palette: BoardPalette; /** On the board in front: today's light. */ today?: FriendBoard["today"] }) {
+function BoardOrSpace({ bottom = CARD_AIR, cells, isFront = true, isNear, nudge, palette, today, weekDone }: { bottom?: number; cells: PixelCellState[][]; /** What flies goes to this one. */ isFront?: boolean; /** On screen or beside it: worth drawing. */ isNear: boolean; nudge?: FriendBoard["nudge"]; palette: BoardPalette; /** Today's light. */ today?: FriendBoard["today"]; weekDone?: FriendBoard["weekDone"] }) {
   return (
     <View style={{ paddingHorizontal: 14, paddingBottom: bottom }}>
       <View>
         {isNear ? <BoardPhoto cells={cells} palette={palette} /> : <View style={{ aspectRatio: BOARD_PHOTO_WIDTH / BOARD_PHOTO_HEIGHT }} />}
-        {today ? <CheerTarget cell={today} /> : null}
+        {isNear ? <NudgeOnBoard cell={today} isFront={isFront} light={nudge} /> : null}
+        {isFront && today ? <CheerTarget cell={weekDone ?? today} /> : null}
       </View>
     </View>
   );
 }
 
 /** Several boards of one person: the large one in front, and all of them small below it. */
-function SeveralBoards({ at, boards, index, onIndex, onOpen }: { at: SharedValue<number>; boards: (Pick<FriendBoard, "cells" | "habit" | "id" | "palette" | "today"> & { done?: boolean })[]; index: number; onIndex: (index: number) => void; onOpen?: () => void }) {
+function SeveralBoards({ at, boards, index, onIndex, onOpen }: { at: SharedValue<number>; boards: (Pick<FriendBoard, "cells" | "habit" | "id" | "nudge" | "palette" | "today" | "weekDone"> & { done?: boolean })[]; index: number; onIndex: (index: number) => void; onOpen?: () => void }) {
   return (
     <View style={{ gap: 12, paddingBottom: 14 }}>
       <BoardSwipe at={at} index={index} onIndex={onIndex} pages={boards}>
         {(board, isNear) => (
           <Opens onPress={onOpen} top={CARD_AIR}>
-            <BoardOrSpace bottom={0} cells={board.cells} isNear={isNear} palette={board.palette} today={board.id === boards[index].id ? board.today : null} />
+            <BoardOrSpace bottom={0} cells={board.cells} isNear={isNear} palette={board.palette} nudge={board.nudge} isFront={board.id === boards[index].id} today={board.today} weekDone={board.weekDone} />
           </Opens>
         )}
       </BoardSwipe>
@@ -226,7 +243,7 @@ function FriendText({ board }: { board: FriendBoard }) {
   return (
     <View style={{ gap: 16, paddingHorizontal: 20, paddingBottom: 20 }}>
       <View style={{ gap: 3 }}>
-        {board.done === undefined ? null : <TodayLine accent={accent} done={board.done} />}
+        {board.done === undefined ? null : <TodayLine accent={accent} board={board} />}
         <Text numberOfLines={2} style={{ color: c.textPrimary, fontSize: 27, lineHeight: 32, fontWeight: "600", letterSpacing: -0.9 }}>{board.habit}</Text>
       </View>
       {board.stats ? <Numbers accent={accent} cells={board.cells} stats={board.stats} /> : null}
@@ -249,7 +266,7 @@ export function FriendCard({ action, boards, index, onIndex, ...p }: Pick<Person
       </View>
       {boards.length > 1 ? <SeveralBoards at={at} boards={boards} index={index} onIndex={onIndex} onOpen={p.onOpen} /> : null}
       <Opens onPress={p.onOpen} top={boards.length > 1 ? 0 : CARD_AIR}>
-        {boards.length > 1 ? null : <BoardOrSpace cells={board.cells} isNear palette={board.palette} today={board.today} />}
+        {boards.length > 1 ? null : <BoardOrSpace cells={board.cells} isNear palette={board.palette} nudge={board.nudge} today={board.today} weekDone={board.weekDone} />}
         <Swap id={board.id}>
           <FriendText board={board} />
         </Swap>
@@ -394,7 +411,8 @@ export function PersonHero({ boards, index, note, onIndex }: { boards: FriendBoa
               <View style={{ paddingHorizontal: theme.layout.pagePadding - 8 }}>
                 <View>
                   {isNear ? <BoardPhoto cells={board.cells} palette={board.palette} /> : <View style={{ aspectRatio: BOARD_PHOTO_WIDTH / BOARD_PHOTO_HEIGHT }} />}
-                  {board.id === p.id ? <CheerTarget cell={board.today ?? null} /> : null}
+                  {isNear ? <NudgeOnBoard cell={board.today} isFront={board.id === p.id} light={board.nudge} /> : null}
+                  {board.id === p.id ? <CheerTarget cell={board.weekDone ?? board.today ?? null} /> : null}
                 </View>
               </View>
             )}
@@ -411,13 +429,14 @@ export function PersonHero({ boards, index, note, onIndex }: { boards: FriendBoa
       ) : (
         <View style={{ marginHorizontal: -8 }}>
           <BoardPhoto cells={p.cells} palette={p.palette} reflection />
-          <CheerTarget cell={p.today ?? null} />
+          <NudgeOnBoard cell={p.today} light={p.nudge} />
+          <CheerTarget cell={p.weekDone ?? p.today ?? null} />
         </View>
       )}
       <Swap id={p.id} style={{ marginTop: boards.length > 1 ? 26 : 6 }}>
         <View style={{ gap: 24 }}>
           <View style={{ gap: 3 }}>
-            {p.done === undefined ? null : <TodayLine accent={accentOf(p.palette)} done={p.done} />}
+            {p.done === undefined ? null : <TodayLine accent={accentOf(p.palette)} board={p} />}
             <Text {...SECTION_HEADING} accessibilityRole="header" style={{ color: c.textPrimary, fontSize: 38, lineHeight: 44, fontWeight: "600", letterSpacing: -1.4 }}>{p.habit}</Text>
             {note ? <Text style={{ color: c.textTertiary, fontSize: 15, lineHeight: 20 }}>{note}</Text> : null}
           </View>

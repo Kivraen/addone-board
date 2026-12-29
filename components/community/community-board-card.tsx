@@ -5,16 +5,20 @@
 import { memo, type ReactNode, useMemo } from "react";
 import { Text, View } from "react-native";
 
-import { CheerButton } from "@/components/cheers/cheer-button";
+import { FriendButton } from "@/components/nudges/friend-button";
 import { theme } from "@/constants/theme";
 import { useCheers } from "@/hooks/use-cheers";
+import { useMyNudgeColor } from "@/hooks/use-my-color";
+import { useNudgeLine } from "@/hooks/use-nudge-line";
+import { useNudges } from "@/hooks/use-nudges";
 import { buildBoardCells, getMergedPalette, todayCell } from "@/lib/board";
 import { boardStatsForMode, type BoardStats } from "@/lib/board-stats";
 import { hasCheered } from "@/lib/cheers";
 import { communityBoardEntity, keptUp } from "@/lib/community/board-entity";
 import { HIDDEN_BOARD_NOTE, quietBoardText } from "@/lib/community/rules";
-import { checkedInToday } from "@/lib/community/today";
+import { checkedInToday, cheerOf, goalLight } from "@/lib/community/today";
 import type { CommunityBoard } from "@/lib/community/types";
+import { lightOnBoard } from "@/lib/nudges";
 import type { PixelCellState } from "@/types/addone";
 
 import { MeetCard, PersonHero } from "./people-cards";
@@ -70,13 +74,17 @@ function doneToday(board: CommunityBoard, entity: ReturnType<typeof communityBoa
   return entity && !quietBoardText(board.lastActivityAt) ? checkedInToday(entity) : undefined;
 }
 
-/** Beside the name on a person's page, where the Following card has it: for the board in front, which plays it only when I follow it. Grey until they check in. */
+/** What there is to cheer on it; nothing on a board that has been quiet for days. */
+const toCheer = (board: CommunityBoard, entity: ReturnType<typeof communityBoardEntity>) => (entity && !quietBoardText(board.lastActivityAt) ? cheerOf(entity) : null);
+
+/** Beside the name on a person's page, where the Following card has it: for the board in front, which plays it only when I follow it. Grey until they check in or complete their week. */
 export function PersonCheer({ board }: { board: CommunityBoard }) {
   const { cheers } = useCheers();
   const entity = communityBoardEntity(board);
-  const day = entity?.logicalToday;
+  const cheer = toCheer(board, entity);
+  const day = cheer ?? entity?.logicalToday;
   return (
-    <CheerButton boardId={board.boardId} cheered={Boolean(day) && hasCheered(cheers, board.ownerUserId, day!, board.boardId)} day={day} icon name={board.displayName} ready={doneToday(board, entity) === true} userId={board.ownerUserId} />
+    <FriendButton boardId={board.boardId} cheered={Boolean(day) && hasCheered(cheers, board.ownerUserId, day!, board.boardId)} day={day} icon name={board.displayName} ready={cheer !== null} userId={board.ownerUserId} />
   );
 }
 
@@ -128,10 +136,15 @@ export function PersonBoards({ boards, index, isHidden, onIndex }: { boards: Com
           note: entity ? quietBoardText(board.lastActivityAt) : "Nothing on this board yet.",
           stats: entity ? boardStatsForMode(entity) : null,
           today: entity ? todayCell(entity) : null,
+          weekDone: entity && typeof toCheer(board, entity) === "object" && toCheer(board, entity) ? goalLight(entity) : null,
         };
       }),
     [boards],
   );
   const note = [isHidden ? HIDDEN_BOARD_NOTE : null, read[index].note].filter(Boolean).join(" ") || null;
-  return <PersonHero boards={read} index={index} note={note} onIndex={onIndex} />;
+  const { nudges } = useNudges();
+  const color = useMyNudgeColor();
+  const lineOf = useNudgeLine();
+  const shown = read.map((board) => ({ ...board, nudge: lightOnBoard(nudges, board.id, board.done === true, color), ...lineOf(board.id) }));
+  return <PersonHero boards={shown} index={index} note={note} onIndex={onIndex} />;
 }

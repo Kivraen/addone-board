@@ -17,6 +17,7 @@ import { useWebUnsavedGuard } from "@/hooks/use-web-unsaved-guard";
 import { settingsSaveProblem } from "@/lib/device-command-messages";
 import { buildSettingsSave, validateSettingsDraft } from "@/lib/device-settings";
 import { deviceSettingsPath } from "@/lib/device-routes";
+import { HAS_NATIVE_BAR, PAGE_BAR } from "@/lib/page-bar-options";
 import { hasUnsentChanges, isStillSending, useDeviceSettingsDraftStore } from "@/store/device-settings-draft-store";
 
 export default function DeviceSettingsLayout() {
@@ -190,6 +191,7 @@ export default function DeviceSettingsLayout() {
           headerStyle: { backgroundColor: theme.colors.bgBase },
           headerTintColor: theme.colors.textPrimary,
           headerTitleAlign: "left",
+          ...(HAS_NATIVE_BAR ? PAGE_BAR : null),
         }}
       />
     </StackMotion>

@@ -1,8 +1,7 @@
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import { useMemo } from "react";
 import { Text, View } from "react-native";
 
-import { StudioBack } from "@/components/app/studio-controls";
 import { BoardPhoto } from "@/components/board/board-photo";
 import { useRoutedDevice } from "@/components/devices/device-route-context";
 import { DeviceSettingsScaffold, SettingsDivider, SettingsGroup, SettingsSwitchRow } from "@/components/settings/device-settings-scaffold";
@@ -15,7 +14,6 @@ import { useAutomaticUpdates } from "@/hooks/use-automatic-updates";
 import { useFirmwareView } from "@/hooks/use-firmware-view";
 import { buildBoardCells, getMergedPalette } from "@/lib/board";
 import { plainProblem } from "@/lib/device-command-messages";
-import { deviceSettingsPath } from "@/lib/device-routes";
 import { firmwareProof } from "@/lib/firmware-proof";
 import { automaticUpdatesNote } from "@/lib/firmware-update-view";
 import { openAppStore } from "@/lib/open-app-store";
@@ -23,7 +21,6 @@ import { showProblem } from "@/lib/problem-dialog";
 
 export default function DeviceFirmwareRoute() {
   const device = useRoutedDevice();
-  const router = useRouter();
   const { mode } = useAuth();
   const { proofState } = useLocalSearchParams<{ proofState?: string | string[] }>();
   const { isStartingUpdate, startUpdate, view } = useFirmwareView(device, firmwareProof(proofState, mode));
@@ -43,7 +40,6 @@ export default function DeviceFirmwareRoute() {
     <DeviceSettingsScaffold
       board={(settings) => <BoardPhoto cells={cells} dimmed={!device.isLive} palette={getMergedPalette(settings.draft.paletteId, settings.draft.customPalette)} />}
       device={device}
-      headerLeft={() => <StudioBack onPress={() => (router.canGoBack() ? router.back() : router.replace(deviceSettingsPath(device.id)))} />}
       showHeaderApply={false}
       title="Firmware"
     >

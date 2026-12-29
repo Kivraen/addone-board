@@ -3,7 +3,7 @@ import { type ReactNode, useEffect } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
 import Animated, { useAnimatedStyle, useReducedMotion, withTiming } from "react-native-reanimated";
 
-import { BarButton } from "@/components/app/studio-controls";
+import type { PageBar } from "@/components/layout/page-bar";
 import { SettingsGroup, SettingsRow } from "@/components/settings/device-settings-scaffold";
 import { Appear } from "@/components/ui/appear";
 import { Button } from "@/components/ui/button";
@@ -56,19 +56,20 @@ function StepMark({ filled }: { filled: boolean }) {
 }
 
 /** Stays in place while the steps change under it, so only the marks move on. */
-export function SetupRouteHeader({ onClose, step, totalSteps }: { onClose: () => void; step?: number; totalSteps: number }) {
-  return (
-    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 44, paddingBottom: 18 }}>
-      <BarButton icon="close" label="Close" onPress={onClose} />
-      {step ? (
-        <View accessibilityLabel={`Step ${step} of ${totalSteps}`} accessible style={{ flexDirection: "row", gap: 5 }}>
-          {Array.from({ length: totalSteps }, (_, index) => (
-            <StepMark filled={index < step} key={index} />
-          ))}
-        </View>
-      ) : null}
-    </View>
-  );
+export function setupBar({ hidden, onClose, step, totalSteps }: { hidden?: boolean; onClose: () => void; step?: number; totalSteps: number }): PageBar {
+  return {
+    center: step ? (
+      <View accessibilityLabel={`Step ${step} of ${totalSteps}`} accessible style={{ flexDirection: "row", gap: 5 }}>
+        {Array.from({ length: totalSteps }, (_, index) => (
+          <StepMark filled={index < step} key={index} />
+        ))}
+      </View>
+    ) : undefined,
+    closes: true,
+    hidden,
+    onBack: onClose,
+    title: "",
+  };
 }
 
 export function SetupStageLayout({ children }: { children: ReactNode }) {

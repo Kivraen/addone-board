@@ -4,7 +4,6 @@ import { useState } from "react";
 import { Text, useWindowDimensions, View } from "react-native";
 
 import { Notice } from "@/components/community/community-ui";
-import { StudioBack, StudioHeader } from "@/components/app/studio-controls";
 import { BoardPhoto } from "@/components/board/board-photo";
 import { BoardBeside } from "@/components/layout/board-beside";
 import { ScreenScrollView } from "@/components/layout/screen-frame";
@@ -55,13 +54,9 @@ export function WebUsbSetupNotice({ kind }: { kind: "add" | "reconnect" | "wifi"
       ];
 
   return (
-    <ScreenScrollView contentMaxWidth={theme.layout.narrowContentWidth} {...(wide ? WIDE_PAGE : null)}>
+    <ScreenScrollView bar={{ onBack: close, title: TITLES[kind] }} contentMaxWidth={theme.layout.narrowContentWidth} {...(wide ? WIDE_PAGE : null)}>
       <Stack.Screen options={{ headerShown: false }} />
       <View style={{ gap: 26 }}>
-        <StudioHeader
-          left={<StudioBack onPress={close} />}
-          title={TITLES[kind]}
-        />
         <BoardBeside board={<BoardPhoto cells={startupMarkCells} palette={boardPalettes[0]} />} gap={26} onPhone={false}>
           {usb ? null : (
             <Text style={{ color: theme.colors.textSecondary, fontSize: 16, lineHeight: 23 }}>

@@ -4,8 +4,8 @@ import { useWindowDimensions, View, type ViewStyle } from "react-native";
 import { isWideWebLayout } from "@/lib/web-layout";
 
 const SIDE_WIDTH = 420;
-// The board stays in view while a long list beside it scrolls. Browsers only.
-const STICKY = { position: "sticky", top: 28 } as unknown as ViewStyle;
+// The board stays in view while a long list beside it scrolls, under the page's bar. Browsers only.
+const STICKY = { position: "sticky", top: 92 } as unknown as ViewStyle;
 
 /** The board above its settings on a phone, large beside them on a computer. */
 export function BoardBeside({ board, children, gap, onPhone = true }: { board: ReactNode; children: ReactNode; gap: number; /** Whether a phone shows the board too. */ onPhone?: boolean }) {

@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { generateKeyPairSync, verify } from "node:crypto";
 import { test } from "node:test";
 
-import { applePass, pushToPhone } from "../supabase/functions/_shared/apple-push.ts";
-import { applePayload, nameList, notificationText } from "../supabase/functions/_shared/notification-text.ts";
+import { applePass, pushToPhone, pushToWidgets } from "../supabase/functions/_shared/apple-push.ts";
+import { applePayload, nameList, notificationText, validFor } from "../supabase/functions/_shared/notification-text.ts";
 
 const phones = [{ token: "ab".repeat(32), app: "studio.addone", sandbox: false }];
 const people = (...names) => names.map((name, index) => ({ name, day: "2026-12-27", user_id: `person-${index}`, week: "2026-12-21" }));
@@ -27,6 +27,12 @@ test("each kind has its words", () => {
   assert.deepEqual(applePayload(claimed("followers", { people: people("Mia") })).aps.alert, { title: "Mia follows you now" });
   assert.equal(notificationText(claimed("followers", { people: people("Mia", "Noah") })).title, "Mia and Noah follow you now");
   assert.equal(notificationText(claimed("checkins", { people: people("Mia", "Noah") })).title, "Mia and Noah checked in today");
+  const nudge = claimed("nudge", { people: [{ name: "Mia", message: "Come on, you!" }] });
+  assert.deepEqual(notificationText(nudge), { title: "Mia nudged you", body: "Come on, you!" });
+  assert.deepEqual(notificationText(claimed("nudge", { people: [...nudge.people, { name: "Noah", message: "Ten minutes!" }] })), { title: "Mia and Noah nudged you", body: "Ten minutes!" });
+  assert.equal(notificationText(claimed("nudged", { people: people("Mia") })).title, "Mia did it");
+  // A nudge is for today: late at night it's gone by midnight.
+  assert.deepEqual([validFor("nudge"), validFor("week"), validFor("cheer")], [7200, 7200, 43200]);
 });
 
 test("a message about people who did something offers a cheer, once cheers are on", () => {
@@ -45,10 +51,10 @@ test("a message about people who did something offers a cheer, once cheers are o
 
 test("only the week makes a sound, no message offers the old cheer, and Apple's 4 KB are enough", () => {
   assert.equal(applePayload(claimed("week")).aps.sound, "default");
-  for (const kind of ["restart", "people", "cheer", "followers", "checkins"]) {
+  for (const kind of ["restart", "people", "cheer", "followers", "checkins", "nudge", "nudged"]) {
     const { aps, body } = applePayload(claimed(kind, { people: people("Mia") }), true);
     assert.equal(aps.sound, undefined, kind);
-    assert.equal(aps["interruption-level"], kind === "checkins" ? "active" : "passive", kind);
+    assert.equal(aps["interruption-level"], ["checkins", "nudge", "nudged"].includes(kind) ? "active" : "passive", kind);
     // App 2.3.0 shows its "Cheer" for either of these.
     assert.notEqual(aps.category, "people", kind);
     assert.equal(body.people, undefined, kind);
@@ -94,4 +100,13 @@ test("a phone without AddOne is dropped, and trouble at Apple is tried once more
   assert.equal((await pushToPhone(phones[0], message, "pass", answers([410, { reason: "Unregistered" }]))).result, "gone");
   assert.equal((await pushToPhone(phones[0], message, "pass", answers([503, {}], [200]))).result, "sent");
   assert.deepEqual(await pushToPhone(phones[0], message, "pass", answers([403, { reason: "InvalidProviderToken" }])), { reason: "InvalidProviderToken", result: "failed" });
+});
+
+test("a push to the widgets carries nothing and goes to their own topic", async () => {
+  let sent;
+  const answer = await pushToWidgets(phones[0], "pass", async (_url, options) => { sent = options; return new Response(null, { status: 200 }); });
+  assert.equal(answer.result, "sent");
+  assert.equal(sent.headers["apns-topic"], "studio.addone.push-type.widgets");
+  assert.equal(sent.headers["apns-push-type"], "widgets");
+  assert.equal(sent.body, '{"aps":{"content-changed":true}}');
 });

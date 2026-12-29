@@ -4,6 +4,10 @@ import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withDelay
 
 import { MOTION, timing } from "@/lib/motion";
 
+/** Room for something wider than what comes after it: the place is only as wide as the new content. */
+const ROOM = 120;
+const LEAVING: ViewStyle = { position: "absolute", top: 0, left: 0, right: 0, pointerEvents: "none" };
+
 /** Fades from one opacity to the other as soon as it is there. */
 function Fades({ children, from, style, to }: { children: ReactNode; from: number; style?: StyleProp<ViewStyle>; to: number }) {
   const at = useSharedValue(from);
@@ -19,13 +23,13 @@ function Fades({ children, from, style, to }: { children: ReactNode; from: numbe
  * One place whose content gives way to other content: another `id` fades in while the old one fades out, and
  * the place takes its new height without a jump. With the same `id` the content just updates.
  */
-export function Swap({ children, end, id, style }: { children: ReactNode; /** It stands at the right edge, as wide as its content. */ end?: boolean; id: string | number; style?: StyleProp<ViewStyle> }) {
+export function Swap({ children, end, id, start, style }: { children: ReactNode; /** It stands at the right edge, as wide as its content. */ end?: boolean; id: string | number; /** The same at the left edge. */ start?: boolean; style?: StyleProp<ViewStyle> }) {
   const reduced = useReducedMotion();
   const measured = useRef(0);
   const last = useRef<ReactNode>(null);
   // `hold`: the height of the old content, kept until the new one is measured and the place begins to move.
   const [change, setChange] = useState<{ count: number; hold: number | null; id: string | number; leaving: ReactNode }>({ count: 0, hold: null, id, leaving: null });
-  if (change.id !== id) setChange({ count: change.count + 1, hold: reduced || end ? null : measured.current, id, leaving: reduced ? null : last.current });
+  if (change.id !== id) setChange({ count: change.count + 1, hold: reduced || end || start ? null : measured.current, id, leaving: reduced ? null : last.current });
   useEffect(() => {
     last.current = children;
   });
@@ -64,7 +68,7 @@ export function Swap({ children, end, id, style }: { children: ReactNode; /** It
         </View>
       </View>
       {change.leaving ? (
-        <Fades from={1} key={`leaving ${change.count}`} style={[{ position: "absolute", top: 0, right: 0 }, end ? null : { left: 0 }]} to={0}>
+        <Fades from={1} key={`leaving ${change.count}`} style={[LEAVING, end ? { left: -ROOM, alignItems: "flex-end" } : null, start ? { right: -ROOM, alignItems: "flex-start" } : null]} to={0}>
           <View aria-hidden importantForAccessibility="no-hide-descendants" pointerEvents="none">{change.leaving}</View>
         </Fades>
       ) : null}

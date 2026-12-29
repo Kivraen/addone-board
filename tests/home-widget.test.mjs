@@ -212,3 +212,37 @@ test("every widget in the app settings exists in the code", async () => {
   assert.equal(listed.length, 4);
   assert.deepEqual(listed, made);
 });
+
+const AUTOMATIC = ["#FF3296", "#FF9632", "#C8FF32", "#32FFC8"];
+const friend = (name, color, extra = {}) => ({ boardId: "board-1", color: AUTOMATIC[color], day: "2026-12-16", name, userId: name, ...extra });
+const withFriends = (friends) => ({ ...options, friends: { cheers: [], nudges: [], ...friends } });
+
+test("a nudge shows on the open day, by first name, and leaves with the check-in and with the day", () => {
+  const nudges = [friend("Sam Lee", 0)];
+  const open = widgetTimeline([board({ boardId: "board-1" })], withFriends({ nudges }));
+  assert.deepEqual(at(open, NOW).friends, { at: { col: 0, row: 2 }, colors: ["#FF3296"], kind: "nudge", text: "Sam nudged you" });
+  assert.equal(at(open, new Date("2026-12-17T09:00:00.000Z")).friends, undefined, "the next day");
+  assert.equal(widgetBoard(board({ boardId: "board-1" }, [0b111]), NOW, NOW, { friends: { cheers: [], nudges } }).friends, undefined, "done");
+  assert.equal(widgetBoard(board({ boardId: "board-2" }), NOW, NOW, { friends: { cheers: [], nudges } }).friends, undefined, "another board");
+});
+
+test("a cheer shows on the done day, several friends are counted once each, the newest color first", () => {
+  const cheers = [friend("Sam Lee", 2), friend("Mia", 1, { boardId: null }), friend("Sam Lee", 2, { boardId: null }), friend("Noah", 3), friend("Ada", 0), friend("Old", 0, { day: "2026-12-15" })];
+  const shown = (weeks, list) => widgetBoard(board({ boardId: "board-1" }, weeks), NOW, NOW, { friends: { cheers: list, nudges: [] } }).friends;
+  assert.deepEqual(shown([0b111], cheers), { at: { col: 0, row: 2 }, colors: ["#C8FF32", "#FF9632", "#32FFC8"], kind: "cheer", text: "4 friends cheered" });
+  assert.equal(shown([0b111], cheers.slice(0, 1)).text, "Sam cheered you");
+  assert.equal(shown([0b011], cheers), undefined, "not before today is done");
+});
+
+test("the time is the phone's, also where this runs somewhere else", () => {
+  const seen = new Date(NOW.getTime() - 3 * HOUR);
+  const offline = board({ isLive: false, lastSeenAt: seen.toISOString(), snapshotAt: seen });
+  assert.equal(widgetBoard(offline, NOW, NOW, { timezone: "Asia/Tokyo" }).asOf.short.replace("\u202f", " "), "11:41 PM");
+});
+
+test("the address for the server goes along with every moment", () => {
+  const server = { at: 1, key: "k", url: "https://example.com" };
+  const moments = widgetTimeline([board()], { ...options, server });
+  assert.ok(moments.length > 1 && moments.every(({ content }) => content.server === server));
+  assert.ok(widgetTimeline([board()], options).every(({ content }) => !("server" in content)));
+});

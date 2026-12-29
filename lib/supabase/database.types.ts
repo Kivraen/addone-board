@@ -4642,14 +4642,26 @@ export type Database = {
         Args: never
         Returns: Json
       }
+      keep_widget_phone: {
+        Args: { p_app: string; p_key: string; p_sandbox: boolean; p_timezone: string }
+        Returns: boolean
+      }
       register_notification_phone: {
         Args: { p_app: string; p_sandbox: boolean; p_timezone: string; p_token: string }
         Returns: undefined
       }
       cheer_people: {
-        Args: { p_boards?: string[]; p_days?: string[]; p_user_ids: string[] }
+        Args: { p_boards?: string[]; p_days?: string[]; p_times?: number; p_user_ids: string[] }
         Returns: Json
       }
+      allow_nudges: { Args: { p_allowed: boolean }; Returns: undefined };
+      get_nudge_history: { Args: never; Returns: Json };
+      get_nudges: { Args: never; Returns: Json };
+      hide_nudge_words: { Args: { p_hidden: boolean }; Returns: undefined };
+      get_my_color: { Args: never; Returns: Json };
+      set_my_color: { Args: { p_color: string | null }; Returns: undefined };
+      report_nudge: { Args: { p_id: string; p_reason: string }; Returns: Json };
+      send_nudge: { Args: { p_board_id: string; p_day: string; p_message: string }; Returns: Json };
       get_cheers: {
         Args: never
         Returns: Json
@@ -4659,7 +4671,7 @@ export type Database = {
         Returns: undefined
       }
       set_notification_choices: {
-        Args: { p_checkins: boolean; p_cheer: boolean; p_followers: boolean; p_people: boolean; p_restart: boolean; p_week: boolean }
+        Args: { p_checkins: boolean; p_cheer: boolean; p_followers: boolean; p_nudge?: boolean; p_people: boolean; p_restart: boolean; p_week: boolean }
         Returns: undefined
       }
       register_factory_device: {

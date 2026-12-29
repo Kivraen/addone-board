@@ -81,6 +81,9 @@ function PersonCheck({ color, size }: { color: string; size: number }) {
 
 export type IconName = keyof typeof ICONS;
 
+/** Apple's symbol for it, for what the system draws itself. */
+export const iconSymbol = (name: IconName): SFSymbol => ICONS[name][0];
+
 export function Icon(props: { color: ColorValue; name: IconName; size?: number; weight?: "regular" | "medium" | "semibold" }) {
   const size = props.size ?? 20;
   const [symbol, glyph] = ICONS[props.name];

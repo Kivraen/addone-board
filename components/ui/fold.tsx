@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "re
 import { View } from "react-native";
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withTiming } from "react-native-reanimated";
 
-import { MOTION, timing } from "@/lib/motion";
+import { EASE_BOTH, EASE_OUT, MOTION, timing } from "@/lib/motion";
 
 type Phase = "closed" | "opening" | "open" | "closing";
 
@@ -10,8 +10,10 @@ type Phase = "closed" | "opening" | "open" | "closing";
  * Something that comes and goes between other things: what is below makes room for it and closes the gap again,
  * without a jump. Give it the content or null. What is there from the start is just there.
  */
-export function Fold({ children, gap = 0, onClosed, starts }: { children: ReactNode; /** The `gap` of the list it stands in: it goes with the content. */ gap?: number; onClosed?: () => void; /** It arrives with the page that is already open, so it opens. */ starts?: "closed" }) {
+export function Fold({ calm = false, children, gap = 0, onClosed, starts }: { /** It comes by itself, not after a tap: slower, and it starts softly. */ calm?: boolean; children: ReactNode; /** The `gap` of the list it stands in: it goes with the content. */ gap?: number; onClosed?: () => void; /** It arrives with the page that is already open, so it opens. */ starts?: "closed" }) {
   const reduced = useReducedMotion();
+  const lasts = calm ? MOTION.arrive : MOTION.move;
+  const moves = timing(lasts, false, calm ? EASE_BOTH : EASE_OUT);
   const shown = children !== null && children !== undefined && children !== false;
   const [phase, setPhase] = useState<Phase>(shown && starts !== "closed" ? "open" : shown ? "opening" : "closed");
   // While it closes, what stood there last.
@@ -33,7 +35,7 @@ export function Fold({ children, gap = 0, onClosed, starts }: { children: ReactN
 
   const open = (height: number) => {
     full.value = height;
-    at.value = withTiming(1, timing(MOTION.move));
+    at.value = withTiming(1, moves);
   };
   useLayoutEffect(() => {
     if (phase === "closed") {
@@ -56,9 +58,9 @@ export function Fold({ children, gap = 0, onClosed, starts }: { children: ReactN
     } else {
       full.value = measured.current;
       // It is gone before the gap is.
-      at.value = withDelay(40, withTiming(0, timing(MOTION.move)));
+      at.value = withDelay(40, withTiming(0, moves));
     }
-    const done = setTimeout(() => setPhase(phase === "opening" ? "open" : "closed"), MOTION.move + 90);
+    const done = setTimeout(() => setPhase(phase === "opening" ? "open" : "closed"), lasts + 90);
     return () => clearTimeout(done);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase]);
@@ -76,7 +78,8 @@ export function Fold({ children, gap = 0, onClosed, starts }: { children: ReactN
             measured.current = height;
             if (phase === "opening" && isFirst && height > 0) open(height);
           }}
-          style={content}
+          // Inside a wrapper of height 0 it would be measured as 0 too, and nothing would open.
+          style={[phase === "opening" ? { position: "absolute", top: 0, left: 0, right: 0 } : null, content]}
         >
           {shown ? children : last.current}
         </Animated.View>

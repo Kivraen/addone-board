@@ -5,24 +5,28 @@ import { useRouter, type Href } from "expo-router";
 import { memo, useMemo, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 
-import { CheerButton } from "@/components/cheers/cheer-button";
+import { FriendButton } from "@/components/nudges/friend-button";
 import { reportByMail } from "@/components/app/report-user-overflow";
 import { Icon } from "@/components/ui/icon";
 import { Press } from "@/components/ui/press";
 import { theme } from "@/constants/theme";
 import { useCheers } from "@/hooks/use-cheers";
+import { useMyNudgeColor } from "@/hooks/use-my-color";
+import { useNudgeLine } from "@/hooks/use-nudge-line";
+import { useNudges } from "@/hooks/use-nudges";
+import { lightOnBoard, showsNudge } from "@/lib/nudges";
 import { buildBoardCells, getMergedPalette, todayCell } from "@/lib/board";
 import { boardStatsForMode } from "@/lib/board-stats";
 import { personRoute } from "@/lib/community/links";
 import { openReportFor } from "@/lib/community/report-target";
 import { hasCheered } from "@/lib/cheers";
 import { withAlpha } from "@/lib/color";
-import { checkedInToday } from "@/lib/community/today";
+import { checkedInToday, cheerOf, goalLight } from "@/lib/community/today";
 import { showMenu } from "@/lib/dialog";
 import { triggerNavigationHaptic } from "@/lib/haptics";
 import type { SharedBoard } from "@/types/addone";
 
-import { connectedLabel, useFollow, useFollowsMe } from "./follow-button";
+import { useFollow } from "./follow-button";
 import { FriendCard, FriendLine } from "./people-cards";
 import { useShareBoard } from "./share-board";
 
@@ -112,8 +116,10 @@ export const FollowedPersonCard = memo(function FollowedPersonCard(props: Follow
   const board = props.boards[here];
   const who = useWhoFollowed(board, props.personHandle);
   const menu = useFollowedMenu({ ...props, board });
-  const followsMe = useFollowsMe(props.canFollow ? (board.ownerUserId ?? null) : null);
+  const { nudges } = useNudges();
+  const lineOf = useNudgeLine();
   const { cheers } = useCheers();
+  const nudgeColor = useMyNudgeColor();
   const lights = useMemo(
     () =>
       props.boards.map((theirs) => ({
@@ -127,13 +133,18 @@ export const FollowedPersonCard = memo(function FollowedPersonCard(props: Follow
   );
   const boards = props.boards.map((theirs, of) => {
     const done = checkedInToday(theirs);
-    const userId = props.canFollow && cheers.available ? theirs.ownerUserId : null;
+    const cheer = cheerOf(theirs);
+    const about = cheer ?? theirs.logicalToday;
+    const userId = props.canFollow && (cheers.available || showsNudge(nudges, theirs.boardId)) ? theirs.ownerUserId : null;
     return {
       ...lights[of],
-      cheer: userId ? <CheerButton boardId={theirs.boardId} cheered={hasCheered(cheers, userId, theirs.logicalToday, theirs.boardId)} day={theirs.logicalToday} icon name={theirs.ownerName} ready={done} userId={userId} /> : null,
+      cheer: userId ? <FriendButton boardId={theirs.boardId} cheered={hasCheered(cheers, userId, about, theirs.boardId)} day={about} icon name={theirs.ownerName} ready={cheer !== null} userId={userId} /> : null,
       done,
       habit: theirs.habitName,
       id: theirs.id,
+      nudge: lightOnBoard(nudges, theirs.boardId, done, nudgeColor),
+      weekDone: !done && cheer ? goalLight(theirs) : null,
+      ...lineOf(theirs.boardId),
     };
   });
   return (
@@ -141,17 +152,19 @@ export const FollowedPersonCard = memo(function FollowedPersonCard(props: Follow
       <FriendCard
         {...who}
         action={
-          <Press
-            accessibilityHint={props.canFollow ? "Opens what you can do" : undefined}
-            accessibilityLabel={props.canFollow ? connectedLabel(board.ownerName, followsMe) : `More for ${board.ownerName}`}
-            accessibilityRole="button"
-            disabled={menu.busy}
-            hitSlop={4}
-            onPress={menu.open}
-            style={{ alignItems: "center", justifyContent: "center", width: 40, height: 40, borderRadius: 20, backgroundColor: withAlpha(theme.colors.textPrimary, 0.1) }}
-          >
-            {menu.busy ? <ActivityIndicator color={theme.colors.textPrimary} size="small" /> : <Icon color={theme.colors.textPrimary} name={props.canFollow ? (followsMe ? "people" : "following") : "more"} size={19} />}
-          </Press>
+          // Everything else is on their page. Only without one it has to be here.
+          who.onOpen ? null : (
+            <Press
+              accessibilityLabel={`More for ${board.ownerName}`}
+              accessibilityRole="button"
+              disabled={menu.busy}
+              hitSlop={4}
+              onPress={menu.open}
+              style={{ alignItems: "center", justifyContent: "center", width: 40, height: 40, borderRadius: 20, backgroundColor: withAlpha(theme.colors.textPrimary, 0.1) }}
+            >
+              {menu.busy ? <ActivityIndicator color={theme.colors.textPrimary} size="small" /> : <Icon color={theme.colors.textPrimary} name="more" size={19} />}
+            </Press>
+          )
         }
         boards={boards}
         index={here}

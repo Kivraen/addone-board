@@ -1,14 +1,17 @@
 import { LinearGradient } from "expo-linear-gradient";
 import Svg, { Defs, LinearGradient as SvgLinearGradient, Mask, RadialGradient, Stop, Rect } from "react-native-svg";
-import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
-import { useMemo, type ReactNode } from "react";
+import { ActivityIndicator, Image, Pressable, StyleSheet, Text, type TextStyle, View, useWindowDimensions } from "react-native";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { requireOptionalNativeModule } from "expo";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { BarButton } from "@/components/app/studio-controls";
 import { Icon } from "@/components/ui/icon";
 import { Press } from "@/components/ui/press";
+import { Swap } from "@/components/ui/swap";
 import { useAccent } from "@/hooks/use-accent";
 import { theme } from "@/constants/theme";
 import { withAlpha } from "@/lib/color";
+import { MOTION } from "@/lib/motion";
 import { BOARD_PHOTO_HEIGHT, BOARD_PHOTO_WIDTH } from "@/lib/board-photo";
 import { SIDE_RAIL_WIDTH } from "@/lib/web-layout";
 import { homeText, type MeasureHomeText } from "@/lib/home-type";
@@ -42,15 +45,6 @@ const s = StyleSheet.create({
   pill: { borderWidth: 1, borderColor: "#FFFFFF16", backgroundColor: "#FFFFFF0B", height: 34, borderRadius: 18, paddingHorizontal: 12 },
   center: { justifyContent: "center", alignItems: "center" },
   press: { transform: [{ scale: 0.972 }], opacity: 0.82 },
-  circle: {
-    borderRadius: 24,
-    width: 44,
-    height: 44,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 1,
-    borderColor: "#FFFFFF1D",
-  },
 });
 
 // Simple boards: Streak (the last 7 days lit as a run), Days logged (the
@@ -265,59 +259,95 @@ function StudioLight({ fadesAtSides }: { fadesAtSides: boolean }) {
   );
 }
 
+const CHECKED_IN = "Checked in today";
+const GOAL_REACHED = "Checked in · Weekly goal reached";
+
 function detailOf(p: HomeDesignProps) {
   if (p.state !== "done") return p.subtitle;
-  return !p.simple && p.count >= p.target ? "Checked in · Weekly goal reached" : "Checked in today";
+  return !p.simple && p.count >= p.target ? GOAL_REACHED : CHECKED_IN;
 }
 
-/** How the board is doing. With `onPress` something is wrong, and it is a button in the warning color that explains it. */
-/** Opens something when tapped: a warning in orange, anything else as a quiet pill. */
-export function StatusLabel(p: { color: string; glow?: boolean; onPress?: () => void; refreshing: boolean; status: string; warns?: boolean }) {
-  const content = (
-    <>
-      {p.refreshing ? (
-        <ActivityIndicator size="small" />
-      ) : p.warns ? (
-        <Icon color={theme.colors.statusWarning} name="offline" size={16} weight="semibold" />
-      ) : (
-        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: p.color, boxShadow: p.glow ? `0 0 10px ${withAlpha(p.color, 0.6)}` : undefined }} />
-      )}
-      <Text maxFontSizeMultiplier={1.15} style={{ color: p.warns ? white : p.onPress ? "#E5E6E8" : "#C6CACB", fontSize: 14, fontWeight: p.warns ? "600" : "500" }}>
-        {p.status}
-      </Text>
-    </>
-  );
-  if (!p.onPress) return <View style={[s.row, { gap: 8 }]}>{content}</View>;
+const WIDE_DETAIL = { fontSize: 17, lineHeight: 24, letterSpacing: -0.2 } as const;
+
+/** All that can stand there today, before and after a check-in. */
+function detailsOf(p: HomeDesignProps) {
+  const reaches = !p.simple && p.count + (p.state === "done" ? 0 : 1) >= p.target;
+  return [p.subtitle, CHECKED_IN, ...(reaches ? [GOAL_REACHED] : [])].filter(Boolean);
+}
+
+/**
+ * The line under the name. It is always as high as the highest of `all`, so a check-in changes only the words and
+ * moves nothing on the page.
+ */
+function Detail({ all, children, id }: { /** Each with its style. */ all: { style: TextStyle; text: string }[]; children: ReactNode; id: string }) {
   return (
-    <Press
-      accessibilityHint="Shows what to do"
-      accessibilityLabel={p.warns ? `${p.status}, board` : p.status}
-      accessibilityRole="button"
-      onPress={p.onPress}
-      feedback="push"
-      style={[s.center, { minHeight: 44 }]}
-    >
-      <View style={[s.row, s.pill, { gap: p.warns ? 6 : 8 }, p.warns && { backgroundColor: withAlpha(theme.colors.statusWarning, 0.16), borderColor: withAlpha(theme.colors.statusWarning, 0.5) }]}>{content}</View>
+    <View style={{ marginTop: 3 }}>
+      <View accessibilityElementsHidden aria-hidden importantForAccessibility="no-hide-descendants" pointerEvents="none" style={{ flexDirection: "row", opacity: 0 }}>
+        {all.map(({ style, text }) => (
+          // One over the other: the row is as high as the highest.
+          <Text key={text} style={[style, { width: "100%", marginRight: "-100%", flexShrink: 0 }]}>{text}</Text>
+        ))}
+      </View>
+      <Swap id={id} style={{ position: "absolute", top: 0, left: 0, right: 0 }}>{children}</Swap>
+    </View>
+  );
+}
+
+/** Always this large, whatever it shows, so nothing beside it moves. */
+const STATUS_BOX = { width: 32, height: 44, alignItems: "center", justifyContent: "center" } as const;
+
+/**
+ * How the board is doing: one symbol, always in the same place. Wi-Fi: connected. Crossed out: it can't be reached, in
+ * orange when it is the board, and then a tap explains it. A spinner while something is under way. A habit without a
+ * board says so in words, which open the way to one.
+ */
+export function StatusLabel(p: { onPress?: () => void; refreshing: boolean; status: string; warns?: boolean }) {
+  const isBusy = p.refreshing || BUSY_STATUS.includes(p.status);
+  // What takes only a moment shows no spinner.
+  const [spins, setSpins] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSpins(isBusy), isBusy ? MOTION.spinnerAfter : 0);
+    return () => clearTimeout(timer);
+  }, [isBusy]);
+  if (p.status === IN_APP && p.onPress) {
+    return (
+      <Press accessibilityHint="Shows what to do" accessibilityLabel={p.status} accessibilityRole="button" feedback="push" onPress={p.onPress} style={[s.center, { minHeight: 44 }]}>
+        <View style={[s.row, s.pill]}>
+          <Text maxFontSizeMultiplier={1.15} style={{ color: "#E5E6E8", fontSize: 14, fontWeight: "500" }}>{p.status}</Text>
+        </View>
+      </Press>
+    );
+  }
+  const isAway = p.warns || AWAY_STATUS.includes(p.status);
+  const shown = spins ? "busy" : isAway ? (p.status === "No connection" ? "none" : "away") : "on";
+  const symbol = (
+    <Swap id={shown}>
+      <View style={STATUS_BOX}>
+        {shown === "busy" ? (
+          <ActivityIndicator color="#C6CACB" size="small" />
+        ) : (
+          <Icon color={shown === "away" ? theme.colors.statusWarning : shown === "none" ? theme.colors.textMuted : "#C6CACB"} name={shown === "on" ? "wifi" : "offline"} size={18} />
+        )}
+      </View>
+    </Swap>
+  );
+  if (!p.onPress) return <View accessibilityLabel={`Board: ${p.status}`} accessibilityRole="image" accessible>{symbol}</View>;
+  return (
+    <Press accessibilityHint="Shows what to do" accessibilityLabel={`Board: ${p.status}`} accessibilityRole="button" feedback="push" hitSlop={6} onPress={p.onPress}>
+      {symbol}
     </Press>
   );
 }
 
+const IN_APP = "In the app";
+const BUSY_STATUS = ["Refreshing", "Connecting", "Verifying", "Restoring", "Removing"];
+const AWAY_STATUS = ["Offline", "No connection", "Recovery"];
+
 function StatusRow({ data: p }: { data: HomeDesignProps }) {
-  const accent = useAccent();
-  const online = p.status === "Connected" || p.status === "In the app";
   return (
-    <View style={[s.row, { gap: p.onStatus ? 10 : 16 }]}>
-      <StatusLabel color={online ? accent : p.statusColor} glow={online} onPress={p.onStatus} refreshing={p.refreshing} status={p.status} warns={p.statusWarns} />
-      <Press
-        accessibilityRole="button"
-        accessibilityLabel={p.status === "In the app" ? "Habit settings" : "Board settings"}
-        onPress={p.onSettings}
-        feedback="push"
-      >
-        <LinearGradient colors={["#2A2C2F", "#17181A"]} style={s.circle}>
-          <Icon color={white} name="settings" size={21} />
-        </LinearGradient>
-      </Press>
+    <View style={[s.row, { gap: p.status === IN_APP ? 10 : 8 }]}>
+      <StatusLabel onPress={p.onStatus} refreshing={p.refreshing} status={p.status} warns={p.statusWarns} />
+      <BarButton icon="settings" label={p.status === IN_APP ? "Habit settings" : "Board settings"} onPress={p.onSettings} />
     </View>
   );
 }
@@ -460,12 +490,10 @@ export function StudioHomeWide({ action, data: p, notice, recovery }: { action: 
             >
               {p.name}
             </Text>
-            {detail ? (
-              <Text style={{ color: p.state === "done" ? accent : gray, fontSize: 17, lineHeight: 24, letterSpacing: -0.2 }}>
-                {detail}
-              </Text>
-            ) : null}
-            {p.cheers}
+            <Detail all={detailsOf(p).map((text) => ({ style: WIDE_DETAIL, text }))} id={detail}>
+              <Text style={[WIDE_DETAIL, { color: p.state === "done" ? accent : gray }]}>{detail}</Text>
+            </Detail>
+            {p.cheers?.({ hasPlace: false, top: 14 })}
           </View>
           <View style={{ gap: 12, width: compact ? 260 : numbers }}>
             {notice}
@@ -497,6 +525,9 @@ export function StudioHomeWide({ action, data: p, notice, recovery }: { action: 
   );
 }
 
+/** Between the board and the small ones: it tilts with the phone, and must not touch them. */
+const SMALL_BOARDS_AIR = 12;
+
 export function StudioHome({
   data: p,
   notice,
@@ -507,7 +538,7 @@ export function StudioHome({
   recovery: ReactNode;
 }) {
   const accent = useAccent();
-  const { width, fontScale } = useWindowDimensions();
+  const { height: windowHeight, width, fontScale } = useWindowDimensions();
   const { left, right } = useSafeAreaInsets();
   const pageWidth = Math.min(width - left - right, 520);
   const side = Math.round(pageWidth * 0.062);
@@ -522,18 +553,47 @@ export function StudioHome({
     () => homeText(detail, available, fontScale, false, measure),
     [detail, available, fontScale],
   );
+  const possible = detailsOf(p).join("\t");
+  const details = useMemo(
+    () =>
+      possible.split("\t").map((value) => {
+        const { text, ...style } = homeText(value, available, fontScale, false, measure);
+        return { style, text };
+      }),
+    [possible, available, fontScale],
+  );
   // The case starts about 17.5% of the board width below the top of
   // its image. Count that breathing room once, even on tall screens.
   // A name of two lines with the reconnect button below it needs all of it, or the button ends under the tab bar.
   // Larger text breaks its lines by itself (homeText), so there it counts as such a name.
   const crowded = !!recovery && (heading.includes("\n") || fontScale > 1.2);
   // Below the board, the small ones take their height from the same air.
-  const height = p.minHeight - (p.boards ? HOME_SMALL_BOARDS_HEIGHT : 0);
+  const height = p.minHeight - (p.boards ? HOME_SMALL_BOARDS_HEIGHT + SMALL_BOARDS_AIR : 0);
   const room = crowded ? 0 : Math.max(0, Math.min(1, (height - 535) / 240));
-  const tight = height < 580 && heading.includes("\n") && summary.includes("\n");
+  const tight = height < 580 && heading.includes("\n") && details.some(({ text }) => text.includes("\n"));
   // An iPhone SE has no room to give: there the button takes the place of the note, which only repeats "Offline".
   const short = !!recovery && height < 540;
-  const boardOffset = Math.round(38 + 42 * room - pageWidth * 0.175) - (short ? 12 : tight ? 6 : 0);
+  // The line of friends to cheer comes and goes by itself. Its place is always kept free, so nothing moves. Where that
+  // makes the page too high, the gaps give what is missing. Only where they can't, the page makes room for the line.
+  const layoutKey = [p.minHeight, !!p.boards, heading, possible, fontScale].join();
+  const [tooHigh, setTooHigh] = useState({ by: 0, layoutKey });
+  const missing = tooHigh.layoutKey === layoutKey ? tooHigh.by : 0;
+  const gaps = [
+    { least: 0, most: 14 }, // below the line; the bar has 20 of its own above it
+    { least: 16, most: windowHeight < 700 ? 18 : 30 }, // above the line
+    { least: 0, most: 8 + 10 * room }, // above the date
+    { least: 10, most: tight ? 15 : Math.round(18 + 20 * room) }, // above the numbers
+    { least: 0, most: 8 }, // above the board
+  ];
+  const keepsPlace = !recovery && missing <= gaps.reduce((sum, { least, most }) => sum + most - least, 0);
+  let toGive = missing;
+  const [belowLine, aboveLine, aboveDate, aboveNumbers, aboveBoard] = gaps.map(({ least, most }) => {
+    const gives = Math.min(toGive, most - least);
+    toGive -= gives;
+    return most - gives;
+  });
+  const cheerPlace = aboveLine + (fontScale > 1.1 ? 16 + 40 * Math.min(fontScale, 1.6) : 54) + belowLine;
+  const boardOffset = Math.round(38 + 42 * room - pageWidth * 0.175) - (short ? 12 : tight ? 6 : 0) - (8 - aboveBoard);
   const board = (
     <Pressable
       accessibilityLabel="Open history"
@@ -558,14 +618,13 @@ export function StudioHome({
       >
         {heading}
       </Text>
-      {detail ? (
-        <Text
-          accessibilityLabel={detail}
-          style={{ ...summaryStyle, color: done ? accent : gray, marginTop: 3 }}
-        >
-          {summary}
-        </Text>
-      ) : null}
+      <Detail all={details} id={detail}>
+        {detail ? (
+          <Text accessibilityLabel={detail} style={{ ...summaryStyle, color: done ? accent : gray }}>
+            {summary}
+          </Text>
+        ) : null}
+      </Detail>
     </View>
   );
   return (
@@ -587,20 +646,34 @@ export function StudioHome({
           <StatusRow data={p} />
         </View>
         {board}
-        {p.boards ? <View style={{ marginTop: -Math.round(pageWidth * 0.04) }}>{p.boards}</View> : null}
+        {p.boards ? <View style={{ marginTop: SMALL_BOARDS_AIR - Math.round(pageWidth * 0.04) }}>{p.boards}</View> : null}
       </View>
-      <View style={{ flexGrow: 1.28, minHeight: (short ? 4 : 8) + 10 * room }} />
+      <View style={{ flexGrow: 1.28, minHeight: short ? 4 : aboveDate }} />
       {habit}
       <View
         style={{
           marginHorizontal: side,
-          marginTop: short ? 12 : tight ? 15 : Math.round(18 + 20 * room),
+          marginTop: short ? 12 : aboveNumbers,
         }}
       >
         <Register data={p} />
-        {p.cheers}
+        {keepsPlace ? null : p.cheers?.({ hasPlace: false, top: aboveLine })}
       </View>
-      <View style={{ flexGrow: 1, minHeight: (short ? 12 : 16) + 16 * room }} />
+      {keepsPlace ? (
+        // Little of what is left over goes here: it is empty on a day without a line.
+        <View
+          onLayout={({ nativeEvent: { layout } }) => {
+            // Where it ends, without the note that can stand below it for a moment.
+            const over = layout.y + layout.height - p.minHeight;
+            if (over > 0.5) setTooHigh({ by: missing + Math.ceil(over), layoutKey });
+          }}
+          style={{ flexGrow: 0.32, flexBasis: cheerPlace, minHeight: cheerPlace, marginHorizontal: side }}
+        >
+          {p.cheers?.({ hasPlace: true, top: aboveLine })}
+        </View>
+      ) : (
+        <View style={{ flexGrow: 1, minHeight: (short ? 12 : 16) + 16 * room }} />
+      )}
       {short && !p.error ? null : notice}
       {recovery ? <View style={{ paddingBottom: 4 + 8 * room }}>{recovery}</View> : null}
     </View>

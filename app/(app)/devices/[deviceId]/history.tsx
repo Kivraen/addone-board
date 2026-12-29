@@ -18,6 +18,7 @@ import { DayCountPicker } from "@/components/settings/goal-picker";
 import { Button } from "@/components/ui/button";
 import { DialogHeading } from "@/components/ui/dialog-content";
 import { theme } from "@/constants/theme";
+import { HAS_NATIVE_BAR } from "@/lib/page-bar-options";
 import { useDeviceActions, useDisplayedDevice } from "@/hooks/use-devices";
 import { useSwipeBackLock } from "@/hooks/use-swipe-back-lock";
 import { useWebUnsavedGuard } from "@/hooks/use-web-unsaved-guard";
@@ -535,11 +536,8 @@ export default function DeviceHistoryRoute() {
         )}
       </View>
 
-      <Stack.Screen
-        options={{
-          headerShown: false,
-        }}
-      />
+      {/* Sideways, and in a browser, the page has its own controls. Upright, HistoryWeek fills the bar. */}
+      {isLandscape || !HAS_NATIVE_BAR ? <Stack.Screen options={{ headerShown: false }} /> : null}
     </>
   );
 }

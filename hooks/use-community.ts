@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 import { useAuth } from "@/hooks/use-auth";
 import { useDevices } from "@/hooks/use-devices";
 import { addOneQueryKeys } from "@/lib/addone-query-keys";
+import type { Cheers } from "@/lib/cheers";
 import type { CommunityBackend } from "@/lib/community/backend";
 import { cloudCommunityBackend } from "@/lib/community/cloud-backend";
 import { demoCommunityBackend } from "@/lib/community/demo-backend";
@@ -19,6 +20,8 @@ import {
   recordOrEmpty,
 } from "@/lib/community/rules";
 import { personFromBoards, withMoreBoards } from "@/lib/community/today";
+import { withoutPerson } from "@/lib/community/without-person";
+import type { Nudges, PastNudge } from "@/lib/nudges";
 import { boardCountWithUnfinished } from "@/lib/owned-boards";
 import { NoAnswerError, withReadLimit } from "@/lib/read-limit";
 import { getSupabaseClient } from "@/lib/supabase";
@@ -136,8 +139,9 @@ export function useFollowing(enabledByCaller = true) {
 }
 
 /**
- * Community boards I follow (list_following_boards). Not live: read on
- * mount, on focus, on pull to refresh, and every FOLLOWING_BOARDS_POLL_MS
+ * Community boards I follow (list_following_boards). Read as soon as the
+ * server tells of a change (use-people-live), and in case a message is lost
+ * on mount, on focus, on pull to refresh, and every FOLLOWED_BOARDS_POLL_MS
  * while a caller asks to poll (the Friends tab while visible). Past the
  * server's hourly limit the last list stays, silently.
  */
@@ -488,7 +492,10 @@ type CommunityRead =
   | "visibility"
   | "board-flash"
   | "shared-boards"
-  | "profile";
+  | "profile"
+  | "nudges"
+  | "nudgeHistory"
+  | "cheers";
 
 /**
  * Every community write, and the reads it changes. A write refreshes only
@@ -510,6 +517,10 @@ export function useCommunityActions() {
             case "profile":
               // Handle and name live on the profile row too (Profile tab).
               return queryClient.invalidateQueries({ queryKey: addOneQueryKeys.profile(userId) });
+            case "nudges":
+            case "cheers":
+            case "nudgeHistory":
+              return queryClient.invalidateQueries({ queryKey: addOneQueryKeys[read](scope) });
             default:
               return queryClient.invalidateQueries({ queryKey: [...COMMUNITY_ROOT, scope, read] });
           }
@@ -620,13 +631,22 @@ export function useCommunityActions() {
     "person",
     "following-boards",
     "shared-boards",
+    "nudges",
+    "nudgeHistory",
+    "cheers",
   ], (userId) => {
+    // What they sent leaves at once, too.
+    queryClient.setQueryData<Nudges>(addOneQueryKeys.nudges(scope), (current) => current && withoutPerson(current, userId));
+    queryClient.setQueryData<PastNudge[]>(addOneQueryKeys.nudgeHistory(scope), (current) => current?.filter((nudge) => nudge.userId !== userId));
+    queryClient.setQueryData<Cheers>(addOneQueryKeys.cheers(scope), (current) => current && withoutPerson(current, userId));
+    // The sample has no server that would leave them out of the next answer.
+    queryClient.setQueryData<SharedBoard[]>(["sample-boards"], (current) => current?.filter((board) => board.ownerUserId !== userId));
     // Gone from an open search at once, and the next search asks again.
     const searches = { queryKey: [...COMMUNITY_ROOT, scope, "board-search"] };
     queryClient.setQueriesData<CommunityBoard[]>(searches, (current) => current?.filter((board) => board.ownerUserId !== userId));
     void queryClient.invalidateQueries(searches);
   });
-  const unblock = make((userId: string) => backend.unblock(userId), ["blocked", "person", "everyone"]);
+  const unblock = make((userId: string) => backend.unblock(userId), ["blocked", "person", "everyone", "nudges", "nudgeHistory", "cheers"]);
   const report = make((input: { userId: string; reason: ReportReason; note: string | null }) => backend.report(input), []);
 
   return {

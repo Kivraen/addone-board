@@ -12,6 +12,7 @@ import { theme } from "@/constants/theme";
 import { useAuth } from "@/hooks/use-auth";
 import { useCheers } from "@/hooks/use-cheers";
 import { type NotificationChoices, useNotificationChoices } from "@/hooks/use-notifications";
+import { useNudges } from "@/hooks/use-nudges";
 import { plainProblem } from "@/lib/device-command-messages";
 import { showToast } from "@/lib/dialog";
 import { askNotificationPermission, hasNotifications, notificationPermission, type Permission, registerThisPhone } from "@/lib/notifications";
@@ -24,6 +25,7 @@ export default function NotificationsRoute() {
   const { mode, status } = useAuth();
   const { choices, error, isLoading, save } = useNotificationChoices();
   const { cheers } = useCheers();
+  const { nudges } = useNudges();
   const [permission, setPermission] = useState<Permission | null>(null);
   const [isLate, setIsLate] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -64,8 +66,8 @@ export default function NotificationsRoute() {
 
   function change(patch: Partial<NotificationChoices>) {
     if (!choices) return;
-    const { checkins, cheer, followers, people, restart, week } = { ...choices, ...patch };
-    save({ checkins, cheer, followers, people, restart, week }).catch(() => showToast("This could not be saved. Check your connection.", "error"));
+    const { checkins, cheer, followers, nudge, people, restart, week } = { ...choices, ...patch };
+    save({ checkins, cheer, followers, nudge, people, restart, week }).catch(() => showToast("This could not be saved. Check your connection.", "error"));
   }
 
   // Until iOS answers, nothing is said about it, and the choices can be made: they are kept in the account.
@@ -92,7 +94,7 @@ export default function NotificationsRoute() {
               )}
             </GlassCard>
           )}
-          <SettingsGroup footer={`At most two a week, plus new followers${cheers.available ? " and one a day when somebody cheers you" : ""}.`}>
+          <SettingsGroup footer={`At most two a week, plus new followers${cheers.available ? " and one a day when somebody cheers you" : ""}${nudges.available ? ". Nudges come when a friend sends one" : ""}.`}>
             <SettingsSwitchRow
               detail="Sunday evening, when one press still completes it."
               disabled={!allowed}
@@ -121,6 +123,15 @@ export default function NotificationsRoute() {
                 onChange={(cheer) => change({ cheer })}
                 title="Cheers"
                 value={choices.cheer}
+              />
+            ) : null}
+            {nudges.available ? (
+              <SettingsSwitchRow
+                detail="When a friend nudges you, and when somebody you nudged checks in."
+                disabled={!allowed}
+                onChange={(nudge) => change({ nudge })}
+                title="Nudges"
+                value={choices.nudge}
               />
             ) : null}
             <SettingsSwitchRow

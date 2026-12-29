@@ -1,7 +1,8 @@
 // The two ways on from People: to my followers, and to people I could follow.
 
-import { Text, View } from "react-native";
+import { Text, useWindowDimensions, View } from "react-native";
 
+import { BarButton } from "@/components/app/studio-controls";
 import { Icon } from "@/components/ui/icon";
 import { Press } from "@/components/ui/press";
 import { theme } from "@/constants/theme";
@@ -16,14 +17,18 @@ interface Face {
 }
 
 const FACES = 3;
+/** In the followers line. */
+const FACE = 34;
+const MOST_FACES = 8;
+const OVERLAP = 0.2;
 const c = theme.colors;
 
 /** A few faces, one lying over the next. `on`: the color behind them, which cuts each one out. */
-function Faces({ on, people, size }: { on: string; people: Face[]; size: number }) {
+function Faces({ most = FACES, on, people, size }: { most?: number; on: string; people: Face[]; size: number }) {
   return (
     <View style={{ flexDirection: "row" }}>
-      {people.slice(0, FACES).map((person, index) => (
-        <View key={index} style={{ marginLeft: index ? -size * 0.36 : 0, borderRadius: size, padding: 2, backgroundColor: on }}>
+      {people.slice(0, most).map((person, index) => (
+        <View key={index} style={{ marginLeft: index ? -size * OVERLAP : 0, borderRadius: size, padding: 2, backgroundColor: on }}>
           {/* Solid under the initials, or the face below shows through. */}
           <View style={{ borderRadius: size, backgroundColor: c.bgElevated }}>
             <Avatar name={person.displayName} size={size} url={person.avatarUrl} />
@@ -34,9 +39,14 @@ function Faces({ on, people, size }: { on: string; people: Face[]; size: number 
   );
 }
 
-/** Under the title: how many follow me, and brighter with who is new. */
+/** Under the title: how many follow me, with as many of their faces as fit in the row, and brighter with who is new. */
 export function FollowersLine({ newCount, onPress, people }: { newCount: number; onPress: () => void; /** The newest first. */ people: Face[] }) {
   const text = newCount > 0 ? `${newCount} new ${newCount === 1 ? "follower" : "followers"}` : `${people.length} ${people.length === 1 ? "follower" : "followers"}`;
+  const { fontScale, width } = useWindowDimensions();
+  // What the words and the arrow leave, at about 8.4 points a letter.
+  const room = width - 2 * theme.layout.pagePadding - text.length * 8.4 * Math.min(fontScale, 1.6) - 31;
+  const step = FACE * (1 - OVERLAP) + 4;
+  const most = Math.min(MOST_FACES, Math.max(1, 1 + Math.floor((room - FACE - 4) / step)));
   return (
     <Press
       accessibilityHint="Shows your followers"
@@ -44,31 +54,20 @@ export function FollowersLine({ newCount, onPress, people }: { newCount: number;
       accessibilityRole="button"
       hitSlop={{ bottom: 6, right: 12, top: 6 }}
       onPress={onPress}
-      style={{ alignSelf: "flex-start", minHeight: FOLLOWERS_LINE, flexDirection: "row", alignItems: "center", gap: 8, marginLeft: -2 }}
+      style={{ alignSelf: "flex-start", minHeight: FOLLOWERS_LINE, flexDirection: "row", alignItems: "center", gap: 9, marginLeft: -2 }}
     >
-      <Faces on={c.bgBase} people={newCount > 0 ? people.slice(0, newCount) : people} size={26} />
-      <Text maxFontSizeMultiplier={1.6} style={{ color: newCount > 0 ? c.textPrimary : c.textSecondary, fontSize: 15, lineHeight: 20, fontWeight: "500", letterSpacing: -0.2 }}>{text}</Text>
-      <Icon color={c.textTertiary} name="chevron" size={12} />
+      <Faces most={most} on={c.bgBase} people={newCount > 0 ? people.slice(0, newCount) : people} size={FACE} />
+      <Text maxFontSizeMultiplier={1.6} style={{ color: newCount > 0 ? c.textPrimary : c.textSecondary, fontSize: 16, lineHeight: 21, fontWeight: "500", letterSpacing: -0.2 }}>{text}</Text>
+      <Icon color={c.textTertiary} name="chevron" size={13} />
     </Press>
   );
 }
-export const FOLLOWERS_LINE = 32;
+export const FOLLOWERS_LINE = 40;
 
-/** On the title's line. */
+/** Top right. With large text the word would lie on the title. */
 export function FindButton({ onPress }: { onPress: () => void }) {
-  return (
-    <Press
-      accessibilityLabel="Find people"
-      accessibilityRole="button"
-      feedback="push"
-      hitSlop={6}
-      onPress={onPress}
-      style={{ minHeight: 40, flexDirection: "row", alignItems: "center", gap: 7, borderRadius: 20, paddingHorizontal: 15, backgroundColor: withAlpha(c.textPrimary, 0.1) }}
-    >
-      <Icon color={c.textPrimary} name="search" size={16} />
-      <Text maxFontSizeMultiplier={1.4} style={{ color: c.textPrimary, fontSize: 15, lineHeight: 20, fontWeight: "600", letterSpacing: -0.2 }}>Find people</Text>
-    </Press>
-  );
+  const { fontScale, width } = useWindowDimensions();
+  return <BarButton icon="search" label="Find people" onPress={onPress} text={fontScale > 1.2 || width < 340 ? undefined : "Find people"} />;
 }
 
 /** After the last of those I follow. */

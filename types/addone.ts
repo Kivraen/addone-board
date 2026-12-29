@@ -167,6 +167,10 @@ export interface AddOneDevice {
   knowsTimeZones?: boolean;
   /** 1 when the board can show art after a check-in (snapshot settings.art_caps). */
   artCaps?: number;
+  /** The board blinks for a nudge until a press; from artCaps 2 on (snapshot settings.nudge). */
+  nudgeBlinks?: boolean;
+  /** The nudge whose light a press stopped, by its id. */
+  nudgeStopped?: string | null;
   /** What the board reports it does after a check-in (snapshot settings.art). */
   art?: BoardArtReport | null;
   /** Days from the board's dated day log, by local date. The 21x7 `days` grid wins where both have a date. */

@@ -15,7 +15,7 @@ const { outputText } = ts.transpileModule(await readFile(path.resolve("lib/notif
 });
 await writeFile(
   path.join(dir, "phone.mjs"),
-  `const { AsyncStorage, Application, Notifications, failures, getCalendars, getSupabaseClient } = globalThis.__phone.modules;\n${outputText.replace(/^import .*$/gm, "")}`,
+  `const { AsyncStorage, Application, Notifications, failures, forgetWidgetKey, getCalendars, getSupabaseClient } = globalThis.__phone.modules;\n${outputText.replace(/^import .*$/gm, "")}`,
 );
 test.after(() => rm(dir, { force: true, recursive: true }));
 
@@ -42,6 +42,7 @@ async function start(stored = new Map(), changes = {}) {
       ...changes.notifications,
     },
     failures: { note: (error) => noted.push(error) },
+    forgetWidgetKey: async () => void stored.delete("addone.widgets.key"),
     getCalendars: () => [{ timeZone: "UTC" }],
     getSupabaseClient: () => ({
       rpc: changes.rpc ?? (async (name, { p_token }) => {

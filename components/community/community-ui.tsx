@@ -9,8 +9,8 @@ import { ActivityIndicator, Pressable, Text, useWindowDimensions, View } from "r
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { StudioBack, StudioHeader } from "@/components/app/studio-controls";
 import { BoardBeside } from "@/components/layout/board-beside";
+import type { PageBarAction } from "@/components/layout/page-bar";
 import { ScreenScrollView, ScreenSection } from "@/components/layout/screen-frame";
 import { Appear } from "@/components/ui/appear";
 import { Button } from "@/components/ui/button";
@@ -26,6 +26,7 @@ import { withAlpha } from "@/lib/color";
 import { triggerNavigationHaptic } from "@/lib/haptics";
 import type { CommunityProblem } from "@/lib/community/types";
 import { HOLDS_A_NAME } from "@/lib/measure";
+import { HAS_NATIVE_BAR } from "@/lib/page-bar-options";
 import { isWideWebLayout, WIDE_PAGE } from "@/lib/web-layout";
 import { SECTION_HEADING } from "@/lib/web-a11y";
 
@@ -377,8 +378,8 @@ export function SwitchRow(props: {
   );
 }
 
-/** A pushed community screen: header with back, then content. */
-export function CommunityScreen(props: { title: string; children: ReactNode; fallbackHref?: Href; action?: ReactNode; /** Stands beside the page on a computer. */ board?: ReactNode; boardOnPhone?: boolean; /** The page lays out the whole width of a computer itself. */ fill?: boolean; /** What the page waits for, in words for a screen reader. Then its content fades in. */ loading?: string | false }) {
+/** A pushed community screen: the bar with back, then content. */
+export function CommunityScreen(props: { title: string; children: ReactNode; fallbackHref?: Href; action?: PageBarAction; /** For a page with a heading of its own: where it ends, and `title` is only for the bar. */ headingEnd?: number; /** Stands beside the page on a computer. */ board?: ReactNode; boardOnPhone?: boolean; /** The page lays out the whole width of a computer itself. */ fill?: boolean; /** What the page waits for, in words for a screen reader. Then its content fades in. */ loading?: string | false }) {
   const wide = isWideWebLayout(useWindowDimensions().width);
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -388,21 +389,19 @@ export function CommunityScreen(props: { title: string; children: ReactNode; fal
   const content = props.loading ? <LoadingCard label={props.loading} /> : hasWaited ? <Appear gap={24}>{props.children}</Appear> : props.children;
   return (
     <>
-      <Stack.Screen options={{ headerShown: false }} />
+      {HAS_NATIVE_BAR ? null : <Stack.Screen options={{ headerShown: false }} />}
       <ScreenScrollView
-        // The page runs to the bottom edge, under the home indicator, and ends above it.
-        bottomInset={theme.layout.scrollBottom + insets.bottom}
+        bar={{
+          action: props.action,
+          headingEnd: props.headingEnd,
+          onBack: () => (router.canGoBack() ? router.back() : router.replace(props.fallbackHref ?? "/friends")),
+          title: props.title,
+        }}
+        // The page runs to the bottom edge, under the home indicator, and ends above it. iOS adds that by itself.
+        bottomInset={theme.layout.scrollBottom + (HAS_NATIVE_BAR ? 0 : insets.bottom)}
         contentContainerStyle={{ paddingTop: 8 }}
-        contentInsetAdjustmentBehavior="never"
         contentMaxWidth={560}
         {...(wide ? WIDE_PAGE : null)}
-        header={
-          <StudioHeader
-            action={props.action}
-            left={<StudioBack onPress={() => (router.canGoBack() ? router.back() : router.replace(props.fallbackHref ?? "/friends"))} />}
-            title={props.title}
-          />
-        }
         safeAreaEdges={["top", "left", "right"]}
       >
         {props.board ? (

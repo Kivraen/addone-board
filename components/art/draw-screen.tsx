@@ -4,7 +4,6 @@ import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from "re
 import { Pressable, Text, useWindowDimensions, View, type GestureResponderEvent } from "react-native";
 import ColorPicker, { HueSlider, Panel1 } from "reanimated-color-picker";
 
-import { StudioAction, StudioBack, StudioHeader } from "@/components/app/studio-controls";
 import { PieceBoard } from "@/components/art/art-board";
 import { useRoutedDevice } from "@/components/devices/device-route-context";
 import { ScreenView } from "@/components/layout/screen-frame";
@@ -20,6 +19,7 @@ import { adjustColor, DRAWING_COLOR_NAMES, DRAWING_COLORS, drawingData, drawLine
 import { withAlpha } from "@/lib/color";
 import { artPath } from "@/lib/device-routes";
 import { showDialog, showToast } from "@/lib/dialog";
+import { HAS_NATIVE_BAR } from "@/lib/page-bar-options";
 import { isWideWebLayout } from "@/lib/web-layout";
 
 const c = theme.colors;
@@ -384,25 +384,17 @@ export function DrawScreen() {
       </View>
     </>
   );
-  const action = <StudioAction disabled={empty || !changed} label="Save" onPress={save} />;
   const tryButton = <Button disabled={trying || empty} label={trying ? "On your board" : "Try on board"} onPress={tryIt} tone="secondary" />;
-  const heading = (
-    <View style={{ alignItems: "center", flexDirection: "row", gap: 12, minHeight: 44 }}>
-      <StudioBack onPress={goBack} />
-      <Text accessibilityRole="header" style={{ flex: 1, color: c.textPrimary, fontSize: 20, lineHeight: 26, fontWeight: "600", letterSpacing: -0.4 }}>
-        Draw
-      </Text>
-      {action}
-    </View>
-  );
-
   return (
     <>
-      <Stack.Screen options={{ headerShown: false }} />
-      <ScreenView bottomInset={0} contentMaxWidth={wide || low ? 1360 : theme.layout.narrowContentWidth} style={wide && !low ? { paddingHorizontal: 40 - theme.layout.pagePadding, paddingTop: 18 } : undefined}>
+      {HAS_NATIVE_BAR ? null : <Stack.Screen options={{ headerShown: false }} />}
+      <ScreenView
+        bar={{ action: { disabled: empty || !changed, label: "Save", onPress: save, type: "step" }, onBack: goBack, title: "Draw" }}
+        bottomInset={0}
+        contentMaxWidth={wide || low ? 1360 : theme.layout.narrowContentWidth}
+      >
         {low ? (
           <View style={{ flex: 1, gap: 10 }}>
-            {heading}
             <View style={{ flex: 1, flexDirection: "row", gap: 24 }}>
               <View style={{ flex: 1.2, minWidth: 0 }}>{canvas}</View>
               <View style={{ flex: 1, gap: 14, minWidth: 0 }}>
@@ -413,7 +405,6 @@ export function DrawScreen() {
           </View>
         ) : wide ? (
           <View style={{ gap: 24 }}>
-            <StudioHeader action={action} left={<StudioBack onPress={goBack} />} title="Draw" />
             <View style={{ flexDirection: "row", gap: 48 }}>
               <View style={{ flex: 1, gap: 24, minWidth: 0 }}>
                 {board}
@@ -427,7 +418,6 @@ export function DrawScreen() {
           </View>
         ) : (
           <View style={{ flex: 1, gap: 14 }}>
-            {heading}
             {hidesBoard || (small && view > 0 && !mixing) ? null : board}
             {canvas}
             {tools}

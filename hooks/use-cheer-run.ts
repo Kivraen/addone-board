@@ -15,9 +15,10 @@ const RUN_MS = REST_MS + CHEER_PICTURES * CHEER_PICTURE_MS;
 const PIECE_STARTS_MS = 2_000;
 const DAY_MS = 86_400_000;
 
-/** Unseen when they came, and not played yet since the app started. The line on Home marks them as seen meanwhile. */
-const waiting = new Set<string>();
-const played = new Set<string>();
+/** Unseen when they came, and not played yet since the app started: how many of each. The line on Home marks them as seen meanwhile. */
+const waiting = new Map<string, number>();
+/** How many of each have played. */
+const played = new Map<string, number>();
 
 function cellOfDay(device: AddOneDevice, day: string) {
   if (isSimpleBoard(device)) return simpleCellForDate({ anchor: resolveSimpleAnchor(device), date: day, today: device.logicalToday });
@@ -35,18 +36,25 @@ export function useCheerRun(device: AddOneDevice, cells: PixelCellState[][], act
   const [run, setRun] = useState<{ piece: Uint8Array; startedAt: number } | null>(null);
 
   useEffect(() => {
-    cheers.received.forEach((cheer) => (cheer.seen || played.has(cheer.id) ? undefined : waiting.add(cheer.id)));
+    cheers.received.forEach((cheer) => {
+      const news = cheer.times - (played.get(cheer.id) ?? 0);
+      if (!cheer.seen && news > 0) waiting.set(cheer.id, news);
+      // Seen before the app started: only what comes on top is new.
+      else if (cheer.seen && !waiting.has(cheer.id)) played.set(cheer.id, cheer.times);
+    });
     if (!active || still || run || !cheers.available) return;
-    const news = cheers.received.filter((cheer) => waiting.has(cheer.id) && isForBoard(cheer, device.boardId) && Date.now() - Date.parse(cheer.at) < DAY_MS);
+    const news = cheers.received
+      .filter((cheer) => waiting.has(cheer.id) && isForBoard(cheer, device.boardId) && Date.now() - Date.parse(cheer.at) < DAY_MS)
+      .map((cheer) => ({ ...cheer, times: waiting.get(cheer.id)! }));
     // The others wait for the board that shows their day.
     const landing = landingCheers(news, cells, (day) => cellOfDay(device, day));
     if (landing.length === 0) return;
     landing.forEach((cheer) => {
       waiting.delete(cheer.id);
-      played.add(cheer.id);
+      played.set(cheer.id, (played.get(cheer.id) ?? 0) + cheer.times);
     });
     const palette = getMergedPalette(device.paletteId, device.customPalette);
-    setRun({ piece: cheerPiece(cheerScene(landing, cells), [palette.dayOn, palette.weekSuccess, palette.weekFail], ON_SCREEN), startedAt: Date.now() });
+    setRun({ piece: cheerPiece(cheerScene(landing, cells, Math.floor(Math.random() * 1000)), [palette.dayOn, palette.weekSuccess, palette.weekFail], ON_SCREEN), startedAt: Date.now() });
   }, [active, cells, cheers, device, run, still]);
 
   useEffect(() => {

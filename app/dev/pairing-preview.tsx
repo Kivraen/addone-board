@@ -15,7 +15,7 @@ import { Pressable, Text, View } from "react-native";
 
 import { ScreenFrame } from "@/components/layout/screen-frame";
 import { HotspotPairingActionBar, HotspotPairingScene } from "@/components/setup/hotspot-pairing-scene";
-import { SetupBottomActionBar, SetupRouteHeader } from "@/components/setup/setup-flow";
+import { SetupBottomActionBar, setupBar } from "@/components/setup/setup-flow";
 import { theme } from "@/constants/theme";
 import {
   DONT_PRESS,
@@ -164,7 +164,7 @@ function PairingPreview() {
             />
           </SetupBottomActionBar>
         }
-        contentContainerStyle={{ flexGrow: 1 }}
+        bar={setupBar({ onClose: noop, step: 2, totalSteps: 4 })}
         contentMaxWidth={theme.layout.narrowContentWidth}
         header={
           <View style={{ gap: 8 }}>
@@ -177,7 +177,6 @@ function PairingPreview() {
                 <StripButton label="Next" onPress={() => step(1)} />
               </View>
             )}
-            <SetupRouteHeader onClose={noop} step={2} totalSteps={4} />
           </View>
         }
         scroll

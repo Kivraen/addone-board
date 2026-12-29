@@ -1,8 +1,11 @@
 // Who has checked in today, and in which order people stand on Following and
 // Everyone. Pure, so the tests can load it on its own.
 
+import type { CheerOf } from "../cheers";
 import type { SharedBoard } from "../../types/addone";
 import type { CommunityBoard, CommunityPerson } from "./types";
+
+const DAY_MS = 86_400_000;
 
 type TodayBoard = Pick<SharedBoard, "days" | "lastActivityAt" | "lastCheckInAt" | "lastSnapshotAt" | "logicalToday" | "today">;
 
@@ -22,12 +25,40 @@ export function checkedInToday(board: TodayBoard, now = new Date()): boolean {
   return board.lastActivityAt !== null && localDate(new Date(board.lastActivityAt)) === localDate(now);
 }
 
+type WeekBoard = TodayBoard & Pick<SharedBoard, "boardMode" | "weeklyTarget" | "weekTargets">;
+
+/** The Monday of this week, once the board has all its days. Null: not yet, that week is over, or a habit without a goal. */
+export function completedWeek(board: WeekBoard, now = new Date()): string | null {
+  const { dayIndex, weekIndex } = board.today;
+  const goal = board.weekTargets?.[weekIndex] || board.weeklyTarget;
+  const at = Date.parse(board.logicalToday) - dayIndex * DAY_MS;
+  if (board.boardMode === "simple" || !(goal > 0) || Number.isNaN(at) || (board.days[weekIndex]?.filter(Boolean).length ?? 0) < goal) return null;
+  const day = (after: number) => new Date(at + after * DAY_MS).toISOString().slice(0, 10);
+  // A board that is away stays in its week.
+  return localDate(now) > day(6) ? null : day(0);
+}
+
+/** What there is to cheer: today's check-in, else the week they completed. */
+export const cheerOf = (board: WeekBoard, now = new Date()): CheerOf | null => {
+  if (checkedInToday(board, now)) return board.logicalToday;
+  const week = completedWeek(board, now);
+  return week ? { week } : null;
+};
+
+/** The light a cheer for the week lands in: the day that reached its goal. Today is dark. */
+export function goalLight(board: WeekBoard) {
+  const col = board.today.weekIndex;
+  const goal = board.weekTargets?.[col] || board.weeklyTarget;
+  const lit = (board.days[col] ?? []).flatMap((isLit, row) => (isLit ? [row] : []));
+  return lit.length < goal ? null : { col, row: lit[goal - 1] };
+}
+
 /** The last day that is lit on the board, in milliseconds. A report from the board alone says nothing about its owner. */
 function lastLitDay(board: TodayBoard): number {
   const { dayIndex, weekIndex } = board.today;
   const ago = board.days.flatMap((week, of) => week.flatMap((isLit, day) => (isLit ? (of - weekIndex) * 7 + dayIndex - day : [])));
   const latest = Math.min(...ago.filter((days) => days >= 0));
-  return Number.isFinite(latest) ? (Date.parse(board.logicalToday) || 0) - latest * 86_400_000 : 0;
+  return Number.isFinite(latest) ? (Date.parse(board.logicalToday) || 0) - latest * DAY_MS : 0;
 }
 
 /** Checked in today first, the latest one at the top, then the others by their last check-in. */

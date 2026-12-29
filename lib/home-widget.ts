@@ -5,11 +5,12 @@
 // from when that is once it is over an hour old, and never calls a day missed that it heard nothing about.
 
 import { accentOf } from "@/lib/accent";
-import { buildBoardCells, getMergedPalette, isSimpleBoard, buildDayLookup, resolveCurrentWeekTarget, resolveSimpleAnchor, simpleCellDate } from "@/lib/board";
+import { buildBoardCells, getMergedPalette, getTodayHighlight, isSimpleBoard, buildDayLookup, resolveCurrentWeekTarget, resolveSimpleAnchor, simpleCellDate } from "@/lib/board";
 import { addLocalDays, daysBetween } from "@/lib/board-layout";
 import { boardStatsForMode, simpleBoardStats } from "@/lib/board-stats";
 import { latestConnectionActivityAt } from "@/lib/device-connection";
 import { sanitizeCustomPalette } from "@/lib/device-settings";
+import { firstName } from "@/lib/nudges";
 import { buildRuntimeBoardProjection, getLogicalToday } from "@/lib/runtime-board-projection";
 import type { AddOneDevice, PixelCellState } from "@/types/addone";
 
@@ -39,13 +40,35 @@ export interface WidgetBoard {
   doneToday: boolean;
   /** From when this is, once that matters: long for a line of its own, short for a corner. */
   asOf?: { long: string; short: string };
+  /** Friends who nudged for today, while it is open, or who cheered it. `colors`: at most three, the newest first. `at`: today's light in `rows`. */
+  friends?: { at: { col: number; row: number }; colors: string[]; kind: "cheer" | "nudge"; text: string };
 }
 
 export interface WidgetContent {
   boards: WidgetBoard[];
   /** The app's own address, for a tap. */
   link: string;
+  /** Where a widget asks for its boards without the app (plugins/with-widget-updates.js), and when the app wrote this. Left out: only the app updates it. */
+  server?: { at: number; key: string; url: string };
 }
+
+/** A nudge or a cheer for one of my boards. `boardId` null: for me, on every board that shows the day. */
+export interface WidgetFriend {
+  boardId: string | null;
+  /** "#RRGGBB". */
+  color: string;
+  day: string;
+  name: string;
+  userId: string;
+}
+
+/** Both the newest first. */
+export interface WidgetFriends {
+  cheers: readonly WidgetFriend[];
+  nudges: readonly WidgetFriend[];
+}
+
+const NO_FRIENDS: WidgetFriends = { cheers: [], nudges: [] };
 
 export interface WidgetMoment {
   date: Date;
@@ -151,8 +174,8 @@ function weekOf(device: AddOneDevice, rows: string[], knownDay: string): WidgetB
   };
 }
 
-function asOf(input: { at: Date | null; day: string; doneToday: boolean; now: Date; today: string }): WidgetBoard["asOf"] {
-  const { at, day, doneToday, now, today } = input;
+function asOf(input: { at: Date | null; day: string; doneToday: boolean; now: Date; timezone?: string; today: string }): WidgetBoard["asOf"] {
+  const { at, day, doneToday, now, timezone, today } = input;
   if (!at) {
     return { long: "Open AddOne to update", short: "Not updated" };
   }
@@ -163,7 +186,7 @@ function asOf(input: { at: Date | null; day: string; doneToday: boolean; now: Da
     if (doneToday || now.getTime() - at.getTime() < WIDGET_FRESH_MS) {
       return undefined;
     }
-    const time = at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+    const time = at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: timezone });
     return { long: `Updated ${time}`, short: time };
   }
 
@@ -178,8 +201,29 @@ function asOf(input: { at: Date | null; day: string; doneToday: boolean; now: Da
     : { long: `Updated ${format({ day: "numeric", month: "short" })}`, short: format({ day: "numeric", month: "short" }) };
 }
 
-/** One board as the widgets show it at `at`, from what the app knows at `now`. Without `at`, on the board's own day. */
-export function widgetBoard(device: AddOneDevice, now: Date, at: Date | null = now): WidgetBoard {
+/** Nudges until today is done, cheers from then on. Both end with the day. */
+function friendsOf(device: AddOneDevice, doneToday: boolean, friends: WidgetFriends): WidgetBoard["friends"] {
+  const here = (doneToday ? friends.cheers : friends.nudges).filter(
+    ({ boardId, day }) => day === device.logicalToday && (boardId === null || boardId === device.boardId),
+  );
+  // Each person once: a cheer can be for one board and another one for the person.
+  const people = here.filter(({ userId }, index) => here.findIndex((friend) => friend.userId === userId) === index);
+  if (people.length === 0) return undefined;
+  const { col, row } = getTodayHighlight(device);
+  const [kind, did] = doneToday ? (["cheer", "cheered"] as const) : (["nudge", "nudged"] as const);
+  return {
+    at: { col, row },
+    colors: people.slice(0, 3).map(({ color }) => color),
+    kind,
+    text: people.length > 1 ? `${people.length} friends ${did}` : `${firstName(people[0].name)} ${did} you`,
+  };
+}
+
+/**
+ * One board as the widgets show it at `at`, from what the app knows at `now`. Without `at`, on the board's own day.
+ * `timezone`: the phone's, where this doesn't run on it.
+ */
+export function widgetBoard(device: AddOneDevice, now: Date, at: Date | null = now, options: { friends?: WidgetFriends; timezone?: string } = {}): WidgetBoard {
   const heard = lastWord(device, now);
   const shown = at ? deviceAt(device, at) : device;
   // A board's settings can hold a color that is null, and iOS can't store that.
@@ -191,7 +235,8 @@ export function widgetBoard(device: AddOneDevice, now: Date, at: Date | null = n
   const lastKnownDay = heard.day < shown.logicalToday ? heard.day : shown.logicalToday;
 
   // The sample boards (no `at`) live in their own fixed week, so a date would say nothing.
-  const from = at ? asOf({ at: heard.at, day: heard.day, doneToday, now: at, today: shown.logicalToday }) : undefined;
+  const from = at ? asOf({ at: heard.at, day: heard.day, doneToday, now: at, timezone: options.timezone, today: shown.logicalToday }) : undefined;
+  const friends = friendsOf(shown, doneToday, options.friends ?? NO_FRIENDS);
 
   return {
     ...(from ? { asOf: from } : {}),
@@ -201,6 +246,7 @@ export function widgetBoard(device: AddOneDevice, now: Date, at: Date | null = n
     // A streak doesn't end on days the app heard nothing about.
     count: stats.mode === "goal" ? stats.thisWeek : simpleBoardStats({ ...shown, logicalToday: lastKnownDay }).streak,
     doneToday,
+    ...(friends ? { friends } : {}),
     ...(stats.mode === "goal" ? { goal: stats.thisWeekTarget } : {}),
     id: device.id,
     name: device.name,
@@ -251,13 +297,14 @@ export function widgetsNext(input: { hasLoaded: boolean; keptOwner?: string; mod
 /** Everything the widgets show from now on, until the app runs again. */
 export function widgetTimeline(
   devices: readonly AddOneDevice[],
-  options: { link: string; now: Date; sample?: boolean },
+  options: { friends?: WidgetFriends; link: string; now: Date; sample?: boolean; server?: WidgetContent["server"]; timezone?: string },
 ): WidgetMoment[] {
-  const { link, now, sample = false } = options;
+  const { friends, link, now, sample = false, server, timezone } = options;
+  const more = server ? { link, server } : { link };
   if (sample) {
     // The sample boards live in their own fixed week and never move on.
     const boards = devices.map((device) => widgetBoard(device, now, null));
-    return [{ content: { boards, link }, date: now }];
+    return [{ content: { boards, ...more }, date: now }];
   }
 
   // Each board changes only at its own times, so it is worked out only then.
@@ -265,11 +312,11 @@ export function widgetTimeline(
     const { at } = lastWord(device, now);
     const stale = at ? at.getTime() + WIDGET_FRESH_MS : 0;
     const times = [now.getTime(), ...(stale > now.getTime() ? [stale] : []), ...nextDays(device, now)].sort((left, right) => left - right);
-    return times.map((time) => ({ board: widgetBoard(device, now, new Date(time)), time }));
+    return times.map((time) => ({ board: widgetBoard(device, now, new Date(time), { friends, timezone }), time }));
   });
   const content = (time: number): WidgetContent => ({
     boards: changes.map((states) => states.filter((state) => state.time <= time)).map((states) => states[states.length - 1].board),
-    link,
+    ...more,
   });
 
   const moments: WidgetMoment[] = [{ content: content(now.getTime()), date: now }];

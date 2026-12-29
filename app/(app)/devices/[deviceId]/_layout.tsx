@@ -8,6 +8,7 @@ import { theme } from "@/constants/theme";
 import { AccentProvider } from "@/hooks/use-accent";
 import { useRouteDevice } from "@/hooks/use-route-device";
 import { boardAccent } from "@/lib/device-accent";
+import { PAGE_BAR } from "@/lib/page-bar-options";
 
 export default function DeviceScopeLayout() {
   const { device, isLoading, notFound } = useRouteDevice();
@@ -32,6 +33,7 @@ export default function DeviceScopeLayout() {
                 headerShadowVisible: false,
                 headerStyle: { backgroundColor: theme.colors.bgBase },
                 headerTintColor: theme.colors.textPrimary,
+                ...PAGE_BAR,
               }}
             >
               <Stack.Screen name="settings" options={{ headerShown: false }} />

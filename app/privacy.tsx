@@ -90,10 +90,28 @@ export default function PrivacyPolicyRoute() {
             If you turn on notifications in the iPhone app, we store the address Apple gives your iPhone
             for them, its time zone, the kinds you chose, which ones were sent, when and about whom, and
             the cheers you send. Apple delivers them and handles what is in them: a text that can name
-            people you follow, or who follow or cheer you, never your habit, and AddOne’s internal IDs of
+            people you follow, or who follow, cheer or nudge you, the words of a nudge, never your habit, and AddOne’s internal IDs of
             your board and of the people you can cheer. The person you cheer sees your name. We delete the
             address when you sign out or when the app hasn’t been opened on that phone for 180 days, and
             the record of what was sent and cheered after 120 days.
+          </LegalBodyCopy>
+          <LegalBodyCopy>
+            Home Screen and Lock Screen widgets can update while the app is closed. For that we store a key
+            that only opens what your widgets show, your iPhone’s time zone and the address Apple gives your
+            widgets, also when notifications are off. Apple only delivers the hint to look again, without
+            anything about you or your habit in it. We delete them when you sign out, or when neither the app nor
+            a widget has asked us for 180 days.
+          </LegalBodyCopy>
+          <LegalBodyCopy>
+            If you and someone else follow each other, each can nudge the other with a short message on a
+            day that isn’t done yet. We store the message, who sent it to whom, the board and the day, and
+            delete them after 120 days or with either account. Only the two of you see the message, and it
+            can appear on the phone of the person nudged. People who follow each other with the person nudged,
+            and whoever nudged that board, can see in the app that it blinks and how many friends nudged it,
+            but not who or what they wrote, though a color you chose can give you away. Whoever nudged also sees whether that board blinks,
+            is offline, or was pressed to stop the light. People who follow each other also see in the app when the other’s board is offline. We read the message
+            only if they report it; it then stays with the report. The sender is told once that day is checked in. If you choose a color for your nudges and cheers,
+            we store it with your account and with each one you send.
           </LegalBodyCopy>
           <LegalBodyCopy>
             If you contact support, we keep the messages and account or device details you send to us. If you start account
@@ -210,7 +228,7 @@ export default function PrivacyPolicyRoute() {
           </LegalBodyCopy>
           <LegalBodyCopy>
             Each board is shown to everyone or hidden. Boards from before People stay hidden until you say yes. A new
-            board can be shown from the start; the app tells you when it is. You can change it on Profile.
+            board can be shown from the start; the app tells you when it is. You can change it in the board's settings.
           </LegalBodyCopy>
           <LegalBodyCopy>
             Anyone signed in to AddOne can find a shown board by name or habit and follow it without asking. They see your
@@ -272,6 +290,10 @@ export default function PrivacyPolicyRoute() {
           <LegalBodyCopy>
             Notifications are off until you turn them on. You can choose each kind in Settings {` > `}General {` > `}Notifications, or turn
             them all off in your iPhone’s settings.
+          </LegalBodyCopy>
+          <LegalBodyCopy>
+            You can stop nudges in Settings, General, with “Let friends nudge me”. While “Hide offensive words” is on there,
+            messages with such words show only after a tap, and not on your lock screen.
           </LegalBodyCopy>
           <LegalBodyCopy>
             Optional emails are off for new accounts. Accounts made earlier keep their setting. You can turn them on or off,

@@ -17,12 +17,49 @@ export async function applePass({ key, keyId, teamId }: AppleKey, now = Date.now
   return `${text}.${base64Url(new Uint8Array(signature))}`;
 }
 
-/** One message to one phone. Tries again once when Apple has trouble. */
-export async function pushToPhone(
+type Database = { rpc: (name: string, values: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> };
+
+/** One pass for all runs of 40 minutes: Apple allows a new one every 20 minutes at most. */
+export async function passInUse(database: Database, apple: AppleKey) {
+  const kept = await database.rpc("get_notification_pass", { p_key_id: apple.keyId });
+  if (kept.error) throw new Error(kept.error.message);
+  if (typeof kept.data === "string") return kept.data;
+  const pass = await applePass(apple);
+  const { data, error } = await database.rpc("keep_notification_pass", { p_key_id: apple.keyId, p_pass: pass });
+  if (error) throw new Error(error.message);
+  // The other timer may have made one just before. A database from before that rule answers nothing.
+  return typeof data === "string" ? data : pass;
+}
+
+/** One message to one phone. */
+export function pushToPhone(phone: Phone, message: { id: string; kind: string; payload: unknown; seconds: number }, pass: string, send: typeof fetch = fetch) {
+  return push(phone, pass, message.payload, message.seconds, {
+    "apns-topic": phone.app,
+    "apns-push-type": "alert",
+    "apns-priority": message.kind === "week" ? "10" : "5",
+    // The same id on a second try: Apple shows it once.
+    "apns-id": message.id,
+    "apns-collapse-id": message.id,
+  }, send);
+}
+
+/** Has the widgets of one phone look again. It carries nothing itself, and iOS decides when. */
+export function pushToWidgets(phone: Phone, pass: string, send: typeof fetch = fetch) {
+  // The day may be over after a few hours, and the widget looks by itself, too.
+  return push(phone, pass, { aps: { "content-changed": true } }, 3 * 3600, {
+    "apns-topic": `${phone.app}.push-type.widgets`,
+    "apns-push-type": "widgets",
+  }, send);
+}
+
+/** Tries again once when Apple has trouble. */
+async function push(
   phone: Phone,
-  message: { id: string; kind: string; payload: unknown; seconds: number },
   pass: string,
-  send: typeof fetch = fetch,
+  payload: unknown,
+  seconds: number,
+  headers: Record<string, string>,
+  send: typeof fetch,
 ): Promise<{ reason?: string; result: PushResult }> {
   const host = phone.sandbox ? "api.sandbox.push.apple.com" : "api.push.apple.com";
   let reason = "";
@@ -32,15 +69,10 @@ export async function pushToPhone(
         method: "POST",
         headers: {
           authorization: `bearer ${pass}`,
-          "apns-topic": phone.app,
-          "apns-push-type": "alert",
-          "apns-priority": message.kind === "week" ? "10" : "5",
-          "apns-expiration": String(Math.floor(Date.now() / 1000) + message.seconds),
-          // The same id on a second try: Apple shows it once.
-          "apns-id": message.id,
-          "apns-collapse-id": message.id,
+          "apns-expiration": String(Math.floor(Date.now() / 1000) + seconds),
+          ...headers,
         },
-        body: JSON.stringify(message.payload),
+        body: JSON.stringify(payload),
         signal: AbortSignal.timeout(10_000),
       });
       if (answer.ok) return { result: "sent" };

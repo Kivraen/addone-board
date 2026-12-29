@@ -30,22 +30,19 @@ export const HANDLE_CHANGE_DAYS = 30;
  * that plays flashes: at most perBoardPerDay in total
  * (community_settings.flash_max_per_recipient_per_day) and perPersonPerDay
  * from any one person. Changing a flash switch is limited per hour
- * (flash_setting_changes_per_hour). Nothing plays in the quiet hours, in the
- * time zone of the board that would play it (flash_quiet_start, flash_quiet_end).
+ * (flash_setting_changes_per_hour). Boards play them at any hour.
  */
 export const FLASH_LIMITS = {
   perPersonPerDay: 5,
   perBoardPerDay: 20,
   settingChangesPerHour: 60,
-  quietFrom: "10 PM",
-  quietTo: "7 AM",
 } as const;
 
 /** What the per-follow switch on a person page does, in plain words. */
 export function followFlashCopy(name: string) {
   return {
     title: "Flash my board when they complete",
-    body: `${name}'s board shows on yours for a moment when they complete a day. At most ${FLASH_LIMITS.perPersonPerDay} times a day, and not between ${FLASH_LIMITS.quietFrom} and ${FLASH_LIMITS.quietTo}.`,
+    body: `${name}'s board shows on yours for a moment when they complete a day. At most ${FLASH_LIMITS.perPersonPerDay} times a day.`,
   };
 }
 
@@ -326,12 +323,12 @@ export function usernameTakenCopy(username: string, next: string) {
 }
 
 /** Said before setup ends, only when this very board is known to be private. */
-export const NEW_BOARD_PRIVATE_COPY = "This board is private. You can change this any time in Profile.";
+export const NEW_BOARD_PRIVATE_COPY = "This board is private. You can change this any time in its settings.";
 
 /** Said before setup ends to someone who has chosen to show their boards. */
 export function newBoardShownCopy(name: string | null | undefined) {
   const shown = name?.trim();
-  return `Everyone can see this board${shown ? `, under the name ${shown}` : ""}. Hide it in Profile.`;
+  return `Everyone can see this board${shown ? `, under the name ${shown}` : ""}. Hide it in its settings.`;
 }
 
 /**
@@ -687,7 +684,7 @@ export function handleForSharedBoard(
 /** How often the Friends tab re-reads community boards while it is visible. The server allows 360 reads an hour. */
 export const FOLLOWING_BOARDS_POLL_MS = 60_000;
 
-/** The boards I follow, while the tab is open: a friend's press should show within seconds. */
+/** The boards I follow, while the tab is open. A friend's press comes at once (use-people-live); this is for a message that got lost. */
 export const FOLLOWED_BOARDS_POLL_MS = 20_000;
 
 interface FollowedBoardLike {

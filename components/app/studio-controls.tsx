@@ -9,8 +9,8 @@ import { theme } from "@/constants/theme";
 import { withAlpha } from "@/lib/color";
 import { isWideWebLayout } from "@/lib/web-layout";
 
-/** A round button in a page's top bar: back, more, edit. */
-export function BarButton({ disabled, dot, icon, label, onPress }: { disabled?: boolean; /** Something new waits behind it. */ dot?: boolean; icon: IconName; label: string; onPress: () => void }) {
+/** A button in a page's top bar: back, more, settings. Round, or longer with a word in it. */
+export function BarButton({ disabled, dot, icon, label, onPress, text }: { disabled?: boolean; /** Something new waits behind it. */ dot?: boolean; icon: IconName; label: string; onPress: () => void; text?: string }) {
   return (
     <Press
       accessibilityLabel={label}
@@ -24,15 +24,20 @@ export function BarButton({ disabled, dot, icon, label, onPress }: { disabled?: 
         colorScheme="dark"
         isInteractive
         style={{
-          width: 44,
+          minWidth: 44,
           height: 44,
           borderRadius: 22,
+          paddingHorizontal: text ? 16 : 0,
+          flexDirection: "row",
+          gap: 7,
           alignItems: "center",
           justifyContent: "center",
-          backgroundColor: isLiquidGlassAvailable() ? undefined : withAlpha(theme.colors.textPrimary, 0.09),
+          // Also under glass, which iOS leaves out while the page around it is still fading in.
+          backgroundColor: withAlpha(theme.colors.textPrimary, isLiquidGlassAvailable() ? 0.06 : 0.09),
         }}
       >
-        <Icon color={theme.colors.textPrimary} name={icon} size={18} weight="semibold" />
+        <Icon color={theme.colors.textPrimary} name={icon} size={text ? 16 : 18} weight="semibold" />
+        {text ? <Text maxFontSizeMultiplier={1.3} numberOfLines={1} style={{ color: theme.colors.textPrimary, fontSize: 15, lineHeight: 20, fontWeight: "600", letterSpacing: -0.2 }}>{text}</Text> : null}
       </GlassView>
       {dot ? (
         <View pointerEvents="none" style={{ position: "absolute", top: 2, right: 2 }}>
@@ -85,7 +90,7 @@ export function StudioAction({
       }}
     >
       <Busy busy={Boolean(busy)} color={color}>
-        <Text style={{ fontSize: 16, fontWeight: "600", letterSpacing: -0.25, color }}>{label}</Text>
+        <Text maxFontSizeMultiplier={1.5} numberOfLines={1} style={{ fontSize: 16, fontWeight: "600", letterSpacing: -0.25, color }}>{label}</Text>
       </Busy>
     </Press>
   );

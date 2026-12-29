@@ -9,7 +9,7 @@ import { SECTION_HEADING } from "@/lib/web-a11y";
 // The title takes the focus only so it is read first: a ring around it would look like a field.
 const QUIET_FOCUS = process.env.EXPO_OS === "web" ? ({ outlineStyle: "none" } as unknown as TextStyle) : null;
 
-export function DialogHeading({ children, message, takesFocus = true }: { children: string; message?: string; /** False for a second heading of the same page. */ takesFocus?: boolean }) {
+export function DialogHeading({ children, largest, message, takesFocus = true }: { children: string; /** The most it grows with the text size, where a name would break. */ largest?: number; message?: string; /** False for a second heading of the same page. */ takesFocus?: boolean }) {
   const title = useRef<TextInstance>(null);
   // In a browser the keyboard starts at the question, not on a button that acts.
   useEffect(() => {
@@ -19,6 +19,7 @@ export function DialogHeading({ children, message, takesFocus = true }: { childr
     <View style={{ gap: 8 }}>
       <Text
         {...SECTION_HEADING} accessibilityRole="header"
+        maxFontSizeMultiplier={largest}
         ref={title}
         style={[{ color: theme.colors.textPrimary, fontSize: 24, lineHeight: 29, fontWeight: "600", letterSpacing: -0.6 }, QUIET_FOCUS]}
         {...(process.env.EXPO_OS === "web" ? ({ tabIndex: -1 } as object) : {})}

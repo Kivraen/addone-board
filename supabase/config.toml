@@ -395,6 +395,12 @@ verify_jwt = false
 [functions.send-sign-in-code]
 verify_jwt = false
 
+[functions.update-widgets]
+verify_jwt = false
+
+[functions.widget-content]
+verify_jwt = false
+
 [analytics]
 enabled = true
 port = 54327

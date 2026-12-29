@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useQueryClient } from "@tanstack/react-query";
 import * as Notifications from "expo-notifications";
 import { type Href, usePathname, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -10,6 +11,7 @@ import { useDevices } from "@/hooks/use-devices";
 import { useNotificationChoices } from "@/hooks/use-notifications";
 import { useFollowing } from "@/hooks/use-community";
 import { useFriends } from "@/hooks/use-friends";
+import { addOneQueryKeys } from "@/lib/addone-query-keys";
 import { hasOwnDays } from "@/lib/app-habit";
 import { personRoute } from "@/lib/community/links";
 import { byCheckIn } from "@/lib/community/today";
@@ -112,6 +114,18 @@ export function NotificationSync() {
     return () => watching.remove();
   }, [available, user?.id]);
 
+  // A nudge told while AddOne is open, or tapped: Home shows it now, not at its next look.
+  const queryClient = useQueryClient();
+  const userId = user?.id;
+  const readNudges = useCallback((notification: Notifications.Notification) => {
+    if (notification.request.content.data?.kind === "nudge") void queryClient.invalidateQueries({ queryKey: addOneQueryKeys.nudges(userId) });
+  }, [queryClient, userId]);
+  useEffect(() => {
+    if (!ready) return;
+    const listening = Notifications.addNotificationReceivedListener(readNudges);
+    return () => listening.remove();
+  }, [readNudges, ready]);
+
   const response = Notifications.useLastNotificationResponse();
   const handled = useRef<string | null>(null);
   const [person, setPerson] = useState<{ id: string; tap: string } | null>(null);
@@ -126,6 +140,7 @@ export function NotificationSync() {
     Notifications.clearLastNotificationResponse();
     // Nobody is signed in: it was for the last person.
     if (!ready) return;
+    readNudges(response.notification);
 
     const tap = readTap(response.notification.request.content.data, response.actionIdentifier, new Date(response.notification.date).toDateString() === new Date().toDateString());
     if (tap.open === "home") {
@@ -143,7 +158,7 @@ export function NotificationSync() {
     router.navigate("/friends");
     setPerson(tap.person ? { id: tap.person, tap: id } : null);
     if (tap.now || tap.ask) setTapped({ ...tap, title: response.notification.request.content.title });
-  }, [legalAcceptanceStatus, ready, response, router, status]);
+  }, [legalAcceptanceStatus, readNudges, ready, response, router, status]);
 
   // People is open. The cheer itself waits until the app knows whether cheers are on; without an answer it is tried.
   useEffect(() => {
@@ -155,9 +170,9 @@ export function NotificationSync() {
     }
     const cheer = async () => {
       try {
-        const sent = await sendCheer({ days: tapped.days, userIds: tapped.cheer });
+        const sent = (await sendCheer({ days: tapped.days, userIds: tapped.cheer })) ?? 0;
         if (sent > 0) triggerPrimaryActionSuccessHaptic();
-        showToast(sent > 1 ? `${sent} cheers sent` : sent === 1 ? "Cheer sent" : "You already cheered this, or it is over");
+        showToast(sent > 1 ? `${sent} cheers sent` : sent === 1 ? "Cheer sent" : "This can’t be cheered right now");
       } catch (error) {
         failures.note(error, "cheers");
         showToast("The cheer could not be sent. Check your connection.", "error");

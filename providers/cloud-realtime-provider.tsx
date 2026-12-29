@@ -5,6 +5,7 @@ import { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
 import { useOwnedDeviceListOwner } from "@/hooks/use-devices";
 import { AccentProvider } from "@/hooks/use-accent";
 import { useAuth } from "@/hooks/use-auth";
+import { usePeopleLive } from "@/hooks/use-people-live";
 import { addOneQueryKeys } from "@/lib/addone-query-keys";
 import { boardAccent } from "@/lib/device-accent";
 import {
@@ -91,6 +92,7 @@ export function CloudRealtimeProvider({ children }: PropsWithChildren) {
   const { legalAcceptanceStatus, mode, status, user } = useAuth();
   const { activeDevice, allDevices, devices } = useOwnedDeviceListOwner();
   const queryClient = useQueryClient();
+  usePeopleLive();
   // Every effect run opens its channels under new names. A removed channel lingers under its
   // name until the leave is acknowledged, and re-using the name would hand back that leaving
   // channel, which never subscribes again.

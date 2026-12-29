@@ -95,6 +95,7 @@ export function DeviceTimezonePicker({
         <TextField autoCapitalize="none" autoCorrect={false} label="" accessibilityLabel="Search" onChangeText={setSearchQuery} placeholder="Search" value={searchQuery} />
 
         <FlatList
+          alwaysBounceVertical={false}
           ItemSeparatorComponent={SettingsDivider}
           ListEmptyComponent={<SettingsNote>No match. Try a big city in the same country.</SettingsNote>}
           contentContainerStyle={{ paddingBottom: 32 }}

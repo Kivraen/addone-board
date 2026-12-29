@@ -7,7 +7,9 @@ export type Claimed = { id: string; phones: Phone[]; device_id?: string; in_app?
   // `week`: the Monday of the week they completed.
   | { kind: "people"; people: { user_id: string; name: string; week: string }[] }
   | { kind: "checkins"; people: { user_id: string; name: string; day: string }[] }
-  | { kind: "followers" | "cheer"; people: { name: string }[] }
+  | { kind: "followers" | "cheer" | "nudged"; people: { name: string }[] }
+  // `message`: in the words of that friend.
+  | { kind: "nudge"; people: { name: string; message: string }[] }
 );
 
 function shortName(name: string) {
@@ -38,6 +40,10 @@ export function notificationText(claimed: Claimed): { title: string; body: strin
       return { title: `${nameList(claimed.people.map((person) => person.name))} checked in today`, body: "" };
     case "cheer":
       return { title: `${nameList(claimed.people.map((person) => person.name))} cheered you`, body: "" };
+    case "nudge":
+      return { title: `${nameList(claimed.people.map((person) => person.name))} nudged you`, body: claimed.people[claimed.people.length - 1].message };
+    case "nudged":
+      return { title: `${nameList(claimed.people.map((person) => person.name))} did it`, body: "Your nudge landed." };
   }
 }
 
@@ -64,9 +70,9 @@ export function applePayload(claimed: Claimed, cheers = false, now = Date.now())
       alert: body ? { title, body } : { title },
       "thread-id": claimed.kind,
       ...(cheerable.length > 0 ? { category: "cheerable" } : {}),
-      // The week can't wait, and whoever turned on check-ins wants to see them now. The others are there when the phone
-      // is picked up. Only the week has a sound.
-      "interruption-level": claimed.kind === "week" || claimed.kind === "checkins" ? "active" : "passive",
+      // The week can't wait, nor can a nudge and its answer, and whoever turned on check-ins wants to see them now. The
+      // others are there when the phone is picked up. Only the week has a sound.
+      "interruption-level": ["week", "checkins", "nudge", "nudged"].includes(claimed.kind) ? "active" : "passive",
       ...(claimed.kind === "week" ? { sound: "default" } : {}),
     },
     // Where Expo's module looks for the data of a notification. `person`: the only one who checked in; a tap opens their boards.
@@ -81,5 +87,6 @@ export function applePayload(claimed: Claimed, cheers = false, now = Date.now())
 
 /** Until when Apple may still deliver it to a phone that was off, in seconds. */
 export function validFor(kind: Claimed["kind"]) {
-  return kind === "week" ? 2 * 3600 : 12 * 3600;
+  // A nudge comes until 22:00 at the latest, and means that day.
+  return kind === "week" || kind === "nudge" ? 2 * 3600 : 12 * 3600;
 }

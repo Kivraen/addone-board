@@ -32,6 +32,7 @@ export function WifiNetworkPicker({
     <PickerSheet onClose={onClose} title="Choose Wi‑Fi" visible={visible}>
       {isScanning ? <ActivityIndicator color={theme.colors.textPrimary} /> : null}
       <FlatList
+        alwaysBounceVertical={false}
         ItemSeparatorComponent={SettingsDivider}
         ListEmptyComponent={<SettingsNote>No networks yet. You can type the name instead.</SettingsNote>}
         contentContainerStyle={{ paddingBottom: 32 }}

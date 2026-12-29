@@ -30,6 +30,7 @@ import {
   runtimeSnapshotIsWithinTruthBoundary,
 } from "@/lib/device-truth-boundary";
 import { readBoardArt } from "@/lib/board-art/settings";
+import { readNudgeBlinks } from "@/lib/nudge-picture";
 import { modeForRecipeId, readCaps, readSnapshotBoardMode } from "@/lib/board-recipe";
 import { buildRuntimeBoardProjection, normalizeWeekStart } from "@/lib/runtime-board-projection";
 import type { Json, Tables } from "@/lib/supabase/database.types";
@@ -396,6 +397,8 @@ function mapDeviceRowToAppDevice(input: {
     accountRemovalState: normalizeAccountRemovalState(device.account_removal_state),
     art: readBoardArt(reported?.art),
     artCaps: readCaps(reported?.art_caps),
+    nudgeStopped: reported?.nudge_stopped === true && typeof reported.nudge_id === "string" ? reported.nudge_id : null,
+    nudgeBlinks: readNudgeBlinks(reported?.nudge, Date.now()),
     boardId: device.board_id ?? null,
     dailyMinimum: metrics?.current_daily_minimum ?? "",
     id: device.id,

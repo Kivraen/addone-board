@@ -8,7 +8,7 @@
 #   1. Starts a Supabase Postgres container with no network and its data on
 #      tmpfs.
 #   2. Creates stand-ins for the parts of Supabase that are separate services
-#      (Storage tables, a few GoTrue columns and helpers).
+#      (Storage tables, a few GoTrue columns and helpers, Realtime's messages).
 #   3. Applies every file in supabase/migrations in order, stopping on the
 #      first error.
 #   4. Runs every supabase/tests/security/*.sql file. Each test runs inside
@@ -105,7 +105,7 @@ if [ "$ready_streak" -lt 3 ]; then
   exit 2
 fi
 
-echo "Creating stand-ins for Storage and Auth..."
+echo "Creating stand-ins for Storage, Auth and Realtime..."
 psql_admin -q >/dev/null 2>"$WORK_DIR/stubs.log" <<'SQL' || { echo "Could not create the stand-ins." >&2; cat "$WORK_DIR/stubs.log" >&2; exit 2; }
 -- Storage: the real tables belong to the Storage service. These carry the
 -- columns the migrations and tests use, row-level security, the same grants,
@@ -200,6 +200,39 @@ as $$
 $$;
 
 grant execute on function auth.jwt() to postgres, anon, authenticated, service_role;
+
+-- Realtime: the table and the two functions that belong to its service. A message to an app is a row here.
+create schema if not exists realtime;
+create table if not exists realtime.messages (
+  id uuid not null default gen_random_uuid(),
+  topic text not null,
+  extension text not null,
+  payload jsonb,
+  event text,
+  private boolean default false,
+  inserted_at timestamp not null default now()
+);
+alter table realtime.messages owner to postgres;
+alter table realtime.messages enable row level security;
+
+create or replace function realtime.topic()
+returns text
+language sql
+stable
+as $$
+  select nullif(current_setting('realtime.topic', true), '')::text;
+$$;
+
+create or replace function realtime.send(payload jsonb, event text, topic text, private boolean default true)
+returns void
+language sql
+as $$
+  insert into realtime.messages (payload, event, topic, private, extension) values (payload, event, topic, private, 'broadcast');
+$$;
+
+grant usage on schema realtime to postgres, anon, authenticated, service_role;
+grant select, insert on realtime.messages to postgres, anon, authenticated, service_role;
+grant execute on all functions in schema realtime to postgres, anon, authenticated, service_role;
 SQL
 
 echo "Applying migrations..."

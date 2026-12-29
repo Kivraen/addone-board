@@ -4,7 +4,6 @@ import { useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Keyboard, useWindowDimensions, View } from "react-native";
 
-import { StudioAction, StudioBack, StudioHeader } from "@/components/app/studio-controls";
 import { Avatar, Notice } from "@/components/community/community-ui";
 import { ScreenScrollView, ScreenSection } from "@/components/layout/screen-frame";
 import { Button } from "@/components/ui/button";
@@ -316,13 +315,14 @@ export function EditProfileScreen() {
   }
 
   // Empty fields would look like an account without a name, and saving them would replace the real one.
-  if (!isProfileKnown) {
+  // Saved and on its way out, the page stays as it is.
+  if (!isProfileKnown && !isLeaving) {
     return (
       <ScreenScrollView
+        bar={{ onBack: goBack, title: "Edit profile" }}
         contentContainerStyle={{ paddingTop: 8 }}
         contentMaxWidth={520}
         {...(wide ? WIDE_PAGE : null)}
-        header={<StudioHeader left={<StudioBack onPress={goBack} />} title="Edit profile" />}
       >
         {isProfileOutOfReach ? (
           <ScreenSection style={{ gap: 20, paddingTop: 8 }}>
@@ -336,16 +336,14 @@ export function EditProfileScreen() {
 
   return (
     <ScreenScrollView
+      bar={{
+        action: { busy: isSaving || isRenaming, disabled: !hasUnsavedChanges || isLoading || !isProfileKnown, label: "Save", onPress: () => void handleSave(), type: "step" },
+        onBack: goBack,
+        title: "Edit profile",
+      }}
       contentContainerStyle={{ paddingTop: 8 }}
       contentMaxWidth={520}
       {...(wide ? WIDE_PAGE : null)}
-      header={
-        <StudioHeader
-          action={<StudioAction busy={isSaving || isRenaming} disabled={!hasUnsavedChanges || isLoading || !isProfileKnown} label="Save" onPress={() => void handleSave()} />}
-          left={<StudioBack onPress={goBack} />}
-          title="Edit profile"
-        />
-      }
     >
       <ScreenSection style={wide ? { flexDirection: "row", alignItems: "flex-start", gap: 72, paddingTop: 20 } : { gap: 28, paddingTop: 8 }}>
         <View style={wide ? { width: 320, alignItems: "flex-start", gap: 20 } : { alignItems: "center", gap: 14 }}>

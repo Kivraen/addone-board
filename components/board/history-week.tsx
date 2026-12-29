@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Pressable, Text, View, useWindowDimensions } from "react-native";
 
-import { StudioAction, StudioBack, StudioHeader } from "@/components/app/studio-controls";
 import { BoardPhoto } from "@/components/board/board-photo";
 import { ScreenScrollView } from "@/components/layout/screen-frame";
 import { SettingsGroup, SettingsRow } from "@/components/settings/device-settings-scaffold";
@@ -81,15 +80,9 @@ export function HistoryWeek({
   );
   return (
     <ScreenScrollView
+      bar={{ action: { accessibilityLabel: "Save history", busy: saving, disabled: saveDisabled, label: "Save", onPress: save, type: "step" }, onBack: back, title: "History" }}
       contentContainerStyle={{ paddingTop: 8 }}
       contentMaxWidth={theme.layout.narrowContentWidth}
-      header={
-        <StudioHeader
-          action={<StudioAction accessibilityLabel="Save history" busy={saving} disabled={saveDisabled} label="Save" onPress={save} />}
-          left={<StudioBack onPress={back} />}
-          title="History"
-        />
-      }
     >
       <View style={{ gap: 24, paddingTop: 8 }}>
         <Pressable
@@ -144,7 +137,7 @@ export function HistoryWeek({
                 disabled={disabled}
                 key={date}
                 onPress={() => toggle(row, col)}
-                style={{ minHeight: 54, flexDirection: "row", alignItems: "center", gap: 12, opacity: future ? 0.35 : 1 }}
+                style={{ minHeight: 52, flexDirection: "row", alignItems: "center", gap: 12, opacity: future ? 0.35 : 1 }}
               >
                 <Text numberOfLines={1} style={{ width: weekdayWidth, color: earlier ? c.textTertiary : c.textPrimary, fontSize: 17, fontWeight: "500", letterSpacing: -0.3 }}>
                   {spokenDate(date).slice(0, 3)}

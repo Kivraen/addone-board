@@ -605,6 +605,23 @@ For a story bytes 2 and 3 are the minute of the day it starts (0 to 1439), so th
 
 Art shows only while today is done: after each check-in, and at once when a command with `show` arrives on a day that is already done. A press ends it and leaves the day done. A new day, taking the day back, a restart and an update end it too. A friend's flash plays over it, and so does a try-out; both then give way to it again. A press during a try-out ends it; it is today's check-in only if today is not done yet. The app sets `day`, `goal` and `extra` to 0 (automatic), or all three to one animation, which then also plays when the board is full, or all three to 255. The snapshot reports the choice as `settings.art`, without `data`. While the board plays after a check-in it also has `playing_s`, the seconds since the check-in, or since a new choice showed, when the report was made. Art with `minutes` counts from its last start, so also from the end of a try-out or a new length. A piece named `daily_...` means that the owner wants another one each day; once today is done the app sends the next day's piece, without `show`, which today needs the app to be opened.
 
+### `apply_board_art` with `nudge`: a friend's nudge
+
+From `settings.art_caps` 2 on. Today's light pulses over the board as it is, until a press. The server sends one command for each new nudge (`play_nudges`), alone in its payload:
+
+`{"nudge": {"id": "...", "until": "2026-12-29T09:00:00Z", "colors": ["ff3296"], "beat_ms": 2800}}`
+
+| Field | Value |
+|---|---|
+| `id` | the newest nudge, up to 36 of letters, digits, `-` and `_`; may be left out. The same one again after a press on that day doesn't start it again |
+| `until` | whole seconds, `Z`: an hour after the board's next day has begun, as a limit. The board ends it by itself with its own next day |
+| `colors` | 1 to 4 `rrggbb`, the oldest nudge first; each pulse takes the next one |
+| `beat_ms` | from one pulse to the next: 2800 for one friend, 1500 for two, 900 for three, 600 for more. The board keeps to 500 to 10000 |
+
+One pulse: 40% of the time it comes up, 60% it goes out, each along half a cosine; the board lights with the square of it, a screen shows it as it is. `{"nudge": false}` ends it, and a new one replaces the last, after the running pulse. The first press ends it and records nothing; the next press is the check-in. A press within its first 1.5 seconds in sight is the check-in at once, because nobody can have meant the nudge. It also ends once today is done, on the board or from the app, and with a new habit or a restored backup. It survives a restart. Celebrations and flashes play over it, then it goes on. With today done, or `until` an hour away or less, the board answers with a failure.
+
+The snapshot has `settings.nudge` (`id`, `until`) while it blinks, also while something plays over it. After the press `settings.nudge_stopped` is `true` and `settings.nudge_id` names it, until the board's next day or another nudge.
+
 ## When the board calls the server (firmware 2.0.0)
 
 Code: `firmware/src/cloud_poll.h`. A board without an account makes no calls at all (AP contract, "Setup without an account").
@@ -612,6 +629,7 @@ Code: `firmware/src/cloud_poll.h`. A board without an account makes no calls at 
 - Live link (MQTT) up: no command poll. Presence every 60 s. HTTP heartbeat at boot, then every 6 hours.
 - Live link down: a command poll every 5 s for 2 minutes after a start, a press, a claim or a command; after that every `Retry-After` seconds of the last answer (default 50, limits 5 to 900) plus up to 5 s at random. Waiting command answers all go out before the next poll, and a changed snapshot goes out before them. For those 2 minutes the board keeps one HTTPS connection open for its calls.
 - 429, 5xx or no connection: each kind of call waits twice as long after each failure, up to 5 minutes, shortened by a random amount of up to half. A change on the board goes out at once whatever failed before. The live link starts at 3 s.
+- A press goes out as a friend's flash once it has stood for 2 seconds, the time to undo it (5 seconds before firmware 2.3.0).
 - `settings.animation_caps` (firmware 2.1.0) is 1 when the board has the twelve newer friend animations: `rearrange`, `plus_one`, `fireworks`, `heartbeat`, `gravity`, `slot_machine`, `black_hole`, `water_drop`, `equalizer`, `snake`, `shooting_stars`, `aurora`. Without it, the database sends the closest older animation instead (`fit_animation_to_board`), and the app doesn't offer them. A board plays `column_wipe` for a name it doesn't know.
 - `settings.tz_table` in a snapshot is the version of the board's time zone table.
 - `settings.animation_caps` (2.1.0) is `1` on a board that knows the twelve newer friend animations. Send those names only to such a board.

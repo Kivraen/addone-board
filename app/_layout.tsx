@@ -19,6 +19,7 @@ import { StackMotion } from "@/components/app/stack-motion";
 import { WebFrame } from "@/components/app/web-frame";
 import { WebDocumentTitle } from "@/components/app/web-document-title";
 import { theme } from "@/constants/theme";
+import { pageBarFor } from "@/lib/page-bar-options";
 import { initializeObservability } from "@/lib/observability";
 import { AppProviders } from "@/providers/app-providers";
 import { Sentry } from "@/lib/observability/sentry";
@@ -68,7 +69,7 @@ function RootLayout() {
               <ThemeProvider value={NAVIGATION_THEME}>
                 <WebFrame>
                 <StackMotion>
-                  <Stack screenOptions={{ contentStyle: { backgroundColor: theme.colors.bgBase }, headerShown: false }}>
+                  <Stack screenOptions={({ route }) => ({ contentStyle: { backgroundColor: theme.colors.bgBase }, ...pageBarFor(route.name) })}>
                     {/*
                 Cross-fade for the (app) stack keeps OTP verify → Home
                 and sign-out → /sign-in from feeling like a lateral push

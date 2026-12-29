@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { PropsWithChildren, createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 import { ADDONE_PRIVACY_VERSION, ADDONE_TERMS_VERSION } from "@/constants/legal";
+import { forgetCheers } from "@/lib/cheer-volley";
 import { clearDialogs } from "@/lib/dialog";
 import { AppRuntimeMode, appRuntimeMode } from "@/lib/env";
 import { keptBoards } from "@/lib/kept-boards-storage";
@@ -175,6 +176,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     queryClient.clear();
     resetAddOneRepositoryLocalState();
     useDeviceSettingsDraftStore.getState().forgetAll();
+    forgetCheers();
     usePaletteHistoryStore.getState().forgetAll();
     useDeviceHistorySyncStore.setState({ pendingMirrorByDevice: {} });
     await forgetKeptBoards();
@@ -413,6 +415,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
         // Another account without signing out in between, for example from another browser tab.
         clearDialogs();
         useDeviceSettingsDraftStore.getState().forgetAll();
+        forgetCheers();
         usePaletteHistoryStore.getState().forgetAll();
       }
 

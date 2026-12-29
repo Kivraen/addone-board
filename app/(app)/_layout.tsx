@@ -9,6 +9,7 @@ import { theme } from "@/constants/theme";
 import { useAuth } from "@/hooks/use-auth";
 import { asksForTerms } from "@/lib/legal-gate";
 import { useBoardSwitch } from "@/store/board-switch";
+import { pageBarFor } from "@/lib/page-bar-options";
 import { clearReturnPath, getReturnPath, rememberReturnPath } from "@/lib/return-path";
 
 export default function AppLayout() {
@@ -64,12 +65,12 @@ export default function AppLayout() {
     <View style={{ flex: 1, backgroundColor: theme.colors.bgBase }}>
       <StackMotion>
         <Stack
-          screenOptions={{
-            headerShown: false,
+          screenOptions={({ route }) => ({
+            ...pageBarFor(route.name),
             animation: reduced ? "none" : "default",
             animationTypeForReplace: "push",
             contentStyle: { backgroundColor: theme.colors.bgBase },
-          }}
+          })}
         >
           <Stack.Screen name="(tabs)" />
           <Stack.Screen

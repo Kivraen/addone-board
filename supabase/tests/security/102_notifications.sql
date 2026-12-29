@@ -90,7 +90,7 @@ select (:'sunday'::date + time '19:05') at time zone 'UTC' as evening, (:'sunday
 select pg_temp.sign_in(:'ana');
 set local role authenticated;
 select public.register_notification_phone(:'phone_a', 'studio.addone', false, 'UTC');
-select pg_temp.assert(public.get_notification_choices() = '{"available": false, "week": true, "people": true, "cheer": true, "restart": true, "followers": true, "checkins": false}'::jsonb, 'the first choices are wrong');
+select pg_temp.assert(public.get_notification_choices() = '{"available": false, "week": true, "people": true, "cheer": true, "restart": true, "followers": true, "checkins": false, "nudge": true}'::jsonb, 'the first choices are wrong');
 do $$ begin
   perform 1 from public.notification_phones;
   raise exception 'TEST FAILED: a person can read phones';

@@ -24,7 +24,7 @@ import { BoardCase } from "@/components/board/board-case";
 import { BoardLights } from "@/components/board/board-lights";
 import { BoardPhoto } from "@/components/board/board-photo";
 import { SMALL_BOARD_EDGE } from "@/components/board/small-boards";
-import { CheersBadge } from "@/components/cheers/cheers-badge";
+import { FriendsBadge } from "@/components/cheers/friends-badge";
 import { FriendsToCheer } from "@/components/cheers/friends-to-cheer";
 import { LiveBoard } from "@/components/board/live-board";
 import { useIsFocused, useNavigation } from "expo-router/react-navigation";
@@ -36,6 +36,7 @@ import { HomeSmallBoards } from "./home-small-boards";
 import { DockFeedback, DockAction, dockHeight, dockInset } from "@/components/app/ios-dock";
 import { Button } from "@/components/ui/button";
 import { RecordButton } from "@/components/ui/record-button";
+import { TAB_TOP } from "@/components/layout/page-bar";
 import { ScreenScrollView } from "@/components/layout/screen-frame";
 import type { PrimaryActionState } from "@/components/ui/primary-action-button";
 import { ADDONE_BUILD_URL } from "@/constants/external-links";
@@ -47,6 +48,7 @@ import { useCheerRun } from "@/hooks/use-cheer-run";
 import { useClaimedBoard } from "@/hooks/use-claimed-board";
 import { useDeviceActions, useDevices, useDisplayedDevice } from "@/hooks/use-devices";
 import { useRefreshFriendsToCheer } from "@/hooks/use-friends-to-cheer";
+import { useNudgeBlink } from "@/hooks/use-nudge-blink";
 import { useOnboarding } from "@/hooks/use-onboarding";
 import { buildBoardCells, getMergedPalette, getTodayHighlight, isSimpleBoard } from "@/lib/board";
 import { simpleBoardStats } from "@/lib/board-stats";
@@ -208,7 +210,6 @@ function DeviceFetchErrorScreen({ onRetry }: { onRetry: (() => Promise<unknown>)
 
   return (
     <ScreenScrollView
-      alwaysBounceVertical
       bottomInset={theme.layout.tabScrollBottom}
       contentContainerStyle={{ flexGrow: 1, justifyContent: "center" }}
     >
@@ -572,7 +573,7 @@ export function HomeScreen() {
     }
     return (
       <ScreenScrollView
-        alwaysBounceVertical
+        pullsShort
         bottomInset={theme.layout.tabScrollBottom}
         contentContainerStyle={{ flexGrow: 1, justifyContent: "center" }}
         onScroll={handleRefreshPullScroll}
@@ -604,7 +605,7 @@ export function HomeScreen() {
         : Math.max(insets.bottom + 20, theme.layout.scrollBottom);
     return (
       <ScreenScrollView
-        alwaysBounceVertical
+        pullsShort
         bottomInset={emptyHomeBottomInset}
         contentContainerStyle={{ flexGrow: 1 }}
         contentMaxWidth={theme.layout.narrowContentWidth}
@@ -722,7 +723,7 @@ export function HomeScreen() {
 
   return (
     <ScreenScrollView
-      alwaysBounceVertical
+      pullsShort
       refreshControl={homeRefreshControl}
       onScroll={handleRefreshPullScroll}
       onScrollEndDrag={handleRefreshPullEnd}
@@ -732,7 +733,7 @@ export function HomeScreen() {
       safeAreaEdges={hasDock ? ["top", "left", "right"] : undefined}
       contentInsetAdjustmentBehavior={hasDock ? "never" : "automatic"}
       contentContainerStyle={{
-        paddingTop: 4,
+        paddingTop: TAB_TOP,
         paddingHorizontal: 0,
         paddingBottom: hasDock ? spaceAboveTabs + 20 : 12,
       }}
@@ -853,7 +854,8 @@ function HomeBoardPage({
   const art = useArtRun(useMemo(() => (run ? homeLook(run) : null), [run]), useArtScene(device));
   // New cheers, once; a check-in's animation goes first.
   const cheerDraw = useCheerRun(device, cells, active && isFocused && !isPaging && !art);
-  const drawn = art?.draw ?? cheerDraw;
+  const nudgeDraw = useNudgeBlink(device, cells, active && isFocused && !isPaging && !art && !cheerDraw);
+  const drawn = art?.draw ?? cheerDraw ?? nudgeDraw;
   const simple = isSimpleBoard(device);
   const simpleStats = useMemo(() => (simple ? simpleBoardStats(device) : null), [device, simple]);
   const boardToday = useMemo(() => {
@@ -908,12 +910,6 @@ function HomeBoardPage({
             : recovery
               ? "Showing your last synced history."
               : null);
-  const headerStatusColor =
-    headerStatusState === "online"
-      ? boardAccent(device)
-      : ["checking-connection", "offline", "no-connection"].includes(headerStatusState)
-        ? theme.colors.textMuted
-        : theme.colors.accent;
   const showInlineRefreshStatus =
     (pullRefreshing || staleRefreshInFlight) &&
     headerStatusState !== "offline" &&
@@ -1044,7 +1040,7 @@ function HomeBoardPage({
         style={{ width: Math.min(112, contentWidth * 0.27), height: 28 }}
       />
       <View style={{ flex: 1 }} />
-      <StatusLabel color={headerStatusColor} onPress={openStatus} refreshing={showInlineRefreshStatus} status={status} warns={offline} />
+      <StatusLabel onPress={openStatus} refreshing={showInlineRefreshStatus} status={status} warns={offline} />
       <Press
         accessibilityRole="button"
         accessibilityLabel={device.inApp ? "Habit settings" : "Board settings"}
@@ -1058,7 +1054,7 @@ function HomeBoardPage({
   const details = (
     <>
       <View style={{ paddingHorizontal: side, gap: 5 }}>
-        <CheersBadge active={active && isFocused} boardId={device.boardId ?? null} />
+        <FriendsBadge active={active && isFocused} boardId={device.boardId ?? null} isDone={doneToday} />
         <Text
           accessibilityRole="header"
           numberOfLines={process.env.EXPO_OS === "web" ? 3 : 2}
@@ -1203,7 +1199,6 @@ function HomeBoardPage({
           subtitle={headerContextMessage ?? ""}
           date={date}
           status={status}
-          statusColor={headerStatusColor}
           refreshing={showInlineRefreshStatus}
           count={currentWeekCompleted}
           target={currentWeekTarget}
@@ -1221,8 +1216,10 @@ function HomeBoardPage({
           onRecovery={() => router.push(deviceRecoveryPath(device.id))}
           board={<BoardCase device={device}>{board}</BoardCase>}
           boards={smallBoards}
-          cheers={<FriendsToCheer isShown={active && isFocused} top={wide ? 14 : height < 700 ? 18 : 30} />}
-          cheersBadge={<CheersBadge active={active && isFocused} boardId={device.boardId ?? null} />}
+          cheers={(at) => <FriendsToCheer {...at} isShown={active && isFocused} />}
+          cheersBadge={
+            <FriendsBadge active={active && isFocused} boardId={device.boardId ?? null} isDone={doneToday} />
+          }
           minHeight={wide ? minHeight : homeDesignMinHeight(minHeight, recovery)}
           action={
             wide ? (

@@ -2,7 +2,6 @@ import { Stack, useRouter } from "expo-router";
 import { Children, Fragment, PropsWithChildren, ReactNode, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
-import { StudioAction, StudioBack, StudioHeader } from "@/components/app/studio-controls";
 import { BoardBeside } from "@/components/layout/board-beside";
 import { ScreenScrollView } from "@/components/layout/screen-frame";
 import { Appear } from "@/components/ui/appear";
@@ -14,6 +13,7 @@ import { theme } from "@/constants/theme";
 import { useDeviceSettingsDraft } from "@/hooks/use-device-settings-draft";
 import { MOTION } from "@/lib/motion";
 import { withAlpha } from "@/lib/color";
+import { HAS_NATIVE_BAR } from "@/lib/page-bar-options";
 import { isDeviceControlReady } from "@/lib/device-recovery";
 import { deviceSettingsPath } from "@/lib/device-routes";
 import { HOLDS_A_NAME } from "@/lib/measure";
@@ -21,7 +21,7 @@ import { isWideWebLayout, WIDE_PAGE } from "@/lib/web-layout";
 import { SECTION_HEADING } from "@/lib/web-a11y";
 import { AddOneDevice } from "@/types/addone";
 
-// iOS and browsers draw the header in the page; Android uses the stack header.
+// iPhone and browsers have the shared bar; Android uses the stack header.
 const hasPageHeader = process.env.EXPO_OS !== "android";
 const GROUP_PADDING = 18;
 
@@ -76,9 +76,9 @@ export function SettingsSectionTitle({ children }: PropsWithChildren) {
   );
 }
 
-export function SettingsNote({ children, tone = "secondary" }: PropsWithChildren<{ tone?: "error" | "secondary" }>) {
+export function SettingsNote({ children, largest, tone = "secondary" }: PropsWithChildren<{ /** The most it grows with the text size, where it stands above a control. */ largest?: number; tone?: "error" | "secondary" }>) {
   return (
-    <Text selectable style={{ color: tone === "error" ? theme.colors.statusErrorMuted : theme.colors.textTertiary, fontSize: 14, lineHeight: 19, letterSpacing: -0.05 }}>
+    <Text maxFontSizeMultiplier={largest} selectable style={{ color: tone === "error" ? theme.colors.statusErrorMuted : theme.colors.textTertiary, fontSize: 14, lineHeight: 19, letterSpacing: -0.05 }}>
       {children}
     </Text>
   );
@@ -240,8 +240,7 @@ export function DeviceSettingsScaffold({
   boardOnPhone = true,
   children,
   device,
-  headerLeft,
-  largeTitle = false,
+  onBack,
   page,
   showHeaderApply = true,
   subtitle,
@@ -253,8 +252,8 @@ export function DeviceSettingsScaffold({
   boardOnPhone?: boolean;
   children: (settings: ReturnType<typeof useDeviceSettingsDraft>) => ReactNode;
   device: AddOneDevice;
-  headerLeft?: () => ReactNode;
-  largeTitle?: boolean;
+  /** Back leads to the settings unless it says otherwise. */
+  onBack?: () => void;
   /** Stands in place of the board and its settings. */
   page?: ReactNode;
   showHeaderApply?: boolean;
@@ -268,22 +267,7 @@ export function DeviceSettingsScaffold({
   // Says why Apply stays off when the only thing missing is the board.
   const needsBoard = !device.inApp && settings.isDirty && settings.validation.isValid && !settings.canApply && !settings.isSavingSettings && !isDeviceControlReady(device);
   const applyLabel = settings.isSavingSettings ? "Applying…" : "Apply";
-  const resolvedHeaderLeft =
-    headerLeft ??
-    (hasPageHeader
-      ? () => (
-          <StudioBack
-            onPress={() => {
-              if (router.canGoBack()) {
-                router.back();
-                return;
-              }
-
-              router.replace(deviceSettingsPath(device.id));
-            }}
-          />
-        )
-      : undefined);
+  const goBack = onBack ?? (() => (router.canGoBack() ? router.back() : router.replace(deviceSettingsPath(device.id))));
   const wide = isWideWebLayout(useWindowDimensions().width);
   // The first part is just there; the other one comes up softly in its place.
   const [firstPart] = useState(Boolean(page));
@@ -324,24 +308,20 @@ export function DeviceSettingsScaffold({
   if (hasPageHeader) {
     return (
       <>
+        {HAS_NATIVE_BAR ? null : <Stack.Screen options={{ headerShown: false }} />}
         <ScreenScrollView
+          bar={{
+            action: showHeaderApply ? { busy: settings.isSavingSettings, disabled: !settings.canApply, label: "Apply", onPress: () => void settings.apply(), type: "step" } : undefined,
+            onBack: goBack,
+            title,
+          }}
           contentContainerStyle={{ paddingTop: 8 }}
           contentMaxWidth={theme.layout.narrowContentWidth}
           {...(wide ? WIDE_PAGE : null)}
-          header={
-            <StudioHeader title={title} left={resolvedHeaderLeft?.()} action={showHeaderApply ?
-              <StudioAction label={applyLabel} busy={settings.isSavingSettings} disabled={!settings.canApply} onPress={()=>void settings.apply()}/> : undefined} />
-          }
           safeAreaEdges={["top", "left", "right", "bottom"]}
         >
           {wide ? <View style={{ paddingTop: 20 }}>{content}</View> : content}
         </ScreenScrollView>
-
-        <Stack.Screen
-          options={{
-            headerShown: false,
-          }}
-        />
       </>
     );
   }
@@ -358,11 +338,10 @@ export function DeviceSettingsScaffold({
 
       <Stack.Screen
         options={{
-          headerBackVisible: headerLeft ? undefined : true,
+          headerBackVisible: true,
           headerShadowVisible: false,
           headerStyle: { backgroundColor: theme.colors.bgBase },
           headerTintColor: theme.colors.textPrimary,
-          headerLeft: resolvedHeaderLeft,
           headerRight: showHeaderApply
             ? () => (
                 <HeaderActionButton
@@ -378,16 +357,6 @@ export function DeviceSettingsScaffold({
       />
 
       <Stack.Screen.Title
-        large={largeTitle}
-        largeStyle={
-          largeTitle
-            ? {
-                color: theme.colors.textPrimary,
-                fontFamily: theme.typography.display.fontFamily,
-                fontSize: theme.typography.display.fontSize,
-              }
-            : undefined
-        }
         style={{
           color: theme.colors.textPrimary,
           fontFamily: theme.typography.title.fontFamily,

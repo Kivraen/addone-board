@@ -12,6 +12,8 @@ export interface NotificationChoices {
   cheer: boolean;
   /** New followers. */
   followers: boolean;
+  /** Nudges I get, and that a friend I nudged did it. */
+  nudge: boolean;
   people: boolean;
   restart: boolean;
   week: boolean;
@@ -20,6 +22,7 @@ export interface NotificationChoices {
 export interface NotificationState extends NotificationChoices {
   /** The server sends them. Before that the app doesn't mention notifications. */
   available: boolean;
+  hasNudge?: boolean;
 }
 
 function client() {
@@ -43,9 +46,11 @@ export function useNotificationChoices() {
       const row = (data ?? {}) as Partial<NotificationState>;
       return {
         available: row.available === true,
+        hasNudge: typeof row.nudge === "boolean",
         checkins: row.checkins === true,
         cheer: row.cheer !== false,
         followers: row.followers !== false,
+        nudge: row.nudge !== false,
         people: row.people !== false,
         restart: row.restart !== false,
         week: row.week !== false,
@@ -61,6 +66,8 @@ export function useNotificationChoices() {
         p_checkins: next.checkins,
         p_cheer: next.cheer,
         p_followers: next.followers,
+        // A server without nudges knows no such choice.
+        ...(query.data?.hasNudge ? { p_nudge: next.nudge } : {}),
         p_people: next.people,
         p_restart: next.restart,
         p_week: next.week,

@@ -113,7 +113,7 @@ export default function TermsRoute() {
             interest in the app, firmware, service, branding, and related materials.
           </LegalBodyCopy>
           <LegalBodyCopy>
-            You keep ownership of the profile details, avatar images, feedback, and other content you submit, but you grant
+            You keep ownership of the profile details, avatar images, nudges, feedback, and other content you submit, but you grant
             AddOne a non-exclusive, worldwide, royalty-free license to host, store, reproduce, adapt, display, and share
             that content as needed to operate the app, friends features, support flows, and related services.
           </LegalBodyCopy>
@@ -130,8 +130,8 @@ export default function TermsRoute() {
         <View style={{ gap: 10 }}>
           <LegalBodyCopy>
             AddOne has zero tolerance for objectionable content and abusive behavior in any part of the app that reaches
-            other users, including profile display name, username, avatar image, and habit name shown to
-            other people. Prohibited content includes, without limitation: sexual or pornographic material; harassment,
+            other users, including profile display name, username, avatar image, habit name shown to
+            other people, and the messages of nudges. Prohibited content includes, without limitation: sexual or pornographic material; harassment,
             bullying, stalking, or targeted abuse; hate speech or content that attacks a person or group on the basis of
             race, ethnicity, national origin, religion, disability, sex, gender identity, sexual orientation, age, or
             serious disease; threats of violence or self-harm; promotion of illegal activity; impersonation; spam; and
@@ -139,7 +139,7 @@ export default function TermsRoute() {
           </LegalBodyCopy>
           <LegalBodyCopy>
             Users may report objectionable content or abusive behavior from inside the app (tap Report on a
-            person&apos;s page or in your list of people, or email {ADDONE_SUPPORT_EMAIL}). We look at reports as soon as we
+            person&apos;s page, in your list of people or beside a nudge you got, or email {ADDONE_SUPPORT_EMAIL}). We look at reports as soon as we
             can, usually within 24 hours. AddOne acts on verified reports by removing the offending content, removing the
             viewer&apos;s access, suspending the offending account, or permanently terminating the offending account, at AddOne&apos;s sole
             discretion. Accounts used to harass or abuse other users, or to publish prohibited content, will be removed
@@ -147,7 +147,7 @@ export default function TermsRoute() {
             necessary to protect users or comply with law.
           </LegalBodyCopy>
           <LegalBodyCopy>
-            You agree that the license you grant AddOne over your submitted content (profile fields, avatar, habit name)
+            You agree that the license you grant AddOne over your submitted content (profile fields, avatar, habit name, nudges)
             includes the right to review, moderate, remove, and refuse to display that content if AddOne determines, in
             its reasonable judgment, that the content is objectionable or violates these terms.
           </LegalBodyCopy>

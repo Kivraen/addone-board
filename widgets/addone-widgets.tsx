@@ -13,6 +13,7 @@ import {
   lineLimit,
   minimumScaleFactor,
   monospacedDigit,
+  offset,
   opacity,
   padding,
   rotationEffect,
@@ -63,9 +64,43 @@ function AddOneWidget(props: AddOneWidgetProps, environment: WidgetEnvironment<A
       .map((at) => Math.round(parseInt(hex.slice(at, at + 2), 16) * share).toString(16).padStart(2, "0"))
       .join("");
 
-  const light = (mark: string, key: string, radius: number, glow: number, large = false) => {
+  // A nudge fills today's light in the friend's color. A cheer leaves it as it is, with a thin ring in the friend's color.
+  const friends = board?.friends;
+  const light = (mark: string, key: string, radius: number, glow: number, large = false, isToday = false): React.ReactElement => {
     const [day, goal, missed] = board?.colors ?? [white, white, white];
-    const color = mark === "d" ? day : mark === "g" ? goal : mark === "m" ? missed : null;
+    const friend = isToday ? friends : undefined;
+    if (friend && plain && friend.kind === "nudge") {
+      return (
+        <ZStack key={key} modifiers={[aspectRatio({ contentMode: "fit", ratio: 1 })]}>
+          <RoundedRectangle
+            cornerRadius={radius}
+            modifiers={[
+              foregroundStyle("#FFFFFF0D"),
+              strokeBorder({ content: "#FFFFFF", cornerRadius: radius, shape: "roundedRectangle", style: { lineWidth: large ? 1.8 : 1 } }),
+            ]}
+          />
+          <RoundedRectangle cornerRadius={radius * 0.5} modifiers={[foregroundStyle("#FFFFFF"), padding({ all: radius * 1.2 })]} />
+        </ZStack>
+      );
+    }
+    if (friend && !plain && friend.kind === "cheer") {
+      const out = large ? 3.2 : 1.7;
+      return (
+        <ZStack key={key} modifiers={[aspectRatio({ contentMode: "fit", ratio: 1 })]}>
+          {light(mark, "l", radius, glow, large)}
+          <RoundedRectangle
+            cornerRadius={radius + out}
+            modifiers={[
+              foregroundStyle("#FFFFFF00"),
+              strokeBorder({ content: friend.colors[0], cornerRadius: radius + out, shape: "roundedRectangle", style: { lineWidth: large ? 2 : 1.3 } }),
+              padding({ all: -out }),
+              shadow({ color: friend.colors[0] + "70", radius: glow }),
+            ]}
+          />
+        </ZStack>
+      );
+    }
+    const color = friend?.kind === "nudge" ? friend.colors[0] : mark === "d" ? day : mark === "g" ? goal : mark === "m" ? missed : null;
     const square = [aspectRatio({ contentMode: "fit", ratio: 1 })];
     if (color) {
       return (
@@ -122,7 +157,7 @@ function AddOneWidget(props: AddOneWidgetProps, environment: WidgetEnvironment<A
           modifiers={look.fade ? [opacity(Math.max(0, Math.min(1, (columns - 0.5 - col) / (columns * 0.55))))] : []}
           spacing={look.gap}
         >
-          {rows.map((row, index) => light(row[col], "r" + index, look.radius, look.glow))}
+          {rows.map((row, index) => light(row[col], "r" + index, look.radius, look.glow, false, friends?.at.row === index && friends.at.col === col))}
         </VStack>
       ))}
     </HStack>
@@ -182,11 +217,52 @@ function AddOneWidget(props: AddOneWidgetProps, environment: WidgetEnvironment<A
         board.name,
         board.doneToday ? "done today" : "today is open",
         board.goal ? board.count + " of " + board.goal + " this week" : "streak " + board.count,
+        friends ? friends.text : "",
         board.asOf ? board.asOf.long : "",
       ]
         .filter(Boolean)
         .join(", ")
     : "Open AddOne";
+
+  // Who nudged or cheered, behind a small light for each or the AddOne plus. Takes the place of a quiet line.
+  const notice = (size: number) => {
+    if (!friends) return null;
+    const dot = size * 0.56;
+    const plus = size * 1.12;
+    const tone = (color: string) => foregroundStyle(plain ? "#FFFFFF" : color);
+    return (
+      <HStack spacing={size * 0.4}>
+        {friends.kind === "nudge" ? (
+          <HStack spacing={size * 0.14}>
+            {friends.colors.map((color, index) => (
+              <RoundedRectangle
+                cornerRadius={dot * 0.26}
+                key={"f" + index}
+                modifiers={[tone(color), frame({ height: dot, width: dot }), ...(plain ? [] : [shadow({ color: color + "90", radius: dot * 0.4 })])]}
+              />
+            ))}
+          </HStack>
+        ) : (
+          <ZStack modifiers={[frame({ height: plus, width: plus })]}>
+            {[
+              { color: "#FFFFFF", x: 0, y: 0 },
+              { color: "#FF3296", x: 0, y: -1 },
+              { color: "#FF9632", x: 1, y: 0 },
+              { color: "#C8FF32", x: 0, y: 1 },
+              { color: "#32FFC8", x: -1, y: 0 },
+            ].map(({ color, x, y }, index) => (
+              <RoundedRectangle
+                cornerRadius={plus * 0.067}
+                key={"p" + index}
+                modifiers={[tone(color), frame({ height: plus * 0.28, width: plus * 0.28 }), offset({ x: x * plus * 0.32, y: y * plus * 0.32 })]}
+              />
+            ))}
+          </ZStack>
+        )}
+        <Text modifiers={[font({ size, weight: "medium" }), tone(white), lineLimit(1), minimumScaleFactor(0.8)]}>{friends.text}</Text>
+      </HStack>
+    );
+  };
 
   // Signed out, or no board yet: the AddOne mark as a board shows it when it starts.
   if (!board) {
@@ -256,7 +332,7 @@ function AddOneWidget(props: AddOneWidgetProps, environment: WidgetEnvironment<A
         spacing={2}
       >
         {grid(board.rows, 21, { gap: 2.2, glow: 0, radius: 1.4 })}
-        {board.asOf ? <Text modifiers={[font({ size: 9.5, weight: "medium" }), lineLimit(1)]}>{board.asOf.long}</Text> : null}
+        {friends ? notice(10) : board.asOf ? <Text modifiers={[font({ size: 9.5, weight: "medium" }), lineLimit(1)]}>{board.asOf.long}</Text> : null}
       </VStack>
     );
   }
@@ -302,7 +378,7 @@ function AddOneWidget(props: AddOneWidgetProps, environment: WidgetEnvironment<A
   if (props.style === "week") {
     const lamp = (index: number) => (
       <VStack key={"d" + index} spacing={small ? 4 : 8}>
-        {light(board.week.lights[index], "l", small ? 7 : 8.5, small ? 6 : 8, true)}
+        {light(board.week.lights[index], "l", small ? 7 : 8.5, small ? 6 : 8, true, index === board.week.today)}
         <Text
           modifiers={[
             font({ size: 10.5, weight: "semibold" }),
@@ -318,19 +394,19 @@ function AddOneWidget(props: AddOneWidgetProps, environment: WidgetEnvironment<A
     const inWords = board.goal ? board.count + " of " + board.goal + " this week" : board.count === 1 ? "1 day in a row" : board.count + " days in a row";
     const edge = cased && !bare ? 5 : 0;
     return body(
-      <VStack alignment="leading" modifiers={[frame(fill), padding({ horizontal: 16 - edge, vertical: (small ? (board.asOf ? 12 : 14) : 16) - edge })]} spacing={0}>
+      <VStack alignment="leading" modifiers={[frame(fill), padding({ horizontal: 16 - edge, vertical: (small ? (board.asOf || friends ? 12 : 14) : 16) - edge })]} spacing={0}>
         {small ? (
           <VStack alignment="leading" spacing={0}>
             {name(15)}
-            {board.asOf ? quiet(board.asOf.long, 10) : null}
+            {friends ? notice(10.5) : board.asOf ? quiet(board.asOf.long, 10) : null}
           </VStack>
         ) : (
           <VStack alignment="leading" spacing={2}>
             {name(21)}
             <HStack spacing={0}>
-              {board.doneToday ? quiet("Done today", 13.5, accent) : quiet(inWords, 13.5)}
+              {friends ? notice(13.5) : board.doneToday ? quiet("Done today", 13.5, accent) : quiet(inWords, 13.5)}
               <Spacer minLength={8} />
-              {board.asOf ? quiet(board.asOf.long, 11.5) : board.doneToday ? quiet(inWords, 13.5) : null}
+              {board.asOf ? quiet(board.asOf.long, 11.5) : friends || board.doneToday ? quiet(inWords, 13.5) : null}
             </HStack>
           </VStack>
         )}
@@ -381,9 +457,11 @@ function AddOneWidget(props: AddOneWidgetProps, environment: WidgetEnvironment<A
         })}
       </HStack>
       <HStack modifiers={[padding({ top: 8 })]} spacing={4}>
-        {board.doneToday && !board.asOf
-          ? quiet("Done today", 11.5, accent)
-          : quiet((board.goal ? "This week" : "Day streak") + (board.asOf ? " · " + board.asOf.short : ""), 11.5)}
+        {friends
+          ? notice(11.5)
+          : board.doneToday && !board.asOf
+            ? quiet("Done today", 11.5, accent)
+            : quiet((board.goal ? "This week" : "Day streak") + (board.asOf ? " · " + board.asOf.short : ""), 11.5)}
       </HStack>
     </VStack>
   );
