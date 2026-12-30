@@ -23,14 +23,14 @@ const SEEN_AFTER_MS = 1_500;
 const NUMBER = { color: theme.colors.textPrimary, fontSize: 15, lineHeight: 20, fontWeight: "600", fontVariant: ["tabular-nums"] } as const;
 
 /** One symbol and how many. Without any it is gray and has no number. It pops when one more comes. */
-function Part({ children, idle, n }: { children: ReactNode; idle: ReactNode; n: number }) {
+function Part({ boardId, children, idle, n }: { boardId: string | null; children: ReactNode; idle: ReactNode; n: number }) {
   const still = useReducedMotion();
-  const before = useRef(n);
+  const before = useRef({ boardId, n });
   const scale = useSharedValue(1);
   useEffect(() => {
-    if (n > before.current && !still) scale.value = withSequence(withTiming(1.22, timing(MOTION.pressOut)), withSpring(1, { damping: 11, stiffness: 260 }));
-    before.current = n;
-  }, [n, scale, still]);
+    if (n > before.current.n && boardId === before.current.boardId && !still) scale.value = withSequence(withTiming(1.22, timing(MOTION.pressOut)), withSpring(1, { damping: 11, stiffness: 260 }));
+    before.current = { boardId, n };
+  }, [boardId, n, scale, still]);
   const pop = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
   return (
     <View style={{ flexDirection: "row", alignItems: "center" }}>
@@ -50,11 +50,21 @@ function Part({ children, idle, n }: { children: ReactNode; idle: ReactNode; n: 
 export function FriendsBadge({ active, boardId, isDone }: { active: boolean; boardId: string | null; /** Today, on this board: nudges leave with the check-in. */ isDone: boolean }) {
   const router = useRouter();
   const { cheers, isLoading: isLoadingCheers, see } = useCheers();
-  const { isLoading: isLoadingNudges, nudges } = useNudges();
-  useLocalDay();
+  const { isLoading: isLoadingNudges, nudges, refresh } = useNudges();
+  const day = useLocalDay();
+  // At midnight both start again at nothing. Which nudges are over, only the server knows.
+  const readOn = useRef(day);
+  useEffect(() => {
+    if (readOn.current === day) return;
+    readOn.current = day;
+    if (nudges.available) void refresh();
+  }, [day, nudges.available, refresh]);
   const mine = cheers.available ? cheersOnBoard(cheers.received, boardId) : [];
   const cheered = cheersToday(mine).length;
   const waiting = nudges.available && !isDone ? nudgesOnBoard(nudges, boardId) : [];
+  // Its color stays while it gives way to the gray one.
+  const nudgeColor = useRef(waiting[0]?.color);
+  if (waiting[0]) nudgeColor.current = waiting[0].color;
   // Seen here: no notification for these any more.
   const unseen = active ? mine.filter((cheer) => !cheer.seen).map((cheer) => cheer.id).join() : "";
   useEffect(() => {
@@ -80,12 +90,12 @@ export function FriendsBadge({ active, boardId, isDone }: { active: boolean; boa
       >
         <View style={{ minHeight: 34, flexDirection: "row", alignItems: "center", gap: 13, paddingHorizontal: 12, borderRadius: 18, borderWidth: 1, borderColor: "#FFFFFF16", backgroundColor: "#FFFFFF0B" }}>
           {nudges.available ? (
-            <Part idle={<NudgeSymbol isOff size={15} />} n={waiting.length}>
-              <NudgeSymbol color={waiting[0]?.color} size={15} />
+            <Part boardId={boardId} idle={<NudgeSymbol isOff size={15} />} n={waiting.length}>
+              <NudgeSymbol color={nudgeColor.current} size={15} />
             </Part>
           ) : null}
           {cheers.available ? (
-            <Part idle={<View style={{ opacity: 0.6 }}><CheerSymbol isIdle on size={15} /></View>} n={cheered}>
+            <Part boardId={boardId} idle={<View style={{ opacity: 0.6 }}><CheerSymbol isIdle on size={15} /></View>} n={cheered}>
               <CheerSymbol on size={15} />
             </Part>
           ) : null}

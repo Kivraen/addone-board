@@ -28,8 +28,9 @@ import { FriendsBadge } from "@/components/cheers/friends-badge";
 import { FriendsToCheer } from "@/components/cheers/friends-to-cheer";
 import { LiveBoard } from "@/components/board/live-board";
 import { useIsFocused, useNavigation } from "expo-router/react-navigation";
-import { HomeDesign, homeBackground } from "./home-designs";
-import { StatusLabel } from "./studio-home";
+import { HomeDesign, homeBackground, type HomeDesignProps } from "./home-designs";
+import { Boards, createStage, HandsIn, type Stage, useOnStage, useOnStageAll } from "./home-stage";
+import { detailsOf, StatusLabel } from "./studio-home";
 import { HomeBoardPager, type HomePagerPageProps } from "./home-board-pager";
 import { HomeArrowKeys } from "./home-arrow-keys";
 import { HomeSmallBoards } from "./home-small-boards";
@@ -62,6 +63,7 @@ import {
   ADD_BOARD_PAGE_KEY,
   buildHomePages,
   dockActionDeviceId,
+  type HomePage,
   homeDesignMinHeight,
   homePageIndex,
   homePageMinHeight,
@@ -307,7 +309,9 @@ export function HomeScreen() {
   // The page the user last came to rest on (a board id or the add page), and whether a swipe
   // is under way. While it is, the dock's check-in is held so a tap cannot reach the wrong board.
   const [visiblePageKey, setVisiblePageKey] = useState<string | null>(null);
-  const [pagerMoving, setPagerMoving] = useState(false);
+  // Whose board stands still on the screen; null while one slides. A check-in counts only for that one.
+  const [standingKey, setStandingKey] = useState<string | null>(null);
+  const [stage] = useState(createStage);
   const hasTrackedNoDeviceViewRef = useRef(false);
   // The last stale-snapshot refresh asked for, per board, so swiping away and back does not
   // ask again for the same snapshot.
@@ -666,6 +670,8 @@ export function HomeScreen() {
   const activeShowsPullRefresh = manualRefreshPulling || manualRefreshInFlight;
 
   const dockDeviceId = dockActionDeviceId(pages[pageIndex]);
+  // On "Add a board" what is there of the board before stays, out of sight.
+  const boardPage = pages[pageIndex]?.kind === "board" ? pages[pageIndex] : (pages.find((page) => page.kind === "board" && page.deviceId === activeDevice?.id) ?? pages.find((page) => page.kind === "board"));
   const goToPage = (index: number) => {
     const page = pages[index];
     if (!page) {
@@ -679,41 +685,40 @@ export function HomeScreen() {
       setActiveDevice(nextActiveDeviceId);
     }
   };
-  const renderHomePage = ({ active, index, near, page }: HomePagerPageProps) => {
-    const smallBoards =
-      pages.length > 1 ? <HomeSmallBoards active={active} devices={devices} index={index} inset={wide ? SMALL_BOARD_EDGE : homeSide(windowWidth, hasDock)} onGo={goToPage} pages={pages} /> : null;
-    if (page.kind === "add") {
-      return (
-        <HomeAddBoardPage
-          active={active}
-          finishes={page.finishes === true}
-          hasDock={hasDock}
-          locked={pagerMoving}
-          minHeight={pageMinHeight}
-          onAdd={() => {
-            startBoardSetup();
-          }}
-          smallBoards={smallBoards}
-        />
-      );
-    }
-
+  const isPaging = standingKey !== pages[pageIndex]?.key;
+  // One page that stays, except in an app without the dock, where each board has a page of its own.
+  const hasStage = hasDock || wide;
+  const smallBoards =
+    pages.length > 1 ? <HomeSmallBoards active devices={devices} index={pageIndex} inset={wide ? SMALL_BOARD_EDGE : homeSide(windowWidth, hasDock)} onGo={goToPage} pages={pages} /> : null;
+  const finishesSetup = pages.some((page) => page.kind === "add" && page.finishes === true);
+  const addsBoard = {
+    detail: finishesSetup ? "The board is in your account. Finish its setup to start using it." : "Each board keeps its own habit.",
+    label: finishesSetup ? "Finish setup" : "Set up a board",
+    name: finishesSetup ? "Finish your setup" : "Add a board",
+    onPress: () => void startBoardSetup(),
+  };
+  const renderHomePage = ({ active, near, page }: HomePagerPageProps) => {
+    if (page.kind === "add") return active && !hasStage ? <HomeAddBoardPage {...addsBoard} minHeight={pageMinHeight} smallBoards={smallBoards} /> : null;
     const device = devices.find((candidate) => candidate.id === page.deviceId);
     return device ? (
       // Pages are drawn before they are selected: each has its own board's color, also while it slides in.
       <AccentProvider color={boardAccent(device)}>
         <HomeBoardPage
+          accent={boardAccent(device)}
           active={active}
           device={device}
           hasDock={hasDock}
-          isPaging={pagerMoving}
+          isPaging={isPaging}
           minHeight={pageMinHeight}
           near={near}
           lastAnswerAt={lastAnswerAt}
           noConnection={noConnection}
           ownsDock={dockDeviceId === device.id}
+          leavesDock={dockDeviceId === null && page === boardPage}
           pullRefreshing={active && activeShowsPullRefresh}
+          pageKey={page.key}
           smallBoards={smallBoards}
+          stage={stage}
           staleRefreshInFlight={!!staleRefreshDeviceIds[device.id]}
           toggleToday={toggleToday}
         />
@@ -738,18 +743,19 @@ export function HomeScreen() {
         paddingBottom: hasDock ? spaceAboveTabs + 20 : 12,
       }}
     >
-      {pages.length === 1 ? (
-        // One board: no pager at all, the screen is exactly what it was before several boards.
-        renderHomePage({ active: true, index: 0, near: true, page: pages[0], width: 0 })
-      ) : (
-        <HomeBoardPager
-          pages={pages}
-          index={pageIndex}
-          onMovingChange={setPagerMoving}
-          onSettle={goToPage}
-          renderPage={renderHomePage}
-        />
-      )}
+      <HomeBoardPager index={pageIndex} onSettle={goToPage} onStand={setStandingKey} pages={pages} renderPage={renderHomePage}>
+        {hasStage ? (
+          <HomeOnStage
+            addsBoard={addsBoard}
+            isAdding={pages[pageIndex]?.kind === "add"}
+            minHeight={pageMinHeight}
+            page={boardPage?.key ?? ""}
+            pages={pages}
+            smallBoards={smallBoards}
+            stage={stage}
+          />
+        ) : null}
+      </HomeBoardPager>
       <HomeArrowKeys index={pageIndex} onGo={goToPage} pageCount={pages.length} />
       {isReviewerPreview && (
         <Pressable
@@ -768,10 +774,11 @@ export function HomeScreen() {
   );
 }
 
-// One home page per board. Everything that is per board lives here, keyed by the board's id:
+// One home page per board, without a picture of its own: home-stage.tsx shows the selected one. Everything that is per board lives here, keyed by the board's id:
 // the check-in lock, the in-flight flag, the error note and the dock feedback. A page acts only
 // on its own board, and only the page on screen owns the dock's check-in.
 function HomeBoardPage({
+  accent,
   active,
   device: listedDevice,
   hasDock,
@@ -779,13 +786,17 @@ function HomeBoardPage({
   minHeight,
   near,
   lastAnswerAt,
+  leavesDock,
   noConnection,
   ownsDock,
+  pageKey,
   pullRefreshing,
   smallBoards,
+  stage,
   staleRefreshInFlight,
   toggleToday,
 }: {
+  accent: string;
   active: boolean;
   device: AddOneDevice;
   hasDock: boolean;
@@ -795,11 +806,15 @@ function HomeBoardPage({
   /** When AddOne last answered with the boards. */
   lastAnswerAt: number;
   noConnection: boolean;
+  /** "Add a board" is selected: its check-in button gives way, nobody can press it. */
+  leavesDock: boolean;
   /** This page's board owns the dock's check-in (it is the board page on screen). */
   ownsDock: boolean;
+  pageKey: string;
   pullRefreshing: boolean;
   /** All my boards below this one, from two boards on. */
   smallBoards: ReactNode;
+  stage: Stage;
   staleRefreshInFlight: boolean;
   toggleToday: (deviceId: string) => Promise<void>;
 }) {
@@ -1027,7 +1042,7 @@ function HomeBoardPage({
   const board = wide ? (
     near ? drawn ? <BoardLights draw={drawn} moving={active} /> : <BoardPhoto cells={cells} palette={palette} /> : <View style={{ width: "100%", aspectRatio: BOARD_PHOTO_WIDTH / BOARD_PHOTO_HEIGHT }} />
   ) : near ? (
-    <LiveBoard key={device.id} active={active} art={drawn} cells={cells} daysLight={art?.daysLight} palette={palette} simple={simple} today={boardToday} />
+    <LiveBoard key={device.id} active={active} art={drawn} cells={cells} daysLight={art?.daysLight} palette={palette} simple={simple} slides={!!smallBoards} today={boardToday} />
   ) : (
     <View style={{ width: "100%", aspectRatio: 4 / 3 }} />
   );
@@ -1173,11 +1188,55 @@ function HomeBoardPage({
     </>
   );
 
+  const home: HomeDesignProps = {
+    action: wide ? (
+      <RecordButton
+        state={todayState}
+        locked={isCheckInLocked}
+        reached={!simple && currentWeekCompleted >= currentWeekTarget}
+        onPress={press}
+      />
+    ) : undefined,
+    board: <BoardCase device={device}>{board}</BoardCase>,
+    boards: smallBoards,
+    cheers: (at) => <FriendsToCheer {...at} isShown={active && isFocused} />,
+    cheersBadge: <FriendsBadge active={active && isFocused} boardId={device.boardId ?? null} isDone={doneToday} />,
+    count: currentWeekCompleted,
+    date,
+    days: historyView?.recordedDaysTotal ?? device.recordedDaysTotal,
+    error: !!todayToggleError,
+    minHeight: wide ? minHeight : homeDesignMinHeight(minHeight, recovery),
+    name: homeHabitNameLabel(device.name),
+    note,
+    onHistory: openHistory,
+    onRecovery: () => router.push(deviceRecoveryPath(device.id)),
+    onSettings: () => router.push(deviceSettingsPath(device.id)),
+    onStatus: openStatus,
+    recovery,
+    refreshing: showInlineRefreshStatus,
+    simple: simpleStats,
+    state: todayState,
+    status,
+    statusWarns: offline,
+    subtitle: headerContextMessage ?? "",
+    successful: historyView?.successfulWeeksTotal ?? device.successfulWeeksTotal,
+    target: currentWeekTarget,
+    trend: Array.from(
+      { length: 16 },
+      (_, i) =>
+        cells
+          .slice(0, simple ? 8 : 7)
+          .filter((row) => row[(simple ? 0 : device.today.weekIndex) + 15 - i] === "done").length,
+    ),
+    weeks: habitWeeksTotal,
+  };
+
   return (
     <View ref={pageRef} accessibilityElementsHidden={!active} importantForAccessibility={active ? "auto" : "no-hide-descendants"}>
       {hasDock && ownsDock && !!feedback && <DockFeedback message={feedback} />}
-      {hasDock && ownsDock && (
+      {hasDock && (ownsDock || leavesDock) && (
         <DockAction
+          isAway={leavesDock}
           habit={homeHabitNameLabel(device.name)}
           doneToday={doneToday}
           state={!canCheckIn && !(isTodayApplying && !recovery && !offline) ? "disabled" : todayState}
@@ -1186,53 +1245,8 @@ function HomeBoardPage({
         />
       )}
       {hasDock || wide ? (
-        <HomeDesign
-          trend={Array.from(
-            { length: 16 },
-            (_, i) =>
-              cells
-                .slice(0, simple ? 8 : 7)
-                .filter((row) => row[(simple ? 0 : device.today.weekIndex) + 15 - i] === "done").length,
-          )}
-          simple={simpleStats}
-          name={homeHabitNameLabel(device.name)}
-          subtitle={headerContextMessage ?? ""}
-          date={date}
-          status={status}
-          refreshing={showInlineRefreshStatus}
-          count={currentWeekCompleted}
-          target={currentWeekTarget}
-          successful={historyView?.successfulWeeksTotal ?? device.successfulWeeksTotal}
-          weeks={habitWeeksTotal}
-          days={historyView?.recordedDaysTotal ?? device.recordedDaysTotal}
-          state={todayState}
-          note={note}
-          error={!!todayToggleError}
-          recovery={recovery}
-          onStatus={openStatus}
-          statusWarns={offline}
-          onSettings={() => router.push(deviceSettingsPath(device.id))}
-          onHistory={openHistory}
-          onRecovery={() => router.push(deviceRecoveryPath(device.id))}
-          board={<BoardCase device={device}>{board}</BoardCase>}
-          boards={smallBoards}
-          cheers={(at) => <FriendsToCheer {...at} isShown={active && isFocused} />}
-          cheersBadge={
-            <FriendsBadge active={active && isFocused} boardId={device.boardId ?? null} isDone={doneToday} />
-          }
-          minHeight={wide ? minHeight : homeDesignMinHeight(minHeight, recovery)}
-          action={
-            wide ? (
-              <RecordButton
-                state={todayState}
-                locked={isCheckInLocked}
-                reached={!simple && currentWeekCompleted >= currentWeekTarget}
-                onPress={handlePrimaryActionPress}
-              />
-            ) : undefined
-          }
-        />
-      ) : (
+        <HandsIn page={pageKey} shows={{ accent, home }} stage={stage} />
+      ) : active ? (
         <View style={{ minHeight, justifyContent: "space-between" }}>
           <View>
             {pageHeader}
@@ -1248,7 +1262,7 @@ function HomeBoardPage({
           </View>
           {details}
         </View>
-      )}
+      ) : null}
     </View>
   );
 }
@@ -1258,69 +1272,58 @@ function homeSide(width: number, hasDock: boolean) {
   return Math.round(Math.min(width, 520) * (hasDock ? 0.062 : 0.06));
 }
 
-// The last home page while there are two or more boards and fewer than MAX_OWNED_BOARDS. Its
-// button lives in the page only: the dock shows no action here (dockActionDeviceId), so no tab
-// ever shows an add action. On the web build /onboarding is the USB setup notice.
-function HomeAddBoardPage({
-  active,
-  finishes,
-  hasDock,
-  locked,
-  minHeight,
-  onAdd,
-  smallBoards,
-}: {
-  active: boolean;
-  finishes: boolean;
-  hasDock: boolean;
-  locked: boolean;
+/** What is seen of Home: the selected board's page on the stage, or "Add a board" in its place. */
+function HomeOnStage({ addsBoard, isAdding, minHeight, page, pages, smallBoards, stage }: {
+  addsBoard: { detail: string; label: string; name: string; onPress: () => void };
+  /** "Add a board" is selected. */
+  isAdding: boolean;
   minHeight: number;
-  onAdd: () => void;
+  /** The key of the page whose board is selected. */
+  page: string;
+  pages: HomePage[];
   smallBoards: ReactNode;
+  stage: Stage;
 }) {
-  const pageRef = useReachableOnlyWhen(active);
+  const shown = useOnStage(stage, page);
+  const add = isAdding ? addsBoard : undefined;
+  const hasAdd = pages.some(({ kind }) => kind === "add");
+  const words = useOnStageAll(stage, pages.map(({ key }) => key), (all) => JSON.stringify(all.map(({ home }) => ({ details: detailsOf(home), name: home.name }))));
   const { width } = useWindowDimensions();
   const wide = isWideWebLayout(width);
-  const contentWidth = Math.min(width, 520);
-  const side = homeSide(width, hasDock);
+  const addBoard = (
+    // On an iPhone the live board stands a little lower and smaller in its picture than this photo in the middle.
+    <View style={[wide ? null : { width: "100%", aspectRatio: 4 / 3, justifyContent: "center", paddingHorizontal: process.env.EXPO_OS === "ios" ? "5.79%" : "4%" }, process.env.EXPO_OS === "ios" ? { transform: [{ translateY: Math.min(width, 520) * 0.0396 }] } : null]}>
+      <BoardPhoto cells={startupMarkCells} palette={EMPTY_HOME_PALETTE} reflection={!wide} />
+    </View>
+  );
+  if (!shown) return add ? <HomeAddBoardPage {...add} minHeight={minHeight} smallBoards={smallBoards} /> : <View style={{ minHeight }} />;
+  const instead = add && { add, error: false, minHeight, name: add.name, note: null, recovery: false, state: "disabled" as const, subtitle: add.detail };
   return (
-    <View
-      ref={pageRef}
-      accessibilityElementsHidden={!active}
-      importantForAccessibility={active ? "auto" : "no-hide-descendants"}
-      style={wide ? { minHeight, width: "100%", maxWidth: 520, alignSelf: "center" } : { minHeight }}
-    >
-      {wide ? null : (
-      <View style={{ paddingHorizontal: side, flexDirection: "row", alignItems: "center", minHeight: 44 }}>
-        <Image
-          source={require("../../assets/branding/logos/ao_white_h.png")}
-          resizeMode="contain"
-          style={
-            hasDock
-              ? { width: Math.min(width * 0.29, 122), height: 31 }
-              : { width: Math.min(112, contentWidth * 0.27), height: 28 }
-          }
-        />
+    <AccentProvider color={shown.accent}>
+      <HomeDesign {...shown.home} {...instead} words={[...JSON.parse(words), ...(hasAdd ? [{ details: [addsBoard.detail], name: addsBoard.name }] : [])]} board={<Boards addBoard={addBoard} air={wide ? 80 : 0} pages={pages} stage={stage} />} boards={smallBoards} />
+    </AccentProvider>
+  );
+}
+
+// Behind the last small board while there are two or more boards and fewer than MAX_OWNED_BOARDS, and alone while only a
+// setup is to be finished. Its button lives in the page only: the dock shows no action here (dockActionDeviceId), so no
+// tab ever shows an add action. On the web build /onboarding is the USB setup notice.
+function HomeAddBoardPage({ detail, label, minHeight, name, onPress, smallBoards }: { detail: string; label: string; minHeight: number; name: string; onPress: () => void; smallBoards: ReactNode }) {
+  const { width } = useWindowDimensions();
+  const side = homeSide(width, usesDock(width));
+  return (
+    <View style={{ minHeight, width: "100%", maxWidth: 520, alignSelf: "center", justifyContent: "center", paddingHorizontal: side, gap: 28 }}>
+      <View style={{ gap: 16 }}>
+        <BoardPhoto cells={startupMarkCells} palette={EMPTY_HOME_PALETTE} reflection={!smallBoards} />
+        {smallBoards ? <View style={{ marginHorizontal: -side }}>{smallBoards}</View> : null}
       </View>
-      )}
-      <View style={{ flex: 1, justifyContent: "center", paddingHorizontal: side, gap: 28 }}>
-        <View style={{ gap: 16 }}>
-          <BoardPhoto cells={startupMarkCells} palette={EMPTY_HOME_PALETTE} reflection={!smallBoards} />
-          {smallBoards ? <View style={{ marginHorizontal: -side }}>{smallBoards}</View> : null}
-        </View>
-        <View style={{ gap: 6 }}>
-          <Text
-            accessibilityRole="header"
-            style={{ color: theme.colors.textPrimary, fontSize: 34, letterSpacing: -1.1, fontWeight: "600" }}
-          >
-            {finishes ? "Finish your setup" : "Add a board"}
-          </Text>
-          <Text style={{ color: theme.colors.textSecondary, fontSize: 17, lineHeight: 23 }}>
-            {finishes ? "The board is in your account. Finish its setup to start using it." : "Each board keeps its own habit."}
-          </Text>
-        </View>
-        <Button disabled={locked} label={finishes ? "Finish setup" : "Set up a board"} onPress={onAdd} />
+      <View style={{ gap: 6 }}>
+        <Text accessibilityRole="header" style={{ color: theme.colors.textPrimary, fontSize: 34, letterSpacing: -1.1, fontWeight: "600" }}>
+          {name}
+        </Text>
+        <Text style={{ color: theme.colors.textSecondary, fontSize: 17, lineHeight: 23 }}>{detail}</Text>
       </View>
+      <Button label={label} onPress={onPress} />
     </View>
   );
 }

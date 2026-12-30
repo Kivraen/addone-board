@@ -46,6 +46,15 @@ int32_t storyShare(const uint8_t* piece, uint32_t elapsedMs, int minute, int lef
   return seconds * kWhole / (seconds + left * 60 + 1);
 }
 
+uint32_t runMs(const uint8_t* piece) {
+  return (piece[4] & kStory) ? 0 : (piece[2] | (piece[3] << 8)) * piece[1];
+}
+
+uint32_t firstRestMs(const uint8_t* piece) {
+  const uint32_t rest = ((piece[4] >> 1) & 31) * 2000;
+  return rest < kFirstRestMs ? rest : kFirstRestMs;
+}
+
 void draw(const uint8_t* piece, uint32_t elapsedMs, int32_t share, uint8_t* out) {
   const uint32_t ms = piece[2] | (piece[3] << 8);
   // It rests on its first picture, then moves once through all of them. The first rest is short.
@@ -115,6 +124,10 @@ void drawNumber(int number, uint32_t ms, const uint8_t* color, uint8_t* out) {
 void dissolve(const uint8_t* from, const uint8_t* to, int p, uint8_t* out) {
   begin(out);
   for (int i = 0; i < kLights; ++i) {
+    if (memcmp(from + i * 3, to + i * 3, 3) == 0) {
+      memcpy(out + i * 3, to + i * 3, 3);
+      continue;
+    }
     const int wait = dice(i) * 12 / 5;
     const int q = part(p, wait, wait + 410);
     put(i / kDrawCols, i % kDrawCols, (q < 512 ? from : to) + i * 3, q < 512 ? 256 - q / 2 : (q - 512) / 2);

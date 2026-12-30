@@ -98,7 +98,8 @@ constexpr uint8_t kI2cSclPin = 22;
 constexpr uint32_t kI2cClockHz = 100000;
 
 constexpr bool kFriendCelebrationDailyDedupeEnabled = false;
-constexpr unsigned long kFriendCelebrationStableMs = 5000;
+// So long a press can be taken back before friends see it.
+constexpr unsigned long kFriendCelebrationStableMs = 2000;
 constexpr unsigned long kFriendCelebrationEmitWindowMs = 60000;
 constexpr unsigned long kFriendCelebrationMinDissolveMs = 1800;
 constexpr unsigned long kFriendCelebrationMaxDissolveMs = 16800;

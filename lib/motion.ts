@@ -13,6 +13,8 @@ export const MOTION = {
   fade: 180,
   /** Something changes its shape or its size, or makes room. */
   move: 260,
+  /** Home goes to another board: the board slides, numbers count and plots take their new shape, all together. */
+  reshape: 480,
   /** Something that arrives by itself, without a tap: nobody waits for it, so it comes softly. */
   arrive: 450,
   /** What takes less time than this shows no spinner. */

@@ -17,6 +17,7 @@
 #include "board_page.h"
 #include "cloud_client.h"
 #include "local_update_flash.h"
+#include "nudge.h"
 #include "cloud_poll.h"
 #include "cloud_timing.h"
 #include "day_log.h"
@@ -261,17 +262,26 @@ private:
   struct ArtReport {
     AfterCheckin::Settings settings;
     int32_t playingS;  // -1: nothing plays
+    Nudge::State nudge;
   };
   ArtReport artReport_() const;
-  static void describeArt_(const ArtReport& art, JsonObject out);
+  static void describeArt_(const ArtReport& art, JsonObject settings);
   bool applyArtCommand_(const String& payloadJson, String& failureReason);
   bool startAfterCheckin_(int8_t successBefore);
   bool startArt_(uint8_t animation, bool checkIn);
   void showArtNow_();
   bool isTodayDone_() const;
-  bool playArt_(const AfterCheckin::Settings& settings, uint8_t animation, uint32_t artMs, bool trial, bool checkIn);
+  bool playArt_(const AfterCheckin::Settings& settings, uint8_t animation, uint32_t artMs, bool trial, bool checkIn,
+                bool once = false);
   void drawArt_(uint32_t ms, BoardFrame& out);
   void endArt_();
+  // A friend's nudge. All but applyNudge_ and loadNudge_ need stateMutex_ held.
+  void loadNudge_();
+  bool applyNudge_(JsonVariantConst wanted, String& failureReason);
+  // A caller that raises the revision itself says so.
+  void setNudge_(const Nudge::State& nudge, bool raiseRevision = true);
+  void endNudgeWhenOver_(const tm& logicalNow);
+  bool flashMustWait_() const;
   void tickSetupRecovery_();
   void tickTracking_();
   void tickTimeInvalid_();
@@ -302,6 +312,8 @@ private:
   bool artResumes_ = false;                // a try-out plays over today's art, which then comes back
   uint32_t artSinceMs_ = 0;                // when today's art began, try-outs or not
   bool artHour12_ = false;
+  Nudge::State nudge_{};
+  Nudge::Pulse nudgePulse_{};
   TimeService timeService_{};
   // Each fills itself; "{}" here would write that out one by one.
   IncomingCommand incomingCommands_[kIncomingCommandQueueSize];

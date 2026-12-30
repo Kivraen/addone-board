@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import * as Clipboard from "expo-clipboard";
 import { type Href, useRouter } from "expo-router";
 import { Share, Text, useWindowDimensions, View } from "react-native";
@@ -17,7 +18,7 @@ import { useSocialProfile } from "@/hooks/use-social-profile";
 import { useWaitingUpdates } from "@/hooks/use-waiting-updates";
 import { personShareLink } from "@/lib/community/links";
 import { SETTINGS_PATH } from "@/lib/device-routes";
-import { askFirst, showToast } from "@/lib/dialog";
+import { askFirst, showToast, untilSheetLeft } from "@/lib/dialog";
 import { friendColorName } from "@/lib/friend-color";
 import { triggerNavigationHaptic } from "@/lib/haptics";
 import { failures } from "@/lib/observability";
@@ -38,6 +39,8 @@ export function ProfileTabContent({ bottomInset = theme.layout.tabScrollBottom }
   const { isLoading: isLoadingCommunity, me: communityMe } = useCommunityMe();
   const myColor = useMyColor();
   const updates = useWaitingUpdates();
+
+  const isSigningOut = useRef(false);
 
   const joined = Boolean(communityMe?.available && communityMe.joined);
   const previewUsername = profile.username ?? "";
@@ -63,22 +66,18 @@ export function ProfileTabContent({ bottomInset = theme.layout.tabScrollBottom }
     await Share.share(process.env.EXPO_OS === "ios" ? { url: link } : { message: link }).catch((error) => failures.note(error, "share"));
   }
 
-  function handleExitPreview() {
-    void exitReviewerPreview().then(() => {
-      router.replace("/sign-in");
-    });
-  }
-
-  function handleSignOut() {
-    void signOut().then(() => {
-      router.replace("/sign-in");
-    });
-  }
+  // Signing out and leaving the sample open no page here: app/(app)/_layout.tsx goes to the sign-in
+  // page by itself. Going there from here as well showed that page twice.
 
   function confirmSignOut() {
+    if (isSigningOut.current) return;
     triggerNavigationHaptic();
     void askFirst({ title: "Sign out?", body: "Your boards keep working. Sign in again to see them here.", confirm: "Sign out" }).then((yes) => {
-      if (yes) handleSignOut();
+      if (!yes || isSigningOut.current) return;
+      isSigningOut.current = true;
+      // Once the question has left: iOS opens no page before that, and Profile would go blank meanwhile.
+      // Not stopped when Profile goes away: the answer was yes.
+      setTimeout(() => void signOut().finally(() => (isSigningOut.current = false)), untilSheetLeft());
     });
   }
 
@@ -138,7 +137,7 @@ export function ProfileTabContent({ bottomInset = theme.layout.tabScrollBottom }
 
       {isReviewerPreview || mode === "cloud" ? (
         <SettingsGroup title="Account">
-          {isReviewerPreview ? <SettingsRow onPress={handleExitPreview} plain title="Leave the sample" /> : null}
+          {isReviewerPreview ? <SettingsRow onPress={() => void exitReviewerPreview()} plain title="Leave the sample" /> : null}
           {mode === "cloud" ? <SettingsRow onPress={confirmSignOut} plain title="Sign out" /> : null}
           {mode === "cloud" ? <SettingsRow destructive onPress={() => router.push("/account-deletion")} title="Delete account" /> : null}
         </SettingsGroup>

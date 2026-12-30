@@ -14,7 +14,7 @@
     "firmware/src/clock_keeper.h": "8c77bcb8a9201e862f02fb7e53edd9c5c29a96f4796de4352d1e1dfb9f97439a",
     "firmware/src/cloud_client.cpp": "6e6be7965d15ba4cb150677064b3dd7da2db969a05ad9b9dc0cb7439d7890165",
     "firmware/src/cloud_client.h": "edb9fa4ec7ec3055cf2cfc0a6f4b10effb19099fb9a14b1c3bb73aff9ac9da10",
-    "firmware/src/cloud_poll.h": "e913d8de4fa334b8d28713fd84caaf456fb20f5b3b2d5d7278c229a3971cadea",
+    "firmware/src/cloud_poll.h": "fd86b0e69df02d8681e756b7c758690bc6666d5d46eaf0c101d219c8d7fb71cf",
     "firmware/src/cloud_timing.h": "b6818580d8b29c4445fcac253af83ff5e5907c7ba61df2e9506e75d87ca49c91",
     "firmware/src/day_log.cpp": "b0982af471de23e8f3cb4ab9d88df4eda904cb547612d056c2d22f4d9cf5e87c",
     "firmware/src/day_log.h": "0087eb516ca2b4e63fbff2974fd550a34a9bdf2ca9c4fabb84c93874733e0544",
@@ -69,10 +69,10 @@
       "DeviceSettingsSyncPayload::read": "9740669b8ef591eba3813f2b5b6205e01725c3f5f9d9d0114d645add00b71273"
     },
     "firmware/src/firmware_app.cpp": {
-      "FirmwareApp::applyCloudCommand_": "6a4f617693a39da9d54afbdaaa80ecab41fdf321b4ce9ecae8b0f8e192c257b1",
+      "FirmwareApp::applyCloudCommand_": "1c66d8a7db8c737e65dac7f196f7b7f0c5a468e9f7cca64dff194fe633778685",
       "FirmwareApp::applyProvisioningOutcome_": "e19cbe0de13d7fce7869fc28f21a097dc3d407c43b2aab2aa2504a85710372f3",
-      "FirmwareApp::copyRuntimeSnapshotPayload_": "4a646d85b0c6317d8c45b1a4180c8aef47cc6787c573ab2efc10670d1a2f2889",
-      "FirmwareApp::dequeueIncomingCommand_": "03a468ad1a249ea0a34bf572b328f61c9aff5b92415a27b0dd5e409b0c719218",
+      "FirmwareApp::copyRuntimeSnapshotPayload_": "1b9ae5ed3c18aab75de85660f0e8a21be2a2cd3903b8bdd7b98dc2a2e802ab90",
+      "FirmwareApp::dequeueIncomingCommand_": "f019eae5b4b9a950f240e3d92bdf19076cffeabbde2e34189f1c62269984e3fa",
       "FirmwareApp::dequeuePendingAck_": "9e151289dc76f35271ffa7e514516d1fa00fbbe3cc369635476800c0dbaafd78",
       "FirmwareApp::drainIncomingCommands_": "a1b8e6c16b8e2a7731362312159d367c6cd26845c30ae0350c7a89a778245748",
       "FirmwareApp::enqueueIncomingCommand_": "a5e9722c1bc5bde32be87bc6aab501c4f734d397761271dba78811b8d94efaec",
@@ -93,7 +93,7 @@
       "FirmwareApp::updateFriendCelebrationSenderStateLocked_": "359db385787d03342f18084af3537cb0087aa51431fbba77bd50ed1579b4e4ee",
       "buildBoardDaysJson": "cb2e9c80663ca3e308224a9d91928138a97cf896a3347242e2fcd143c31dcf0e",
       "buildRecipeMembersJson": "de56826be1299eb26233cc6bd78ed468fd03d4a6c1254997f4e80729bc4d733c",
-      "buildSettingsJson": "fa357583e64781ad43dcd11c2073d2a57b13183933405efcdc69024c723b0041",
+      "buildSettingsJson": "c3ca66bc2ad46380a61d4d7d6e0b501e3370db1258a850ddcce4da807b19e34e",
       "buildWeekTargetsJson": "cdbd6de8a841ef7b564b0dd79fcf8bd5c8d69917caed0df995d566a7dc8f7bda",
       "parseDayLogObject": "8f9d90751a2b3d3bc1fd5a4db696764cd7d8c6d4b376f200b65d0fe61a6f3825",
       "parseWeekDateString": "a6140dc010c9436ae799549adf416baea30cadea5f06147e63589952ec6d48d5"

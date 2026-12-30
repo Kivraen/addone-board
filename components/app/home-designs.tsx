@@ -41,6 +41,10 @@ export type HomeDesignProps = {
   /** The cheers this board got. */
   cheersBadge?: ReactNode;
   minHeight: number;
+  /** The names and the lines under them of all my boards. Without it: only this one's. */
+  words?: { details: string[]; name: string }[];
+  /** On "Add a board": what is about one board gives way to this button. */
+  add?: { label: string; onPress: () => void };
   /** The check-in button on the page itself: a computer, where there is no bar to hold it. */
   action?: ReactNode;
 };

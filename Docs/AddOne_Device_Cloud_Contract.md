@@ -589,6 +589,7 @@ After a check-in a board can play an animation, then show art, a clock or the nu
 | `hour12` | `true` for a 12-hour clock |
 | `piece`, `data` | a name (up to 32 of `a-z 0-9 - _`) and the pictures, always together |
 | `try` | `true`: plays this for 10 seconds and keeps nothing |
+| `once` | `true`, with `try` and `data`, from firmware 2.3.0: the pictures run through once, without the rest at the start, and the board goes straight back to what it showed. At most 10 seconds; a story ignores it. With today done, a press within 1.5 seconds after its end changes nothing. Older firmware ignores the field |
 | `stop` | `true`, alone: ends what plays now |
 | `expires_at` | set by the server on `try` and `stop`, 60 seconds ahead |
 

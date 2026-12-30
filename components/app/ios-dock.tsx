@@ -12,6 +12,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Appear } from "@/components/ui/appear";
 import { Icon } from "@/components/ui/icon";
+import { useSoft } from "@/components/ui/soft";
 import { Swap } from "@/components/ui/swap";
 import { theme } from "@/constants/theme";
 import { useAccent } from "@/hooks/use-accent";
@@ -286,6 +287,8 @@ type DockActionProps = {
   /** Today is done: said also while it can't be undone. */
   doneToday: boolean;
   habit: string;
+  /** It gives way, and the tabs move into the middle. */
+  isAway: boolean;
   locked: boolean;
   onPress: () => void;
 };
@@ -299,12 +302,16 @@ export function DockAction(props: DockActionProps) {
 }
 
 // Keep animation ownership inside the mounted host, including during Fast Refresh.
-function DockButton({ state, doneToday, habit, locked, onPress }: DockActionProps) {
+function DockButton({ state, doneToday, habit, isAway, locked, onPress }: DockActionProps) {
   const { width } = useWindowDimensions();
+  const space = width < 380 ? 9 : 13;
+  const wide = width < 380 ? 106 : 122;
+  const here = useSoft(isAway ? 0 : 1);
+  const place = useAnimatedStyle(() => ({ opacity: here.value, width: (space + wide) * here.value }));
   const accent = useAccent();
   const done = state === "done";
   const busy = state === "applying";
-  const disabled = locked || busy || state === "disabled";
+  const disabled = isAway || locked || busy || state === "disabled";
   const color = disabled ? "#C0C2C4" : done ? accent : "#141516";
   const reduced = useReducedMotion();
   const depth = useSharedValue(0);
@@ -321,6 +328,7 @@ function DockButton({ state, doneToday, habit, locked, onPress }: DockActionProp
   }, [lit, ready, reduced]);
   const title = busy ? "Saving" : done ? "Undo" : state === "disabled" && doneToday ? "Done" : "Check in";
   return (
+    <Animated.View accessibilityElementsHidden={isAway} aria-hidden={isAway || undefined} importantForAccessibility={isAway ? "no-hide-descendants" : "auto"} pointerEvents={isAway ? "none" : "auto"} style={place}>
     <Pressable
       disabled={disabled}
       onPress={onPress}
@@ -334,12 +342,12 @@ function DockButton({ state, doneToday, habit, locked, onPress }: DockActionProp
       onPressOut={() => {
         depth.value = withTiming(0, timing(MOTION.pressOut, reduced));
       }}
-      style={{ height: dockHeight, justifyContent: "center", marginLeft: width < 380 ? 9 : 13 }}
+      style={{ height: dockHeight, justifyContent: "center", marginLeft: space, width: wide }}
     >
       <Animated.View
         style={[
           {
-            width: width < 380 ? 106 : 122,
+            width: wide,
             // Compensate for the light face against the recessed menu.
             height: dockHeight - 4,
             borderRadius: dockCorner - 2,
@@ -374,6 +382,7 @@ function DockButton({ state, doneToday, habit, locked, onPress }: DockActionProp
         </Swap>
       </Animated.View>
     </Pressable>
+    </Animated.View>
   );
 }
 

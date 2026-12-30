@@ -139,10 +139,15 @@ export function drawNumber(value: number, ms: number, color: Rgb): Frame {
   return out;
 }
 
-/** From one picture to another, light by light; p runs from 0 to 1024. */
+/** From one picture to another, light by light; p runs from 0 to 1024. A light that is the same in both stays as it is. */
 export function dissolve(from: Frame, to: Frame, p: number): Frame {
   const out = newFrame();
   for (let i = 0; i < LIGHTS; i += 1) {
+    const at = i * 3;
+    if (from[at] === to[at] && from[at + 1] === to[at + 1] && from[at + 2] === to[at + 2]) {
+      out.set(to.subarray(at, at + 3), at);
+      continue;
+    }
     const wait = div(dice(i) * 12, 5);
     const q = part(p, wait, wait + 410);
     const source = q < 512 ? from : to;

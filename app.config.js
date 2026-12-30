@@ -80,7 +80,7 @@ module.exports = {
     name: variantConfig.name,
     slug: "addone-app",
     scheme: variantConfig.scheme,
-    version: "2.9.0",
+    version: "2.9.1",
     orientation: "default",
     userInterfaceStyle: "dark",
     icon: "./assets/branding/app-icon-rounded.png",

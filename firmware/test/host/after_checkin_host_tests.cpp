@@ -2,10 +2,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 
 #include "after_checkin.h"
 #include "board_art.h"
 #include "board_draw.h"
+#include "nudge.h"
 
 #define CHECK(what)                                                  \
   do {                                                               \
@@ -64,7 +66,20 @@ static void phases() {
   CHECK(player.phase(start + 1900 + kLookMs + kTurnMs + 60000, since) == Phase::Back && since == 60000);
   CHECK(player.start(kNoAnimation, Piece, 60000, 1, false, true, 0));
   CHECK(player.phase(0, since) == Phase::Look);
-  CHECK(player.start(CheckinAnimation::Pulse, Nothing, 60000, 1, false, true, 0));
+  // Once: over with its last picture.
+  CHECK(player.start(kNoAnimation, Piece, 2720, 1, true, false, start, true) && player.once());
+  CHECK(player.phase(start + 2719, since) == Phase::Art && player.phase(start + 2720, since) == Phase::Over);
+  // A press just after it does not take today back.
+  CHECK(!player.cheerJustEnded(start));
+  player.clear(start + 2720);
+  CHECK(player.cheerJustEnded(start + 4219) && !player.cheerJustEnded(start + 4220));
+  // The same when today's art comes back after it; the end of the art itself asks for nothing.
+  CHECK(player.start(kNoAnimation, Piece, 2720, 1, true, false, 100000, true));
+  CHECK(player.start(kNoAnimation, Piece, 60000, 1, false, false, 102720));
+  CHECK(player.cheerJustEnded(104219) && !player.cheerJustEnded(104220));
+  player.clear(110000);
+  CHECK(!player.cheerJustEnded(110001));
+  CHECK(player.start(CheckinAnimation::Pulse, Nothing, 60000, 1, false, true, 0) && !player.once());
   CHECK(player.phase(1900, since) == Phase::Over);
 }
 
@@ -87,6 +102,22 @@ static void pieces() {
   piece[2] = 39;
   CHECK(!BoardArt::valid(piece, length));
   piece[2] = 100;
+  CHECK(BoardArt::runMs(piece) == 200 && BoardArt::firstRestMs(piece) == 0);
+  for (const uint8_t rests : {1, 5}) {
+    // Started after its first rest, a piece shows its first picture, then its second.
+    piece[4] = rests << 1;
+    piece[8] = 200;                                 // color 1
+    piece[53] = 0x10;                               // the first light, in the first picture only
+    uint8_t out[504];
+    CHECK(BoardArt::firstRestMs(piece) == 2000);
+    BoardArt::draw(piece, 2000 + 99, 0, out);
+    CHECK(out[0] == 200);
+    BoardArt::draw(piece, 2000 + 100, 0, out);
+    CHECK(out[0] == 0);
+  }
+  piece[4] = 128;
+  CHECK(BoardArt::runMs(piece) == 0);
+  piece[4] = piece[8] = piece[53] = 0;
   piece[5] = 1;  // the first color is always off
   CHECK(!BoardArt::valid(piece, length));
 }
@@ -118,7 +149,125 @@ static void drawing() {
   }
 }
 
+static void nudges() {
+  CHECK(Nudge::parseUtc("1970-01-01T00:00:00Z") == -1);  // no board is that old
+  CHECK(Nudge::parseUtc("2026-12-29T08:00:00Z") == 1798531200);
+  CHECK(Nudge::parseUtc("2028-02-29T23:59:59Z") == 1835481599);
+  for (const char* bad : {"", "2026-12-29", "2026-12-29T08:00:00.000Z", "2026-12-29T08:00:00+00:00", "2026-13-29T08:00:00Z",
+                          "2026-12-29 08:00:00Z", "2026-12-2xT08:00:00Z"}) {
+    CHECK(Nudge::parseUtc(bad) == -1);
+  }
+  Nudge::State state;
+  CHECK(!Nudge::isOver(state, 5, true, 0));
+  state.phase = Nudge::Blinks;
+  state.day = 5;
+  strcpy(state.until, "2026-12-29T08:00:00Z");
+  CHECK(!Nudge::isOver(state, 5, false, 1798531199));
+  CHECK(Nudge::isOver(state, 5, false, 1798531200));
+  CHECK(Nudge::isOver(state, 5, true, 1798531199));
+  CHECK(Nudge::isOver(state, 6, false, 1798531199));
+  // The press that stopped it is remembered all day, also once the day is recorded.
+  state.phase = Nudge::Stopped;
+  CHECK(!Nudge::isOver(state, 5, true, 1798531200) && Nudge::isOver(state, 6, false, 1798531199));
+
+  CHECK(Nudge::validId("a-B_9") && !Nudge::validId("") && !Nudge::validId("a b"));
+  CHECK(Nudge::parseColor("ff3296", state.colors[0]) && state.colors[0][0] == 255 && state.colors[0][1] == 0x32 &&
+        state.colors[0][2] == 0x96);
+  CHECK(Nudge::parseColor("00FF00", state.colors[1]) && !Nudge::parseColor("0ff", state.colors[2]) &&
+        !Nudge::parseColor("00gg00", state.colors[2]));
+  state.count = 2;
+  for (int beat : {500, 600, 2800, 10000}) {
+    state.beatMs = beat;
+    uint8_t out[3], before[3];
+    Nudge::draw(state, 0, before);
+    CHECK(before[0] <= 2 && before[1] <= 2 && before[2] <= 2);
+    Nudge::draw(state, beat * 2 / 5, out);
+    CHECK(out[0] >= 250 && out[1] <= 0x32);
+    Nudge::draw(state, beat + beat * 2 / 5, out);
+    CHECK(out[1] >= 250 && out[0] == 0);
+    // Soft: no jump in a hundredth of a second, not even where the color changes.
+    for (int ms = 10; ms <= beat * 2; ms += 10) {
+      Nudge::draw(state, ms, out);
+      for (int i = 0; i < 3; ++i) CHECK(abs(out[i] - before[i]) <= 28);
+      memcpy(before, out, 3);
+    }
+  }
+
+  // The same nudge again: other colors, pace or end while it blinks, nothing after the press.
+  Nudge::State has;
+  has.phase = Nudge::Blinks;
+  has.count = 2;
+  has.beatMs = 1500;
+  has.colors[0][0] = has.colors[1][1] = 255;
+  strcpy(has.until, "2026-12-29T08:00:00Z");
+  strcpy(has.id, "n1");
+  Nudge::State sent = has;
+  const Nudge::State none;
+  CHECK(!Nudge::changes(has, sent) && Nudge::changes(none, sent) && Nudge::changes(has, none) && !Nudge::changes(none, none));
+  sent.count = 1;
+  memset(sent.colors[1], 0, 3);
+  CHECK(Nudge::changes(has, sent));
+  sent = has;
+  sent.colors[1][2] = 9;
+  CHECK(Nudge::changes(has, sent));
+  sent = has;
+  sent.beatMs = 3000;
+  CHECK(Nudge::changes(has, sent));
+  sent = has;
+  strcpy(sent.until, "2026-12-29T09:00:00Z");
+  CHECK(Nudge::changes(has, sent));
+  has.phase = Nudge::Stopped;
+  CHECK(!Nudge::changes(has, sent) && Nudge::changes(has, none));
+  strcpy(sent.id, "n2");
+  CHECK(Nudge::changes(has, sent));
+  sent.id[0] = 0;
+  CHECK(Nudge::changes(has, sent));
+
+  // Nudges, ends and new ones in a hurry, at the fastest pace: never three peaks within a second.
+  state.phase = Nudge::Blinks;
+  state.count = 1;
+  state.beatMs = 500;
+  Nudge::State off;
+  Nudge::Pulse pulse;
+  const uint32_t start = 4294967295u - 5000;  // and over the end of the counter
+  uint32_t peaks[400];
+  int count = 0, last = 0;
+  bool rising = false;
+  for (uint32_t ms = 0; ms < 20000; ms += 10) {
+    if (ms % 170 == 0) pulse.set(ms % 340 == 0 ? state : ms % 1020 == 170 ? off : state, start + ms);
+    uint8_t out[3];
+    pulse.draw(start + ms, out);
+    if (out[0] > last) rising = true;
+    if (out[0] < last && rising && last > 60) peaks[count++] = ms;
+    if (out[0] < last) rising = false;
+    last = out[0];
+    if (count > 2) CHECK(peaks[count - 1] - peaks[count - 3] >= 900);
+  }
+  CHECK(count > 10);
+
+  // Seen only after a while in sight; the time under a flash doesn't count.
+  Nudge::Pulse look;
+  uint8_t out[3];
+  look.set(state, 1000);
+  for (uint32_t ms = 1000; ms <= 2000; ms += 10) look.draw(ms, out);
+  CHECK(!look.seen());
+  look.draw(30000, out);
+  CHECK(!look.seen());
+  for (uint32_t ms = 30000; ms <= 30600; ms += 10) look.draw(ms, out);
+  CHECK(look.seen());
+  CHECK(!look.justEnded(30600));
+  look.set(off, 40000);
+  CHECK(look.justEnded(40999) && !look.justEnded(41000));
+  look.draw(40010, out);
+  CHECK(out[0] == 0);
+  look.set(state, 50000);
+  CHECK(!look.seen());
+  look.set(off, 50100);
+  CHECK(!look.justEnded(50200));  // nobody saw that one
+}
+
 int main() {
+  nudges();
   levels();
   choices();
   phases();

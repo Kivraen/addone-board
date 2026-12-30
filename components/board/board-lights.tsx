@@ -6,6 +6,7 @@ import { BoardPhoto } from "@/components/board/board-photo";
 import { DARK_CELLS, DARK_PALETTE } from "@/lib/board-art/dark-board";
 import type { Frame } from "@/lib/board-art/draw";
 import { BOARD_PHOTO_HEIGHT, BOARD_PHOTO_WIDTH, lightShape } from "@/lib/board-photo";
+import type { BoardPalette, PixelCellState } from "@/types/addone";
 
 export interface BoardLightsProps {
   /** The picture at a moment (Date.now()). Keep it the same function while nothing changes. */
@@ -59,6 +60,29 @@ export function Lights({ draw, moving = true, still = 0 }: Omit<BoardLightsProps
           </G>
         ))}
       </Svg>
+    </View>
+  );
+}
+
+export interface BoardWithLightsProps {
+  /** An animation or art in place of the days. */
+  art?: BoardLightsProps["draw"] | null;
+  cells: PixelCellState[][];
+  moving?: boolean;
+  palette: BoardPalette;
+  reflection?: boolean;
+}
+
+/** The board's days, or a picture in their place. The case stays the same one: made anew, it would be missing for a moment. */
+export function BoardWithLights({ art, cells, moving, palette, reflection = false }: BoardWithLightsProps) {
+  return (
+    <View pointerEvents="none">
+      <BoardPhoto cells={art ? DARK_CELLS : cells} palette={art ? DARK_PALETTE : palette} reflection={reflection} />
+      {art ? (
+        <View style={{ left: 0, position: "absolute", right: 0, top: 0 }}>
+          <Lights draw={art} moving={moving} />
+        </View>
+      ) : null}
     </View>
   );
 }

@@ -33,7 +33,7 @@ export function Count({ before, maxFontSizeMultiplier, n, style }: { before: num
         </Text>
       </View>
       <View style={{ width: 200, paddingLeft: before }}>
-        <Swap id={n} start>
+        <Swap id={n} soft start>
           <Text maxFontSizeMultiplier={maxFontSizeMultiplier} numberOfLines={1} style={style}>{text || " "}</Text>
         </Swap>
       </View>

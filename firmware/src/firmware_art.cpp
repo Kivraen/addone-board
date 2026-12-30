@@ -13,6 +13,8 @@ namespace {
 constexpr const char* kNamespace = "ao_art";
 constexpr const char* kChoiceKey = "choice";
 constexpr const char* kPieceKey = "piece";
+constexpr const char* kNudgeKey = "nudge";
+constexpr uint8_t kStateVersion = 1;  // of the nudge
 constexpr uint8_t kChoiceVersion = 1;
 // Storage is counted in entries of 32 bytes. This much stays free for the days and the Wi-Fi.
 constexpr size_t kEntriesKeptFree = 126;
@@ -72,16 +74,133 @@ void FirmwareApp::forgetArt_() {
     prefs.end();
   }
   artSettings_ = AfterCheckin::Settings{};
+  nudge_ = Nudge::State{};
+}
+
+void FirmwareApp::loadNudge_() {
+  Preferences prefs;
+  if (!prefs.begin(kNamespace, true)) return;
+  uint8_t stored[sizeof(Nudge::State) + 1];
+  if (prefs.getBytesLength(kNudgeKey) == sizeof(stored) &&
+      prefs.getBytes(kNudgeKey, stored, sizeof(stored)) == sizeof(stored) && stored[0] == kStateVersion) {
+    memcpy(&nudge_, stored + 1, sizeof(nudge_));
+    nudge_.until[sizeof(nudge_.until) - 1] = '\0';
+    nudge_.id[sizeof(nudge_.id) - 1] = '\0';
+    if (nudge_.count > Nudge::kMaxColors || nudge_.phase > Nudge::Stopped) nudge_ = Nudge::State{};
+    nudgePulse_.set(nudge_, millis());
+  }
+  prefs.end();
+}
+
+// Kept, so that a restart neither ends it nor brings a stopped one back. If the storage refuses it, it
+// still blinks, until the next restart.
+void FirmwareApp::setNudge_(const Nudge::State& nudge, bool raiseRevision) {
+  nudge_ = nudge;
+  nudgePulse_.set(nudge_, millis());
+  Preferences prefs;
+  if (prefs.begin(kNamespace, false)) {
+    if (nudge.phase == Nudge::Off) {
+      prefs.remove(kNudgeKey);
+    } else if (roomFor(sizeof(nudge) + 1)) {
+      uint8_t stored[sizeof(nudge) + 1];
+      stored[0] = kStateVersion;
+      memcpy(stored + 1, &nudge, sizeof(nudge));
+      if (prefs.putBytes(kNudgeKey, stored, sizeof(stored)) != sizeof(stored)) prefs.remove(kNudgeKey);
+    } else {
+      prefs.remove(kNudgeKey);
+    }
+    prefs.end();
+  }
+  Serial.printf("Nudge: %s\n", nudge.phase == Nudge::Blinks ? "blinks" : nudge.phase == Nudge::Stopped ? "stopped" : "off");
+  // A new revision, so that an upload under way doesn't pass for this one.
+  if (raiseRevision) habitTracker_.bumpRevisionForSettings();
+  markRuntimeSnapshotDirty_();
+}
+
+void FirmwareApp::endNudgeWhenOver_(const tm& logicalNow) {
+  if (nudge_.phase != Nudge::Off && Nudge::isOver(nudge_, HabitTracker::dayNumber(logicalNow),
+                                                  habitTracker_.isDoneOn(logicalNow), timeService_.currentUtc())) {
+    setNudge_(Nudge::State{});
+  }
+}
+
+// {"until","colors","beat_ms","id"}, or false to end it.
+bool FirmwareApp::applyNudge_(JsonVariantConst wanted, String& failureReason) {
+  Nudge::State nudge{};
+  tm logicalNow{};
+  if (!wanted.is<JsonObjectConst>()) {
+    if (!wanted.is<bool>() || wanted.as<bool>()) {
+      failureReason = "Nudge payload is invalid.";
+      return false;
+    }
+  } else {
+    const char* until = wanted["until"] | "";
+    const char* id = wanted["id"] | "";
+    const int64_t end = Nudge::parseUtc(until);
+    const int beatMs = wanted["beat_ms"] | 0;
+    JsonArrayConst colors = wanted["colors"];
+    bool valid = end >= 0 && beatMs > 0 && (!id[0] || Nudge::validId(id)) && colors.size() >= 1 && colors.size() <= Nudge::kMaxColors;
+    for (JsonVariantConst color : colors) {
+      if (valid) valid = Nudge::parseColor(color | "", nudge.colors[nudge.count++]);
+    }
+    if (!valid) {
+      failureReason = "Nudge payload is invalid.";
+      return false;
+    }
+    if (!hasAuthoritativeTime_() || !timeService_.nowLogical(logicalNow)) {
+      failureReason = "Nudge unavailable because device time is unavailable.";
+      return false;
+    }
+    if (end - timeService_.currentUtc() <= Nudge::kReserveS) {
+      failureReason = "Too late for this nudge.";
+      return false;
+    }
+    nudge.phase = Nudge::Blinks;
+    nudge.beatMs = constrain(beatMs, Nudge::kMinBeatMs, Nudge::kMaxBeatMs);
+    nudge.day = HabitTracker::dayNumber(logicalNow);
+    strlcpy(nudge.until, until, sizeof(nudge.until));
+    strlcpy(nudge.id, id, sizeof(nudge.id));
+  }
+  if (stateMutex_ && xSemaphoreTake(stateMutex_, pdMS_TO_TICKS(25)) != pdTRUE) {
+    failureReason = "Device state busy.";
+    return false;
+  }
+  bool done = false;
+  if (nudge.phase == Nudge::Blinks) {
+    endNudgeWhenOver_(logicalNow);
+    done = habitTracker_.isDoneOn(logicalNow);
+  }
+  if (!done && Nudge::changes(nudge_, nudge)) setNudge_(nudge);
+  if (stateMutex_) xSemaphoreGive(stateMutex_);
+  if (done) failureReason = "Today is already done.";
+  return !done;
+}
+
+// A friend's flash that comes while another one, a celebration or a try-out plays has its turn after it.
+bool FirmwareApp::flashMustWait_() const {
+  uint32_t since = 0;
+  return state_ == FirmwareState::FriendCelebration ||
+         (state_ == FirmwareState::Reward &&
+          (artPlayer_.trial() || artPlayer_.phase(millis(), since) != AfterCheckin::Phase::Art));
 }
 
 FirmwareApp::ArtReport FirmwareApp::artReport_() const {
   // Since when it plays lets an app that wakes up later join in, or see that it is over. Art for a
   // while counts from its last start, art until the next day from the first, as a story does.
   const bool plays = artPlayer_.active() && !artPlayer_.trial();
-  return {artSettings_, plays ? static_cast<int32_t>((artSettings_.minutes ? artPlayer_.playedMs(millis()) : millis() - artSinceMs_) / 1000) : -1};
+  return {artSettings_, plays ? static_cast<int32_t>((artSettings_.minutes ? artPlayer_.playedMs(millis()) : millis() - artSinceMs_) / 1000) : -1, nudge_};
 }
 
-void FirmwareApp::describeArt_(const ArtReport& art, JsonObject out) {
+void FirmwareApp::describeArt_(const ArtReport& art, JsonObject settings) {
+  if (art.nudge.phase == Nudge::Blinks) {
+    JsonObject nudge = settings.createNestedObject("nudge");
+    nudge["until"] = art.nudge.until;
+    if (art.nudge.id[0]) nudge["id"] = art.nudge.id;
+  } else if (art.nudge.phase == Nudge::Stopped) {
+    settings["nudge_stopped"] = true;
+    if (art.nudge.id[0]) settings["nudge_id"] = art.nudge.id;
+  }
+  JsonObject out = settings.createNestedObject("art");
   out["show"] = kShowNames[art.settings.show < AfterCheckin::kShows ? art.settings.show : 0];
   out["minutes"] = art.settings.minutes;
   for (uint8_t level = 0; level < 3; ++level) out[kLevelNames[level]] = art.settings.press[level];
@@ -91,7 +210,7 @@ void FirmwareApp::describeArt_(const ArtReport& art, JsonObject out) {
 }
 
 // {"show","minutes","day","goal","extra","hour12","piece","data","try","stop",
-// "expires_at"}, each one optional. "try" plays it now, for a moment, and keeps nothing. "stop" only
+// "expires_at"}, each one optional, or {"nudge"} alone. "try" plays it now, for a moment, and keeps nothing. "stop" only
 // ends what plays. Neither means anything hours later, so both come with "expires_at".
 bool FirmwareApp::applyArtCommand_(const String& payloadJson, String& failureReason) {
   DynamicJsonDocument doc(payloadJson.length() + 1024);
@@ -100,6 +219,7 @@ bool FirmwareApp::applyArtCommand_(const String& payloadJson, String& failureRea
     return false;
   }
   JsonObjectConst payload = doc.as<JsonObjectConst>();
+  if (!payload["nudge"].isNull()) return applyNudge_(payload["nudge"], failureReason);
   const String expiresAt = payload["expires_at"] | "";
   const String now = timeService_.currentUtcIsoTimestamp();
   if (!expiresAt.isEmpty() && !now.isEmpty() && now >= expiresAt) {
@@ -148,7 +268,10 @@ bool FirmwareApp::applyArtCommand_(const String& payloadJson, String& failureRea
     const uint8_t animation = wanted.press[0] > 0 && wanted.press[0] != AfterCheckin::kNoAnimation && !payload["day"].isNull()
                                   ? wanted.press[0] - 1
                                   : AfterCheckin::kNoAnimation;
-    return playArt_(wanted, animation, AfterCheckin::kTryMs, true, false) || (failureReason = "There is nothing to show.", false);
+    // A cheer plays through once and is over, so that the next one can follow.
+    const uint32_t runMs = (payload["once"] | false) && length ? BoardArt::runMs(artPiece_.get()) : 0;
+    const bool once = runMs > 0 && wanted.show == AfterCheckin::Piece;
+    return playArt_(wanted, animation, once ? std::min(runMs, AfterCheckin::kTryMs) : AfterCheckin::kTryMs, true, false, once) || (failureReason = "There is nothing to show.", false);
   }
 
   if (wanted.show == AfterCheckin::Piece && !wanted.piece[0]) {
@@ -233,12 +356,14 @@ bool FirmwareApp::startArt_(uint8_t animation, bool checkIn) {
 }
 
 bool FirmwareApp::playArt_(const AfterCheckin::Settings& settings, uint8_t animation, uint32_t artMs, bool trial,
-                           bool checkIn) {
+                           bool checkIn, bool once) {
   // Without its piece the board has nothing to draw: the animation alone.
   const uint8_t show = settings.show == AfterCheckin::Piece && !artPiece_ ? static_cast<uint8_t>(AfterCheckin::Nothing)
                                                                           : settings.show;
   artHour12_ = settings.hour12;
-  if (!artPlayer_.start(animation, show, artMs, habitTracker_.core().boardToday(), trial, checkIn, millis())) return false;
+  if (!artPlayer_.start(animation, show, artMs, habitTracker_.core().boardToday(), trial, checkIn, millis(), once)) {
+    return false;
+  }
   Serial.printf("Art: animation %u, show %u, try %d, free %u, block %u\n", animation, show, trial, ESP.getFreeHeap(),
                 ESP.getMaxAllocHeap());
   if (trial) enterState_(FirmwareState::Reward);
@@ -246,7 +371,7 @@ bool FirmwareApp::playArt_(const AfterCheckin::Settings& settings, uint8_t anima
 }
 
 void FirmwareApp::endArt_() {
-  artPlayer_.clear();
+  artPlayer_.clear(millis());
   artResumes_ = false;
   artPiece_.reset();
   artKept_.reset();
@@ -255,6 +380,7 @@ void FirmwareApp::endArt_() {
 void FirmwareApp::drawArt_(uint32_t ms, BoardFrame& out) {
   tm now{};
   if (artPlayer_.show() == AfterCheckin::Piece && artPiece_) {
+    if (artPlayer_.once()) ms += BoardArt::firstRestMs(artPiece_.get());
     int32_t share = static_cast<int32_t>(ms) * 2;  // BoardArt::kWhole in kTryStoryMs, about
     tm day{};
     if (!artPlayer_.trial() && timeService_.nowLocal(now) && timeService_.nowLogical(day)) {
@@ -325,6 +451,7 @@ void FirmwareApp::tickReward_() {
     // As in tickTracking_: a check-in after a long break is stored once the clock is confirmed.
     if (habitTracker_.checkWeekBoundary(logicalNow)) markRuntimeSnapshotDirty_();
     updateFriendCelebrationSenderStateLocked_(logicalNow);
+    endNudgeWhenOver_(logicalNow);
   } else {
     clearPendingFriendCelebrationSenderStateLocked_();
   }

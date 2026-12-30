@@ -345,16 +345,15 @@ test("settling on a board page selects it; the add page keeps the selection", ()
   assert.equal(boards.activeDeviceIdForSettledPage(undefined, A), A);
 });
 
-test("scroll offsets map to pages and page edges", () => {
-  assert.equal(boards.homePageIndexAtOffset(0, 390, 3), 0);
-  assert.equal(boards.homePageIndexAtOffset(194, 390, 3), 0);
-  assert.equal(boards.homePageIndexAtOffset(196, 390, 3), 1);
-  assert.equal(boards.homePageIndexAtOffset(5000, 390, 3), 2);
-  assert.equal(boards.homePageIndexAtOffset(-40, 390, 3), 0);
-  assert.equal(boards.homePageIndexAtOffset(100, 0, 3), 0);
-  assert.equal(boards.isHomePageAligned(780, 390), true);
-  assert.equal(boards.isHomePageAligned(781, 390), true);
-  assert.equal(boards.isHomePageAligned(700, 390), false);
+test("a swipe goes one page at most, by where it ends or how fast it was", () => {
+  const after = (from, at, velocity = 0, way = at - from) => boards.homePageAfterSwipe({ at, count: 3, from, velocity, way });
+  assert.deepEqual([after(0, 0.4), after(0, 0.6), after(1, 0.6), after(1, 0.4)], [0, 1, 1, 0]);
+  // A short, quick one counts; one that turns back doesn't.
+  assert.deepEqual([after(0, 0.1, 2), after(1, 0.9, -2), after(0, 0.7, -2)], [1, 0, 0]);
+  // The next quick one comes while the board is still on its way to page 1.
+  assert.deepEqual([after(1, 0.7, 2, 0.3), after(1, 1.2, -2, -0.3), after(1, 1.4, 0, 0.6)], [2, 0, 2]);
+  // Never two pages, nor past the first and the last.
+  assert.deepEqual([after(0, 1, 9), after(0, -0.1, -2), after(2, 2.1, 2)], [1, 0, 2]);
 });
 
 test("a removed active board: the selection moves to the first listed board", () => {

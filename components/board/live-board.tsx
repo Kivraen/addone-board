@@ -4,8 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { View, ViewProps } from "react-native";
 
 import { useBoardCase } from "./board-case";
-import { BoardLights, Lights } from "./board-lights";
-import { BoardPhoto } from "./board-photo";
+import { BoardWithLights, Lights } from "./board-lights";
 import type { Frame } from "@/lib/board-art/draw";
 import { boardFrame } from "@/lib/board-frame";
 import { useBoardStyle } from "@/store/board-style";
@@ -16,6 +15,7 @@ type NativeProps = ViewProps & {
   focused: boolean;
   tilt: boolean;
   caseColor: string | null;
+  fadesSides: boolean;
   onUnavailable: () => void;
 };
 
@@ -38,6 +38,7 @@ export function LiveBoard({
   daysLight,
   palette,
   simple = false,
+  slides = false,
   today,
 }: {
   /** False for a home page that is off screen: no motion sensors, no display link. */
@@ -50,6 +51,8 @@ export function LiveBoard({
   palette: BoardPalette;
   /** A Simple board: row 7 is a day, not the week status. */
   simple?: boolean;
+  /** Other boards slide in beside it: the room around it then ends softly at the sides. */
+  slides?: boolean;
   /** Today's cell; for a Simple board, weekIndex is the column and dayIndex the row. */
   today: TodayPointer;
 }) {
@@ -90,6 +93,7 @@ export function LiveBoard({
         focused={focused && !playing}
         tilt={tilt}
         caseColor={caseColor}
+        fadesSides={slides}
         onUnavailable={() => setFailed(true)}
         style={{ width: "100%", height: "100%" }}
       />
@@ -101,7 +105,7 @@ export function LiveBoard({
     </View>
   ) : (
     <View style={{ width: "100%", aspectRatio: 4 / 3, paddingHorizontal: "4%", justifyContent: "center" }}>
-      {art ? <BoardLights draw={art} moving={focused} reflection /> : <BoardPhoto cells={cells} palette={palette} reflection />}
+      <BoardWithLights art={art} cells={cells} moving={focused} palette={palette} reflection />
     </View>
   );
 }

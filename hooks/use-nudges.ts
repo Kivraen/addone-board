@@ -124,7 +124,7 @@ export function useNudges() {
   // My own boards know it before the server does.
   const canNudge = devices.length > 0 ? devices.some(didMine) : (query.data?.mine ?? true);
 
-  return { allow: allow.mutateAsync, canNudge, hideWords: hideWords.mutateAsync, isLoading: query.isLoading, nudges: query.data ?? NO_NUDGES, report: report.mutateAsync, send: send.mutateAsync };
+  return { allow: allow.mutateAsync, canNudge, hideWords: hideWords.mutateAsync, isLoading: query.isLoading, nudges: query.data ?? NO_NUDGES, refresh: query.refetch, report: report.mutateAsync, send: send.mutateAsync };
 }
 
 /** The nudges of the last 30 days, for the page that shows them with the cheers. Read while it is open. */

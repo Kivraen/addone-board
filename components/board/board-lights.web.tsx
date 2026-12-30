@@ -1,11 +1,11 @@
-import { createElement, useEffect, useRef } from "react";
+import { createElement, useLayoutEffect, useRef } from "react";
 import { View } from "react-native";
 
 import { BoardPhoto } from "@/components/board/board-photo";
 import { DARK_CELLS, DARK_PALETTE } from "@/lib/board-art/dark-board";
 import type { Frame } from "@/lib/board-art/draw";
 import { BOARD_PHOTO_HEIGHT, BOARD_PHOTO_WIDTH, lightShape } from "@/lib/board-photo";
-import type { BoardLightsProps } from "./board-lights";
+import type { BoardLightsProps, BoardWithLightsProps } from "./board-lights";
 
 const FRAME_MS = 1000 / 30;
 let shapes: { body: Path2D; core: Path2D }[] | null = null;
@@ -48,10 +48,11 @@ function paint(canvas: HTMLCanvasElement, frame: Frame) {
   pen.globalAlpha = 1;
 }
 
-/** The real board with any picture on it. It draws only while it is on screen. */
-export function BoardLights({ draw, moving = true, reflection = false, still = 0 }: BoardLightsProps) {
+/** The lights alone. They are drawn only while they are on screen. */
+function Canvas({ draw, moving = true, still = 0 }: Omit<BoardLightsProps, "reflection">) {
   const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
+  // Before the browser shows the page: the days under it are dark already.
+  useLayoutEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
     let request = 0;
@@ -64,14 +65,16 @@ export function BoardLights({ draw, moving = true, reflection = false, still = 0
       last = time;
       show();
     };
-    const fit = new ResizeObserver(() => {
+    const resize = () => {
       const width = Math.round(canvas.clientWidth * Math.min(2, window.devicePixelRatio || 1));
       if (width === 0 || width === canvas.width) return;
       canvas.width = width;
       canvas.height = Math.round((width * BOARD_PHOTO_HEIGHT) / BOARD_PHOTO_WIDTH);
       show();
-    });
+    };
+    const fit = new ResizeObserver(resize);
     fit.observe(canvas);
+    resize();
     show();
     const seen = new IntersectionObserver(([entry]) => {
       if (entry.isIntersecting === visible) return;
@@ -86,10 +89,28 @@ export function BoardLights({ draw, moving = true, reflection = false, still = 0
       seen.disconnect();
     };
   }, [draw, moving, still]);
+  return createElement("canvas", {
+    "aria-hidden": true,
+    ref,
+    style: { aspectRatio: `${BOARD_PHOTO_WIDTH} / ${BOARD_PHOTO_HEIGHT}`, left: 0, position: "absolute", top: 0, width: "100%" },
+  });
+}
+
+export function BoardWithLights({ art, cells, moving, palette, reflection = false }: BoardWithLightsProps) {
+  return (
+    <View pointerEvents="none">
+      <BoardPhoto cells={art ? DARK_CELLS : cells} palette={art ? DARK_PALETTE : palette} reflection={reflection} />
+      {art ? <Canvas draw={art} moving={moving} /> : null}
+    </View>
+  );
+}
+
+/** The real board with any picture on it. */
+export function BoardLights({ reflection = false, ...lights }: BoardLightsProps) {
   return (
     <View pointerEvents="none">
       <BoardPhoto cells={DARK_CELLS} palette={DARK_PALETTE} reflection={reflection} />
-      {createElement("canvas", { "aria-hidden": true, ref, style: { aspectRatio: `${BOARD_PHOTO_WIDTH} / ${BOARD_PHOTO_HEIGHT}`, left: 0, position: "absolute", top: 0, width: "100%" } })}
+      <Canvas {...lights} />
     </View>
   );
 }

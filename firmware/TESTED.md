@@ -1,6 +1,6 @@
 # What was tested, and what was not
 
-Versions 2.0.0 to 2.2.3, December 2026. The release is 2.2.3. It has run on real boards only since 27 December 2026, and 2.2.2, the version before it, was never released. Older results stand here with their own version number. An honest list, so you know where to be careful.
+Versions 2.0.0 to 2.3.0, December 2026. The release is 2.3.0. It has run on real boards only since 28 December 2026. 2.2.2 was never released. Older results stand here with their own version number. An honest list, so you know where to be careful.
 
 ## Passed on a real board
 
@@ -141,6 +141,19 @@ One test board with a clock chip and the large slots. Test builds of the 2.2.2 c
 - Not explained: in a round of quick starts, the board's log has no press for two of them, with the plug pulled about 2.4 seconds after the start. Whether the button was pressed then can't be told from the log. Repeated with five starts and a press 2.0 to 2.7 seconds after each: all five counted.
 - The start animation of a new board, watched on its lights in a build that plays it at every start: it looked right. That it ends with a press and stays away once a day is marked ran on a simulated board only; a restart by software and the trial of an update are checked by the host test only.
 - Not tried on a real board: everything that 2.2.2 repairs when Wi-Fi, internet or server fail, hours or days without power, an update over the internet to 2.2.2, and the small file.
+
+## 2.3.0 on real boards (since 2026-12-28)
+
+Two test boards got builds of it over USB. A press during and after a cheer was tried on the released code itself.
+
+- **Nudge:** today's light pulsed for 59 minutes. The first press stopped it and left the day open, the next one recorded the day. No restart, and the free memory stayed level.
+- **Cheers:** a show lasts 2.7 seconds, and the board goes straight back to its days. With today done, a press during the show and one 0.8 seconds after it changed nothing; one 1.7 seconds after it took today back, and the next press recorded it again.
+- **Over the internet:** boards took the signed small file and the signed full one by themselves. Each was confirmed in about two minutes, at the first try, with all its days. The test board made new connections to the server after the update and after one more restart.
+- **Wi-Fi:** the test boards lost much of their Wi-Fi traffic in spells, on 2.2.3 and on 2.3.0 alike. One of them reached nothing for about 15 minutes on each version, though it counted as joined; both times it came back by itself. The cause is not known.
+- **Midnight:** several boards went into the new day on it, each with one new open day and every marked day kept.
+- **Server away:** when the server was off for a minute, boards came back by themselves within two minutes, without a restart.
+- **1.0.0 straight to it:** tried on two simulated boards that had been away for five months. Days, goal, colors and Wi-Fi stayed; after a power cut before the new version was confirmed, 1.0.0 came back.
+- Not tried on a real board: a press during a cheer while today is still open (on a simulated board it recorded the day), and weeks on this version.
 
 ## 2.2.3 on a real board (2026-12-27)
 

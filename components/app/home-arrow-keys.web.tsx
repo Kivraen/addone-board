@@ -17,7 +17,7 @@ function isCovered() {
   return document.querySelector('[aria-modal="true"]') !== null;
 }
 
-/** The left and right arrow keys go from board to board. Trackpad swipes scroll the pager itself. */
+/** The left and right arrow keys go from board to board. Trackpads: home-pager-input.web.ts. */
 export function HomeArrowKeys(props: HomeArrowKeysProps) {
   const focused = useIsFocused();
   const latest = useRef(props);

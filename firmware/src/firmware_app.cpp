@@ -328,7 +328,7 @@ String buildWeekTargetsJson(const uint8_t* weekTargets) {
 template <typename DescribeArt>
 String buildSettingsJson(const DeviceSettingsState& settings, BoardRecipe::Id recipe, int32_t anchor, bool recipeFallback,
                          int32_t localStartDay, DescribeArt describeArt) {
-  DynamicJsonDocument doc(1536);
+  DynamicJsonDocument doc(1792);
   doc["ambient_auto"] = settings.ambientAuto;
   doc["brightness"] = settings.brightness;
   doc["day_reset_time"] = settings.dayResetTime;
@@ -354,7 +354,7 @@ String buildSettingsJson(const DeviceSettingsState& settings, BoardRecipe::Id re
   doc["recipe_caps"] = BoardRecipe::kCaps;
   doc["animation_caps"] = BoardAnimation::kCaps;
   doc["art_caps"] = AfterCheckin::kCaps;
-  describeArt(doc.createNestedObject("art"));
+  describeArt(doc.as<JsonObject>());
   if (recipeFallback) {
     doc["recipe_fallback"] = true;
   }
@@ -640,6 +640,7 @@ void FirmwareApp::begin() {
   realtimeClient_.begin(identity_, cloudClient_);
   cloudClient_.makeRoomWith([this]() { return realtimeClient_.close(); });
   loadArt_();
+  loadNudge_();
 
   const bool trackerShiftedAtBoot =
       (standalone_ || bootReadyForTracking_()) && hasAuthoritativeTime_() && prepareTrackerForCurrentTime_();
@@ -2446,7 +2447,7 @@ bool FirmwareApp::copyRuntimeSnapshotPayload_(String& boardDaysJson,
   boardDaysJson = buildBoardDaysJson(board);
   weekTargetsJson = buildWeekTargetsJson(weekTargets);
   settingsJson = buildSettingsJson(settings, recipe, anchor, recipeFallback, localStartDay_,
-                                   [&art](JsonObject out) { describeArt_(art, out); });
+                                   [&art](JsonObject settings) { describeArt_(art, settings); });
   generatedAt = timeService_.currentUtcIsoTimestamp();
   return true;
 }
@@ -2798,6 +2799,7 @@ bool FirmwareApp::applyCloudCommand_(const CloudClient::DeviceCommand& command, 
     timeService_.applySettings(deviceSettings_.current());
     const uint8_t nextMinimum = deviceSettings_.current().weeklyTarget;
     const bool resetApplied = habitTracker_.resetHistory(nowLogical, nextMinimum, command.baseRevision, failureReason);
+    if (resetApplied && nudge_.phase != Nudge::Off) setNudge_(Nudge::State{}, false);  // it was for the old habit
     if (stateMutex_) {
       xSemaphoreGive(stateMutex_);
     }
@@ -2906,6 +2908,7 @@ bool FirmwareApp::applyCloudCommand_(const CloudClient::DeviceCommand& command, 
         nextRevision,
         hasRestoredDayLog ? &restoredDayLog : nullptr,
         failureReason);
+    if (restored && nudge_.phase != Nudge::Off) setNudge_(Nudge::State{}, false);
     if (stateMutex_) {
       xSemaphoreGive(stateMutex_);
     }
@@ -3273,8 +3276,21 @@ bool FirmwareApp::dequeueIncomingCommand_(CloudClient::DeviceCommand& outCommand
     return false;
   }
 
-  outCommand = incomingCommands_[0].command;
-  for (size_t index = 1; index < incomingCommandCount_; ++index) {
+  // One friend's flash can wait and lets the commands behind it pass. Any further one is taken, and
+  // refused, at once: waiting ones would fill the queue and hold up the owner's own commands.
+  size_t next = 0;
+  if (incomingCommands_[0].command.kind == "play_friend_celebration" && flashMustWait_()) {
+    next = 1;
+  }
+  if (next == incomingCommandCount_) {
+    if (queueMutex_) {
+      xSemaphoreGive(queueMutex_);
+    }
+    return false;
+  }
+
+  outCommand = incomingCommands_[next].command;
+  for (size_t index = next + 1; index < incomingCommandCount_; ++index) {
     incomingCommands_[index - 1] = incomingCommands_[index];
   }
   incomingCommands_[incomingCommandCount_ - 1] = IncomingCommand{};
@@ -3669,6 +3685,7 @@ void FirmwareApp::tickTracking_() {
         markRuntimeSnapshotDirty_();
       }
 
+      endNudgeWhenOver_(logicalNow);
       const bool shortPress = buttonInput_.consumeShortPress();
       if (shortPress) {
         clearRecoveryVisual_();  // today's light shows at once
@@ -3681,6 +3698,15 @@ void FirmwareApp::tickTracking_() {
         }
       } else if (shortPress && startShow_.pressEnds(habitTracker_.hasDays())) {
         // The press ended the start animation; it marks no day.
+      } else if (shortPress && nudge_.phase == Nudge::Blinks && nudgePulse_.seen()) {
+        // The press only ends the nudge; the next one records the day.
+        Nudge::State stopped = nudge_;
+        stopped.phase = Nudge::Stopped;
+        setNudge_(stopped);
+      } else if (shortPress && nudge_.phase == Nudge::Off && nudgePulse_.justEnded(millis())) {
+        // The app or the server ended it in the same moment: the press must not take today back.
+      } else if (shortPress && artPlayer_.cheerJustEnded(millis()) && habitTracker_.isDoneOn(logicalNow)) {
+        Serial.println("Press just after a cheer: today stays done.");
       } else if (shortPress) {
         bool isDone = false;
         const int8_t weekSuccessBefore = habitTracker_.currentWeekSuccess();
@@ -3706,7 +3732,16 @@ void FirmwareApp::tickTracking_() {
       if (!renderRecoveryVisualIfActive_(brightness)) {
         if (!renderOnboardingVisualIfActive_(brightness)) {
           if (!renderStartShow_(brightness)) {
-            boardRenderer_.render(habitTracker_, deviceSettings_.current(), &logicalNow, brightness);
+            BoardFrame frame{};
+            boardRenderer_.buildTrackingFrame(habitTracker_, deviceSettings_.current(), frame);
+            uint8_t row = 0;
+            uint8_t col = 0;
+            const HabitCore& core = habitTracker_.core();
+            if (nudge_.phase == Nudge::Blinks &&
+                BoardLayout::cellForDay(core.recipe, core.judgingStart(), core.boardToday(), core.boardToday(), row, col)) {
+              nudgePulse_.draw(millis(), frame.pixels[row][col].raw);
+            }
+            boardRenderer_.renderFrame(frame, brightness);
           }
         }
       }

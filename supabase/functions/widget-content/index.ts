@@ -21,7 +21,8 @@ Deno.serve(async (request) => {
     if (error) throw new Error(error.message);
     if (!data) {
       // Switched off, the widget goes on with what the app left. After its sign-in ended it shows nothing.
-      const { data: ended } = await supabase.rpc("widget_sign_in_ended", { p_key: question.key });
+      const { data: ended, error: unknown } = await supabase.rpc("widget_sign_in_ended", { p_key: question.key });
+      if (unknown) throw new Error(unknown.message);
       return jsonResponse({ ended: ended === true, error: "Unauthorized." }, 401);
     }
     return jsonResponse({ moments: widgetMoments(data, question.boards, new Date()) });

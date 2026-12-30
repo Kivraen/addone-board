@@ -8,13 +8,17 @@ import { MOTION, timing } from "@/lib/motion";
 const ROOM = 120;
 const LEAVING: ViewStyle = { position: "absolute", top: 0, left: 0, right: 0, pointerEvents: "none" };
 
-/** Fades from one opacity to the other as soon as it is there. */
-function Fades({ children, from, style, to }: { children: ReactNode; from: number; style?: StyleProp<ViewStyle>; to: number }) {
+/** Fades from one opacity to the other as soon as it is there. `soft`: one turns into the other, and the place is never empty. */
+function Fades({ children, from, soft, style, to }: { children: ReactNode; from: number; soft: boolean; style?: StyleProp<ViewStyle>; to: number }) {
   const at = useSharedValue(from);
   useEffect(() => {
+    if (soft) {
+      at.value = to === 1 ? withDelay(70, withTiming(1, timing(MOTION.move))) : withTiming(to, timing(MOTION.fade));
+      return;
+    }
     // The old one is gone before the new one begins: two texts over each other can't be read.
     at.value = to === 1 ? withDelay(MOTION.leave, withTiming(1, timing(MOTION.fade))) : withTiming(to, timing(MOTION.leave));
-  }, [at, to]);
+  }, [at, soft, to]);
   const fading = useAnimatedStyle(() => ({ opacity: at.value }));
   return <Animated.View style={[style, fading]}>{children}</Animated.View>;
 }
@@ -23,7 +27,7 @@ function Fades({ children, from, style, to }: { children: ReactNode; from: numbe
  * One place whose content gives way to other content: another `id` fades in while the old one fades out, and
  * the place takes its new height without a jump. With the same `id` the content just updates.
  */
-export function Swap({ children, end, id, start, style }: { children: ReactNode; /** It stands at the right edge, as wide as its content. */ end?: boolean; id: string | number; /** The same at the left edge. */ start?: boolean; style?: StyleProp<ViewStyle> }) {
+export function Swap({ children, end, id, soft = false, start, style }: { children: ReactNode; /** It stands at the right edge, as wide as its content. */ end?: boolean; id: string | number; /** The same at the left edge. */ start?: boolean; /** One turns into the other, for what changes together with the whole page. Its place has its width from outside. */ soft?: boolean; style?: StyleProp<ViewStyle> }) {
   const reduced = useReducedMotion();
   const measured = useRef(0);
   const last = useRef<ReactNode>(null);
@@ -51,10 +55,13 @@ export function Swap({ children, end, id, start, style }: { children: ReactNode;
 
   const place = useAnimatedStyle(() => ({ height: height.value < 0 ? "auto" : height.value }));
   return (
-    <Animated.View style={[style, change.hold === null ? null : { overflow: "hidden" }, place]}>
+    <Animated.View style={[style, change.hold === null || soft ? null : { overflow: "hidden" }, place]}>
       <View style={change.hold === null ? null : { height: change.hold }}>
         <View
           key={change.count}
+          // Out of the old height: a text would be laid out for that height, and its other lines would come only at the end.
+          // Only where the place is as wide as it is anyway: a symbol gives its place its width.
+          style={soft && change.hold !== null ? { position: "absolute", top: 0, left: 0, right: 0 } : null}
           onLayout={(event) => {
             const next = event.nativeEvent.layout.height;
             const before = change.hold;
@@ -64,11 +71,11 @@ export function Swap({ children, end, id, start, style }: { children: ReactNode;
             height.value = withTiming(next, timing(MOTION.move));
           }}
         >
-          {isMoving ? <Fades from={0} to={1}>{children}</Fades> : children}
+          {isMoving ? <Fades from={0} soft={soft} to={1}>{children}</Fades> : children}
         </View>
       </View>
       {change.leaving ? (
-        <Fades from={1} key={`leaving ${change.count}`} style={[LEAVING, end ? { left: -ROOM, alignItems: "flex-end" } : null, start ? { right: -ROOM, alignItems: "flex-start" } : null]} to={0}>
+        <Fades from={1} key={`leaving ${change.count}`} soft={soft} style={[LEAVING, end ? { left: -ROOM, alignItems: "flex-end" } : null, start ? { right: -ROOM, alignItems: "flex-start" } : null]} to={0}>
           <View aria-hidden importantForAccessibility="no-hide-descendants" pointerEvents="none">{change.leaving}</View>
         </Fades>
       ) : null}

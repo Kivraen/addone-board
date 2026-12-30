@@ -214,22 +214,20 @@ export function homePageIndex(pages: readonly HomePage[], visibleKey: string | n
   return active >= 0 ? active : 0;
 }
 
-/** The page a scroll offset rests on, clamped to the pages that exist. */
-export function homePageIndexAtOffset(offset: number, pageWidth: number, pageCount: number) {
-  if (pageCount <= 0 || !(pageWidth > 0) || !Number.isFinite(offset)) {
-    return 0;
-  }
+/** Pages in a second from which a swipe counts, however short it was. */
+const FLICK = 0.6;
 
-  return Math.min(pageCount - 1, Math.max(0, Math.round(offset / pageWidth)));
-}
-
-/** Whether a scroll offset sits on a page edge (the pager has come to rest there). */
-export function isHomePageAligned(offset: number, pageWidth: number, tolerance = 1.5) {
-  if (!(pageWidth > 0) || !Number.isFinite(offset)) {
-    return true;
-  }
-
-  return Math.abs(offset - Math.round(offset / pageWidth) * pageWidth) <= tolerance;
+/**
+ * Where the board goes when the finger is lifted: at most one page from `from`, where it stood or was going to. `way`:
+ * how far the finger went, in pages. `at`: where that brings the board. `velocity`: in pages a second.
+ */
+export function homePageAfterSwipe({ at, count, from, velocity, way }: { at: number; count: number; from: number; velocity: number; way: number }) {
+  "worklet";
+  // A quick or long one counts from where the board was going to: the next swipe can come before it is there.
+  const isBack = velocity * way < 0 && Math.abs(velocity) > FLICK;
+  const counts = Math.abs(velocity) > FLICK || Math.abs(way) > 0.5;
+  const to = isBack ? from : counts ? from + Math.sign(way) : Math.round(at);
+  return Math.max(0, from - 1, Math.min(count - 1, from + 1, to));
 }
 
 /**

@@ -22,6 +22,10 @@ public final class AddOneBoardModule: Module {
                 view.tilt = enabled
                 view.refresh()
             }
+            Prop("fadesSides") { (view: AddOneBoardView, enabled: Bool) in
+                view.fadesSides = enabled
+                view.fadeSides()
+            }
             Prop("caseColor") { (view: AddOneBoardView, hex: String?) in
                 view.caseColor = hex.flatMap(rgb)
                 view.canvas.setNeedsDisplay()
@@ -41,6 +45,8 @@ final class AddOneBoardView: ExpoView, MTKViewDelegate {
     let canvas = MTKView(frame: .zero, device: MTLCreateSystemDefaultDevice())
     var screenActive = false
     var tilt = true
+    /// Several boards on Home slide past each other: the room around each ends softly, never in a line.
+    var fadesSides = false
     /// What the case was printed in; nil is speckled white.
     var caseColor: SIMD3<Float>?
     private var renderer: BoardRenderer?
@@ -87,11 +93,11 @@ final class AddOneBoardView: ExpoView, MTKViewDelegate {
     }
 
     // The room around the board ends at the screen's sides. Where the page is narrower than the
-    // screen (iPhone Duo), it fades out instead. The canvas already has the mask for top and bottom.
-    private func fadeSides() {
+    // screen (iPhone Duo), and between boards that slide, it fades out instead. The canvas already has the mask for top and bottom.
+    fileprivate func fadeSides() {
         let insets = window?.safeAreaInsets ?? .zero
         let hasSpareWidth = insets.left + insets.right > 0 || (window?.bounds.width ?? 0) > 520
-        guard hasSpareWidth, bounds.width > 0 else {
+        guard fadesSides || hasSpareWidth, bounds.width > 0 else {
             layer.mask = nil
             return
         }

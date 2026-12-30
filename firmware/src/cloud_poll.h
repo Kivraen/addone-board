@@ -41,7 +41,7 @@ inline bool waitsForTime(const char* kind, bool hasTime, uint32_t queuedForMs) {
     return false;
   }
   for (const char* needsTime : {"set_day_state", "apply_history_draft", "apply_device_settings", "apply_board_recipe",
-                                "request_runtime_snapshot", "reset_history"}) {
+                                "request_runtime_snapshot", "reset_history", "apply_board_art"}) {
     if (strcmp(kind, needsTime) == 0) {
       return true;
     }

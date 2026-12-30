@@ -74,16 +74,12 @@ function RootLayout() {
                 Cross-fade for the (app) stack keeps OTP verify → Home
                 and sign-out → /sign-in from feeling like a lateral push
                 slide while the target screen is still measuring safe-
-                area / decoding images. Sign-in itself controls its own
-                reveal via an explicit opacity animation inside
-                `sign-in.tsx`, so a stack-level fade here would double up
-                with that inner fade — left at platform default instead.
-                Legal-consent uses the stack-level fade because it has
-                no inner animation of its own.
+                area / decoding images. Sign-in fades as well: with the
+                platform default it slid in sideways after signing out.
               */}
                     <Stack.Screen name="(app)" options={{ animation: "fade" }} />
                     <Stack.Screen name="(modals)" options={{ animation: "default" }} />
-                    <Stack.Screen name="sign-in" />
+                    <Stack.Screen name="sign-in" options={{ animation: "fade" }} />
                     <Stack.Screen name="legal-consent" options={{ animation: "fade" }} />
                     <Stack.Screen name="review-preview" />
                     <Stack.Screen name="auth/callback" />

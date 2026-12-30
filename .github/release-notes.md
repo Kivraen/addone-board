@@ -2,6 +2,13 @@ A habit tracker you build yourself: a grid of 168 lights, one button, and a ligh
 
 **New board:** open [the setup page](https://app.justadd.one/setup/) in Chrome or Edge on a computer. It installs the firmware, puts the board on your home Wi-Fi and adds it to your account. The [build guide](https://github.com/Kivraen/addone-board/blob/main/hardware/README.md) has everything before that: parts, print files and wiring.
 
+**New since 2.2.3:**
+
+- The board can take a nudge from a friend: today's light pulses in the friend's color until you press the button or the board's next day starts. The first press only stops it, the next one records your day. Friends who follow each other can send one from version 2.9.0 of the iPhone app.
+- Cheers play at once, in about 3 seconds instead of 10, and the board no longer turns dark for a moment after them.
+- For 1.5 seconds after a cheer a press changes nothing, so a late one doesn't take back your day.
+- A press lights up your friends' boards after 2 seconds instead of 5, and two friends at once are both shown.
+
 **New since 2.2.1:**
 
 - An update from the internet stays only if the board can still reach our server afterwards. If it can't, the old version comes back by itself, with your days.
@@ -10,7 +17,7 @@ A habit tracker you build yourself: a grid of 168 lights, one button, and a ligh
 - Days are safer when the plug is pulled in the middle of a change, or when the clock chip or a time server gets it wrong.
 - A new board plays a 6-second start animation in which all 168 lights shine together, so you can see that each one works. It stops for good once a day is marked.
 
-**This version is new.** 2.2.3 has run on real boards only since 27 December 2026. The version before it, 2.2.2, was never released. [What was tested and what was not](https://github.com/Kivraen/addone-board/blob/main/firmware/TESTED.md)
+**This version is new.** 2.3.0 has run on real boards only since 28 December 2026. [What was tested and what was not](https://github.com/Kivraen/addone-board/blob/main/firmware/TESTED.md)
 
 **Already have a board?** With an account it can get this update over the internet, by itself or with a tap on Install in the app. Or open the setup page, connect the board over USB and choose to keep your days.
 

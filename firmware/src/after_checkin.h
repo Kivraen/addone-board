@@ -11,8 +11,8 @@
 namespace AfterCheckin {
 
 // Reported to the cloud as "art_caps": the app and the server send "apply_board_art" only to a board
-// that reports it.
-constexpr uint8_t kCaps = 1;
+// that reports it. From 2 on the board knows "nudge" (nudge.h).
+constexpr uint8_t kCaps = 2;
 
 constexpr uint8_t kMaxMinutes = 60;
 constexpr uint32_t kTryMs = 10000;
@@ -22,6 +22,8 @@ constexpr uint32_t kTryStoryMs = 8000;
 constexpr uint32_t kLookMs = 2500;
 constexpr uint32_t kTurnMs = 1800;
 constexpr uint32_t kBackMs = 1100;
+// So long after a cheer a press was still meant for it: it must not take today back.
+constexpr uint32_t kCheerPressMs = 1500;
 constexpr int32_t kNever = -2147483647 - 1;
 constexpr uint8_t kUntilNextDay = 0;      // in minutes: a new day ends the art, or a press
 constexpr uint32_t kDayMs = 100000000UL;  // longer than any day
@@ -78,18 +80,26 @@ enum class Phase : uint8_t { Over = 0, Animation, Look, Turn, Art, Back };
 
 class Player {
 public:
-  void clear() { active_ = false; }
+  void clear(uint32_t nowMs) {
+    noteEnd_(nowMs);
+    active_ = false;
+  }
   bool active() const { return active_; }
   uint8_t animation() const { return animation_; }
   uint8_t show() const { return artMs_ ? show_ : static_cast<uint8_t>(Nothing); }
   uint32_t artMs() const { return artMs_; }
   int32_t day() const { return day_; }
   bool trial() const { return trial_; }
+  // Plays its piece through once, without the rest at its start, and is over then.
+  bool once() const { return once_; }
+  bool cheerJustEnded(uint32_t nowMs) const { return cheerEnded_ && nowMs - cheerEndedAtMs_ < kCheerPressMs; }
   uint32_t playedMs(uint32_t nowMs) const { return nowMs - startedAtMs_; }
 
   // artMs 0: only the animation. checkIn: today was just done, so the art waits for a look at the days.
   // False when there is nothing to play.
-  bool start(uint8_t animation, uint8_t show, uint32_t artMs, int32_t day, bool trial, bool checkIn, uint32_t nowMs) {
+  bool start(uint8_t animation, uint8_t show, uint32_t artMs, int32_t day, bool trial, bool checkIn, uint32_t nowMs,
+             bool once = false) {
+    noteEnd_(nowMs);
     animation_ = animation;
     animationMs_ = animation == kNoAnimation ? 0 : CheckinAnimation::lengthMs(animation);
     show_ = show;
@@ -97,6 +107,7 @@ public:
     day_ = day;
     trial_ = trial;
     checkIn_ = checkIn;
+    once_ = once;
     startedAtMs_ = nowMs;
     active_ = animationMs_ + artMs_ > 0;
     return active_;
@@ -116,19 +127,28 @@ public:
       sinceMs -= kTurnMs;
     }
     if (sinceMs < artMs_) return Phase::Art;
-    if (sinceMs - artMs_ < kBackMs) return Phase::Back;
+    if (!once_ && sinceMs - artMs_ < kBackMs) return Phase::Back;
     return Phase::Over;
   }
 
 private:
+  void noteEnd_(uint32_t nowMs) {
+    if (!active_ || !once_) return;
+    cheerEnded_ = true;
+    cheerEndedAtMs_ = nowMs;
+  }
+
   bool active_ = false;
   bool trial_ = false;
   bool checkIn_ = false;
+  bool once_ = false;
+  bool cheerEnded_ = false;
   uint8_t animation_ = kNoAnimation;
   uint8_t show_ = Nothing;
   uint32_t animationMs_ = 0;
   uint32_t artMs_ = 0;
   uint32_t startedAtMs_ = 0;
+  uint32_t cheerEndedAtMs_ = 0;
   int32_t day_ = kNever;
 };
 

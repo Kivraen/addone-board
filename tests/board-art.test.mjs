@@ -87,6 +87,9 @@ test("art, clock, number and the way back look the same in the app and on the bo
   assert.deepEqual(Array.from({ length: 40 }, (_, i) => sum(pictures.drawClock((i * 7) % 24, (i * 13) % 60, COLORS[i % 3].day))), expected.get("clock"));
   assert.deepEqual(Array.from({ length: 40 }, (_, i) => sum(pictures.drawNumber(i * i, i * 211, COLORS[i % 3].day))), expected.get("number"));
   assert.deepEqual(Array.from({ length: 17 }, (_, i) => sum(pictures.dissolve(from, to, i * 64))), expected.get("dissolve"));
+  const same = Uint8Array.from(to);
+  same.set(from.subarray(63), 63);
+  assert.deepEqual(Array.from({ length: 17 }, (_, i) => sum(pictures.dissolve(from, same, i * 64))), expected.get("steady"));
 });
 
 test("every piece in the collection is one the board accepts", () => {

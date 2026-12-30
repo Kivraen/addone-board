@@ -1,247 +1,201 @@
 import { useIsFocused } from "expo-router/react-navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import {
-  NativeScrollEvent,
-  NativeSyntheticEvent,
-  ScrollView,
-  View,
-  useWindowDimensions, type ScrollViewInstance
-} from "react-native";
+import { type ComponentRef, Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { View } from "react-native";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import { Easing, useReducedMotion, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
 
-import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from "react-native-reanimated";
+import { MOTION } from "@/lib/motion";
+import { type HomePage, homePageAfterSwipe } from "@/lib/owned-boards";
 
-import { MOTION, timing } from "@/lib/motion";
-import { homePageIndexAtOffset, isHomePageAligned, type HomePage } from "@/lib/owned-boards";
-import { isWideWebLayout, SIDE_RAIL_WIDTH } from "@/lib/web-layout";
+import { useHomePagerInput } from "./home-pager-input";
+import { SlideProvider } from "./home-stage";
 
-// Settle only after the scroll has been quiet this long and rests on a page edge. Covers the
-// web build (scroll snapping sends no drag or momentum events) and a release with no momentum.
-const SETTLE_QUIET_MS = 120;
-const SLIDE_LOST_MS = 600;
+/** After a tap: it leaves at once and lands softly. */
+const TRIP = { duration: MOTION.reshape, easing: Easing.bezier(0.3, 0.05, 0.15, 1) };
+/** After a swipe it goes on as fast as the finger was, and never past its place. It has arrived once less than half a point is left. */
+const LANDS = { damping: 32, energyThreshold: 1e-6, mass: 1, overshootClamping: true, stiffness: 260 };
+/** Past the first and the last page the board follows the finger only a little. */
+const RESISTS = 0.28;
 
 export type HomePagerPageProps = {
   page: HomePage;
-  index: number;
-  /** The page on screen. */
+  /** The selected page. Its board can still be on its way. */
   active: boolean;
-  /** On screen or next to it: worth rendering the board itself. */
+  /** On screen, on its way or next to it: worth rendering the board itself. */
   near: boolean;
-  width: number;
 };
 
 /**
- * The home pager: one page per owned board, then "Add a board". A horizontal paging ScrollView
- * nested in Home's vertical one, so pull-to-refresh and the vertical scroll stay as they were and
- * the platform decides the axis of each drag. The board's tilt is driven by motion sensors and
- * its native view takes no touches, so nothing on a page competes with the swipe.
+ * Home's boards: one page per owned board, then "Add a board". A swipe to the side, a tap on a small board or an arrow
+ * key brings another one; what moves and what stays is in home-stage.tsx. Pull-to-refresh and the vertical scroll are
+ * Home's own: the first direction of a drag decides.
  *
- * Controlled: `index` is the page to show; `onSettle` reports the page the user came to rest
- * on; `onMovingChange` is true from the first scroll of a swipe until it rests.
+ * Controlled: `index` is the page to show; `onSettle` reports the page a swipe goes to, as soon as the finger is lifted.
+ * `onStand` says whose board stands still on the screen, null while one moves. A check-in counts only for that one.
  */
 export function HomeBoardPager({
+  children,
   pages,
   index,
   onSettle,
-  onMovingChange,
+  onStand,
   renderPage,
 }: {
+  /** What is seen. */
+  children: ReactNode;
   pages: HomePage[];
   index: number;
   onSettle: (index: number) => void;
-  onMovingChange: (moving: boolean) => void;
+  onStand: (key: string | null) => void;
+  /** What stands behind each page, without a picture. */
   renderPage: (props: HomePagerPageProps) => ReactNode;
 }) {
-  const { width: windowWidth } = useWindowDimensions();
-  const [pageWidth, setPageWidth] = useState(() => (isWideWebLayout(windowWidth) ? windowWidth - SIDE_RAIL_WIDTH : Math.min(windowWidth, 520)));
-  // True once the real width is known. Until then, and until the first page is in place,
-  // scroll reports are not taken as the user's choice: an early report at x=0 on a cold
-  // launch must not overwrite the selected board.
-  const [measured, setMeasured] = useState(false);
-  const readyRef = useRef(false);
-  // Fabric re-applies contentOffset on every prop change, also mid-gesture, so the initial
-  // offset is frozen here; later moves go through the guarded effect below.
-  const initialOffsetRef = useRef({ x: index * pageWidth, y: 0 });
-  const scrollRef = useRef<ScrollViewInstance>(null);
-  // iOS and Android honour the initial contentOffset; the web build starts at 0 and is moved.
-  const offsetRef = useRef(process.env.EXPO_OS === "web" ? 0 : index * pageWidth);
-  const draggingRef = useRef(false);
-  /** The page it slides to by itself: what it passes, or a scroll that ends early, is nobody's choice. */
-  const goesToRef = useRef<number | null>(null);
-  const shownRef = useRef({ index, keys: "", pageWidth });
   const reduced = useReducedMotion();
-  const lit = useSharedValue(1);
-  const lighting = useAnimatedStyle(() => ({ opacity: lit.value }));
-  const movingRef = useRef(false);
-  const settleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const latest = useRef({ onMovingChange, onSettle, pageCount: pages.length, pageWidth });
-  latest.current = { onMovingChange, onSettle, pageCount: pages.length, pageWidth };
-
-  const setMoving = (moving: boolean) => {
-    if (movingRef.current !== moving) {
-      movingRef.current = moving;
-      latest.current.onMovingChange(moving);
-    }
-  };
-
-  const clearSettleTimer = () => {
-    if (settleTimerRef.current) {
-      clearTimeout(settleTimerRef.current);
-      settleTimerRef.current = null;
-    }
-  };
-
-  const settle = () => {
-    clearSettleTimer();
-    const { pageCount, pageWidth: width } = latest.current;
-    if (draggingRef.current) {
-      return;
-    }
-
-    const nearest = goesToRef.current ?? homePageIndexAtOffset(offsetRef.current, width, pageCount);
-    goesToRef.current = null;
-    if (Math.abs(offsetRef.current - nearest * width) > 1 || !isHomePageAligned(offsetRef.current, width)) {
-      // Came to rest between pages (a width change mid-swipe, a cut-short scroll): snap, so the
-      // pager never stays half-way with the check-in held.
-      offsetRef.current = nearest * width;
-      scrollRef.current?.scrollTo({ x: offsetRef.current, y: 0, animated: false });
-    }
-
-    setMoving(false);
-    if (readyRef.current) {
-      latest.current.onSettle(nearest);
-    }
-  };
-
-  const scheduleSettle = () => {
-    clearSettleTimer();
-    settleTimerRef.current = setTimeout(settle, SETTLE_QUIET_MS);
-  };
-
-  // Taken away in the middle of a swipe, it must not leave the check-in held.
-  useEffect(
-    () => () => {
-      clearSettleTimer();
-      setMoving(false);
-    },
-    [],
-  );
-
   const isFocused = useIsFocused();
+  const at = useSharedValue(index);
+  const distance = useSharedValue(390);
+  const trip = useSharedValue<{ from: number; to: number } | null>(null);
+  const startedAt = useSharedValue(index);
+  /** The page it stands on or goes to. */
+  const aim = useSharedValue(index);
+  const pressedX = useSharedValue(0);
+  /** How far the finger was before the swipe began to count, in points. In a very quick one that is all of it. */
+  const before = useSharedValue(0);
+  const isDragging = useSharedValue(false);
+  const isStarting = useSharedValue(false);
+  const frame = useRef(0);
+  const count = pages.length;
   const keys = pages.map((page) => page.key).join(" ");
-  // Follow the index when it changes from outside (a board added or removed, the selected board
-  // changed elsewhere, the web previous/next controls) or when the page width changes.
+  // Where it rests or goes to, and from where. `index` differs from it only until the effect below has seen a new one.
+  const [rest, setRest] = useState({ from: index, index, isMoving: false, keys });
+  const latest = useRef({ onSettle, onStand, pages });
+  latest.current = { onSettle, onStand, pages };
+
+  function start() {
+    // A finger can take it up before it has arrived. It goes on from there, so the next one has to be ready.
+    setRest((before) => ({ ...before, from: before.index, isMoving: true }));
+    latest.current.onStand(null);
+  }
+  function release(to: number) {
+    swipedAt.current = Date.now();
+    setRest((before) => ({ ...before, index: to, isMoving: true }));
+    latest.current.onSettle(to);
+  }
+  function arrive(to: number) {
+    setRest((before) => ({ ...before, from: to, index: to, isMoving: false }));
+    latest.current.onStand(latest.current.pages[to]?.key ?? null);
+  }
+  const view = useRef<ComponentRef<typeof View>>(null);
+  const swipedAt = useRef(0);
+  useHomePagerInput(view, {
+    hasSwiped: (since) => swipedAt.current >= since && Date.now() - swipedAt.current < 100,
+    onStep: (step) => {
+      if (!rest.isMoving && index + step >= 0 && index + step < count) onSettle(index + step);
+    },
+  });
   useEffect(() => {
-    if (!measured || draggingRef.current || (movingRef.current && goesToRef.current === null)) {
-      return;
-    }
+    latest.current.onStand(latest.current.pages[index]?.key ?? null);
+    return () => cancelAnimationFrame(frame.current);
+    // Once, as it comes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-    const target = index * pageWidth;
-    const before = shownRef.current;
-    shownRef.current = { index, keys, pageWidth };
-    // Behind another page nothing slides: a browser drops that, and Home would come back on the old board.
-    // Chosen below the board or with the keys, not a board that came or went or a window that changed.
-    const isChosen = isFocused && readyRef.current && !reduced && before.keys === keys && before.pageWidth === pageWidth && before.index !== index;
-    // After a swipe it is there already.
-    const isThere = goesToRef.current === null && Math.abs(offsetRef.current - target) <= 1;
-    if (isChosen && !isThere && Math.abs(before.index - index) === 1) {
-      goesToRef.current = index;
-      // A check-in waits from here on, until the board it goes to is the one on the screen,
-      // also when the slide never starts.
-      setMoving(true);
-      scrollRef.current?.scrollTo({ x: target, y: 0, animated: true });
-      clearSettleTimer();
-      settleTimerRef.current = setTimeout(settle, SLIDE_LOST_MS);
-      return;
-    }
-    if (isChosen && !isThere) {
-      // Pages further away aren't drawn yet, so they fade in.
-      lit.value = 0;
-      lit.value = withTiming(1, timing(MOTION.move));
-    }
-    goesToRef.current = null;
-    if (Math.abs(offsetRef.current - target) > 1) {
-      offsetRef.current = target;
-      scrollRef.current?.scrollTo({ x: target, y: 0, animated: false });
-    }
-    readyRef.current = true;
-  }, [index, isFocused, keys, lit, measured, pageWidth, reduced]);
-
-  // A browser drops a scroll made while another page covers Home (a board opened from the list of
-  // boards, a new order), so the page is put in place again once Home is back.
+  // Follow the index when it changes from outside: a tap, a key, a board added or removed.
   useEffect(() => {
-    if (process.env.EXPO_OS !== "web" || !isFocused || !measured) {
+    // One slide after the other. The next one begins where this one ends.
+    if (rest.isMoving || (rest.index === index && rest.keys === keys)) return;
+    // Behind another page nothing slides, nor when a board came or went.
+    if (rest.keys !== keys || !isFocused || reduced) {
+      trip.value = null;
+      at.value = index;
+      aim.value = index;
+      setRest({ from: index, index, isMoving: false, keys });
+      latest.current.onStand(latest.current.pages[index]?.key ?? null);
       return;
     }
-
-    const frame = requestAnimationFrame(() => {
-      if (!draggingRef.current && goesToRef.current === null) {
-        scrollRef.current?.scrollTo({ x: offsetRef.current, y: 0, animated: false });
-      }
+    const from = rest.index;
+    setRest({ from, index, isMoving: true, keys });
+    latest.current.onStand(null);
+    // Drawn first, then moved: its clock would otherwise run while the page is drawn, and the start be missing.
+    isStarting.value = true;
+    aim.value = index;
+    frame.current = requestAnimationFrame(() => {
+      frame.current = requestAnimationFrame(() => {
+        isStarting.value = false;
+        trip.value = { from, to: index };
+        at.value = withTiming(index, TRIP, () => {
+          trip.value = null;
+          at.value = index;
+          scheduleOnRN(arrive, index);
+        });
+      });
     });
-    return () => cancelAnimationFrame(frame);
-  }, [isFocused, measured]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aim, at, index, isFocused, isStarting, keys, reduced, rest, trip]);
 
-  const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    offsetRef.current = event.nativeEvent.contentOffset.x;
-    if (!isHomePageAligned(offsetRef.current, latest.current.pageWidth)) {
-      setMoving(true);
-    }
-    scheduleSettle();
-  };
+  const swipe = useMemo(
+    () =>
+      Gesture.Pan()
+        .enabled(count > 1)
+        .activeOffsetX([-12, 12])
+        .failOffsetY([-12, 12])
+        .onBegin((event) => {
+          pressedX.value = event.absoluteX;
+        })
+        .onStart((event) => {
+          // A slide after a tap comes to its end first.
+          if (trip.value || isStarting.value) return;
+          isDragging.value = true;
+          startedAt.value = at.value;
+          at.value = startedAt.value;
+          before.value = event.absoluteX - pressedX.value - event.translationX;
+          scheduleOnRN(start);
+        })
+        .onUpdate((event) => {
+          if (!isDragging.value) return;
+          // One page for each swipe, however long it is.
+          const least = Math.min(aim.value - 1, startedAt.value);
+          const most = Math.max(aim.value + 1, startedAt.value);
+          const wanted = Math.max(least, Math.min(most, startedAt.value - event.translationX / distance.value));
+          at.value = wanted < 0 ? wanted * RESISTS : wanted > count - 1 ? count - 1 + (wanted - count + 1) * RESISTS : wanted;
+        })
+        .onFinalize((event) => {
+          if (!isDragging.value) return;
+          isDragging.value = false;
+          const velocity = -event.velocityX / distance.value;
+          const way = -(before.value + event.translationX) / distance.value;
+          const to = homePageAfterSwipe({ at: startedAt.value + way, count, from: aim.value, velocity, way });
+          aim.value = to;
+          // Before the spring: one that has nowhere to go, or Reduce Motion, arrives at once, and arriving comes last.
+          scheduleOnRN(release, to);
+          at.value = withSpring(to, { ...LANDS, velocity }, (finished) => {
+            if (finished) scheduleOnRN(arrive, to);
+          });
+        }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [aim, at, before, count, distance, isDragging, isStarting, pressedX, startedAt, trip],
+  );
+  const slide = useMemo(() => ({ at, distance, trip }), [at, distance, trip]);
 
   return (
-    <Animated.View style={lighting}>
-      <ScrollView
-        ref={scrollRef}
-        horizontal
-        pagingEnabled
-        // One page per fling, however fast the swipes come.
-        disableIntervalMomentum
-        decelerationRate="fast"
-        scrollEnabled={pages.length > 1}
-        showsHorizontalScrollIndicator={false}
-        contentOffset={initialOffsetRef.current}
-        scrollEventThrottle={16}
-        onLayout={(event) => {
-          const next = Math.round(event.nativeEvent.layout.width);
-          if (next > 0 && next !== pageWidth) {
-            setPageWidth(next);
-          }
-          if (next > 0 && !measured) {
-            setMeasured(true);
-          }
-        }}
-        onScroll={handleScroll}
-        onScrollBeginDrag={() => {
-          draggingRef.current = true;
-          goesToRef.current = null;
-          setMoving(true);
-          clearSettleTimer();
-        }}
-        onScrollEndDrag={() => {
-          draggingRef.current = false;
-          scheduleSettle();
-        }}
-        onMomentumScrollEnd={(event) => {
-          offsetRef.current = event.nativeEvent.contentOffset.x;
-          // The end of a slide that another tap has already replaced.
-          if (goesToRef.current !== null && Math.abs(offsetRef.current - goesToRef.current * pageWidth) > 1) return scheduleSettle();
-          settle();
-        }}
-        style={{ flexGrow: 0 }}
-      >
-        {pages.map((page, pageIndex) => (
-          <View key={page.key} style={{ width: pageWidth }}>
-            {renderPage({
-              active: pageIndex === index,
-              index: pageIndex,
-              near: Math.abs(pageIndex - index) <= 1,
-              page,
-              width: pageWidth,
-            })}
-          </View>
-        ))}
-      </ScrollView>
-    </Animated.View>
+    <SlideProvider value={slide}>
+      <GestureDetector gesture={swipe} touchAction="pan-y">
+        <View ref={view}>
+          {children}
+          {pages.map((page, pageIndex) => (
+            <Fragment key={page.key}>
+              {renderPage({
+                active: pageIndex === index,
+                // Two on each side of the one it comes from: they are made while it stands still, not when the finger lifts,
+                // and a few quick swipes don't get past them. The one beside a page two away waits until that one has arrived.
+                near: Math.abs(pageIndex - rest.from) <= 2 || pageIndex === index || pageIndex === rest.index,
+                page,
+              })}
+            </Fragment>
+          ))}
+        </View>
+      </GestureDetector>
+    </SlideProvider>
   );
 }

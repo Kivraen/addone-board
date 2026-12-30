@@ -89,6 +89,13 @@ int main() {
     BoardArt::dissolve(from, to, p, out);
     printf(" %08x", sum(out));
   }
+  // The same days again but for the first line: they stay as they are.
+  memcpy(to + 63, from + 63, 504 - 63);
+  printf("\nsteady");
+  for (int p = 0; p <= 1024; p += 64) {
+    BoardArt::dissolve(from, to, p, out);
+    printf(" %08x", sum(out));
+  }
   printf("\n");
   return 0;
 }

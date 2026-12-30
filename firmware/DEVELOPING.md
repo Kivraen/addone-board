@@ -11,7 +11,7 @@ The firmware is C++ with Arduino on a classic ESP32 (4 MB flash), built with Pla
 - **The loop never waits.** `FirmwareApp::loop()` reads the button and draws the lights. Slow work goes in small steps or in the background task, or presses get lost.
 - **Mind the power.** The panel is held to `kSafeMaxBrightness` (40 of 255) and 1,800 mA in `include/config.h`. Raising either needs a stronger supply and thicker wires. Read the wiring part of the build guide first.
 - **Leave the core alone if the board should be able to join an account.** What that is, and why: [Docs/CORE.md](../Docs/CORE.md). Check it with `node tools/firmware-core/check.mjs`. Everything else is yours.
-- **Name your version `2.2.3-mine.1`.** Then our updates over the internet never replace it (`Docs/CORE.md`, "Version").
+- **Name your version `2.3.0-mine.1`.** Then our updates over the internet never replace it (`Docs/CORE.md`, "Version").
 - **No secrets in the code.** `include/cloud_config.public.h` is public: it holds the server's address and its public key, never a password.
 
 ## Pins and parts
