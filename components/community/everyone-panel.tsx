@@ -24,7 +24,7 @@ import { MOTION } from "@/lib/motion";
 import { BoardGrid } from "./board-grid";
 import { CommunityBoardCard } from "./community-board-card";
 import { Button, Notice, ProblemCard, StateCard } from "./community-ui";
-import { asFollowable, FollowButton } from "./follow-button";
+import { asFollowable, FollowButton, followPlace } from "./follow-button";
 import { EveryoneLoading } from "./people-loading";
 
 const SEARCH_AFTER_MS = 400;
@@ -59,6 +59,7 @@ function PeopleList({ boards, people }: { boards: CommunityBoard[]; people: Comm
           first={first}
           isCalm={index >= LIVELY}
           key={first.ownerUserId}
+          said={followPlace(first.ownerUserId)}
           onOpenPerson={
             first.handle
               ? (boardId) => {

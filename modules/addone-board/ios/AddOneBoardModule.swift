@@ -14,6 +14,7 @@ public final class AddOneBoardModule: Module {
         View(AddOneBoardView.self) {
             Events("onUnavailable")
             Prop("frameData") { (view: AddOneBoardView, data: [Int]) in view.apply(data) }
+            Prop("picture") { (view: AddOneBoardView, lights: [Int]) in view.show(lights) }
             Prop("focused") { (view: AddOneBoardView, enabled: Bool) in
                 view.screenActive = enabled
                 view.refresh()
@@ -51,6 +52,9 @@ final class AddOneBoardView: ExpoView, MTKViewDelegate {
     var caseColor: SIMD3<Float>?
     private var renderer: BoardRenderer?
     private var words = [UInt32]()
+    /// 168 colors in place of the days, and whether they are used.
+    private var picture = AddOneBoardView.noPicture
+    private static let noPicture = [UInt32](repeating: 0, count: 169)
     private var sensors: CMMotionManager?
     private var reference: CMAttitude?
     private var calibration = BoardCalibration()
@@ -142,6 +146,14 @@ final class AddOneBoardView: ExpoView, MTKViewDelegate {
         canvas.setNeedsDisplay()
     }
 
+    /// A celebration or art on the board's own lights, so that it tilts along. Empty: the days.
+    func show(_ lights: [Int]) {
+        let next = lights.count == 168 ? lights.map { UInt32(clamping: $0) } + [1] : Self.noPicture
+        guard next != picture else { return }
+        picture = next
+        canvas.setNeedsDisplay()
+    }
+
     @objc func refresh() {
         guard moving && tilt else { stop(); return }
         guard sensors?.isDeviceMotionActive != true else { return }
@@ -228,7 +240,7 @@ final class AddOneBoardView: ExpoView, MTKViewDelegate {
         guard words.count == 25 else { return }
         let elapsed = checkStart.map { CACurrentMediaTime()-$0 } ?? 1
         let pulse = elapsed < 0.48 ? Float(sin(Double.pi*elapsed/0.48)) : 0
-        renderer?.draw(pose:pose,brightness:1,pulse:pulse,weeks:words,caseColor:caseColor)
+        renderer?.draw(pose:pose,brightness:1,pulse:pulse,weeks:words,picture:picture,caseColor:caseColor)
     }
 }
 

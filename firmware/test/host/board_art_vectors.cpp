@@ -31,18 +31,27 @@ int main() {
   }
   const int today[3][2] = {{2, 0}, {7, 13}, {0, 20}};
   // White with green weeks, blue with white ones, orange with its weeks' light off.
-  const uint8_t colors[3][2][3] = {{{255, 255, 255}, {77, 255, 0}}, {{63, 188, 255}, {255, 255, 255}}, {{255, 122, 26}, {0, 0, 0}}};
+  const uint8_t colors[4][2][3] = {{{255, 255, 255}, {77, 255, 0}}, {{63, 188, 255}, {255, 255, 255}}, {{255, 122, 26}, {0, 0, 0}},
+                                   {{255, 255, 255}, {0, 0, 0}}};
+  const uint32_t days[3] = {5, 100, 1000};  // each way of the ripple, and numbers of each kind
   for (int id = 0; id < CheckinAnimation::kCount; ++id) {
-    for (int board = 0; board < 3; ++board) {
+    if (CheckinAnimation::standIn(id) != id) continue;  // no longer drawn here; the app has its own list of these
+    for (int board = 0; board < 4; ++board) {
       printf("animation %d %d", id, board);
-      for (const auto& home : today) {
+      for (int k = 0; k < 3; ++k) {
+        const auto& home = today[k];
         for (uint32_t ms = 0; ms <= CheckinAnimation::lengthMs(id); ms += CheckinAnimation::lengthMs(id) / 23) {
-          CheckinAnimation::draw(id, colors[board][0], colors[board][1], home[0], home[1], from, to, ms, out);
+          CheckinAnimation::draw(id, colors[board][0], colors[board][1], home[0], home[1], from, to, ms, days[k], out);
           printf(" %08x", sum(out));
         }
       }
       printf("\n");
     }
+  }
+  for (int level = 0; level < 3; ++level) {
+    printf("surprise %d", level);
+    for (int day = 0; day < 60; ++day) printf(" %d", CheckinAnimation::surprise(static_cast<CheckinAnimation::Level>(level), 20800 + day, day));
+    printf("\n");
   }
   static uint8_t piece[53 + 3 * 84] = {1, 3, 170, 0, 3};  // fades, and rests 2 seconds
   for (int i = 8; i < static_cast<int>(sizeof(piece)); ++i) piece[i] = BoardDraw::dice(i);
@@ -81,7 +90,7 @@ int main() {
   }
   printf("\nnumber");
   for (int i = 0; i < 40; ++i) {
-    BoardArt::drawNumber(i * i, i * 211, colors[i % 3][0], out);
+    BoardArt::drawNumber(i * i * i, i * 211, colors[i % 3][0], out);
     printf(" %08x", sum(out));
   }
   printf("\ndissolve");

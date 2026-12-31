@@ -493,7 +493,8 @@ bool FirmwareApp::wifiIsSilent_(bool connected) {
       (standalone_ && answeredAt == 0 && timeService_.hasValidTime())) {
     heardForMs = 0;
   }
-  return silentWifi_.rejoin(connected, !standalone_, otaClient_.isPendingBootVerification(), nowMs, heardForMs);
+  return silentWifi_.rejoin(connected, !standalone_, otaClient_.isPendingBootVerification(), nowMs, heardForMs,
+                            cloudClient_.failedCalls());
 }
 
 BootHold::Result FirmwareApp::captureBootHoldWithFeedback_(bool pendingOtaBoot) {
@@ -1893,7 +1894,7 @@ bool FirmwareApp::renderRecoveryVisualIfActive_(uint8_t brightness) {
 }
 
 bool FirmwareApp::tryEmitFriendCelebration_() {
-  if (!hasAuthoritativeTime_()) {
+  if (!hasAuthoritativeTime_() || !celebrationCall_.due(millis())) {
     return false;
   }
 
@@ -1990,6 +1991,7 @@ bool FirmwareApp::tryEmitFriendCelebration_() {
         dayLogJson);
   }
   if (!published) {
+    celebrationCall_.waitFor(millis(), kCelebrationRetryMs, 0, 0);  // a server that refuses is not asked without a pause
     return false;
   }
 
@@ -2799,6 +2801,7 @@ bool FirmwareApp::applyCloudCommand_(const CloudClient::DeviceCommand& command, 
     timeService_.applySettings(deviceSettings_.current());
     const uint8_t nextMinimum = deviceSettings_.current().weeklyTarget;
     const bool resetApplied = habitTracker_.resetHistory(nowLogical, nextMinimum, command.baseRevision, failureReason);
+    if (resetApplied) forgetOlderDays_();
     if (resetApplied && nudge_.phase != Nudge::Off) setNudge_(Nudge::State{}, false);  // it was for the old habit
     if (stateMutex_) {
       xSemaphoreGive(stateMutex_);
@@ -2908,6 +2911,7 @@ bool FirmwareApp::applyCloudCommand_(const CloudClient::DeviceCommand& command, 
         nextRevision,
         hasRestoredDayLog ? &restoredDayLog : nullptr,
         failureReason);
+    if (restored) forgetOlderDays_();
     if (restored && nudge_.phase != Nudge::Off) setNudge_(Nudge::State{}, false);
     if (stateMutex_) {
       xSemaphoreGive(stateMutex_);
@@ -3132,7 +3136,8 @@ bool FirmwareApp::flushRuntimeSnapshot_() {
       provisioningStore_.forgetLocalStartDay();
       localStartDay_ = DayLog::kNoDate;
     }
-    uint32_t currentRevision = revision;
+    // Without a look at the board's state it counts as newer: sent once more, never forgotten.
+    uint32_t currentRevision = revision + 1;
     if (stateMutex_ && xSemaphoreTake(stateMutex_, pdMS_TO_TICKS(25)) == pdTRUE) {
       currentRevision = habitTracker_.runtimeRevision();
       xSemaphoreGive(stateMutex_);
@@ -3739,7 +3744,7 @@ void FirmwareApp::tickTracking_() {
             const HabitCore& core = habitTracker_.core();
             if (nudge_.phase == Nudge::Blinks &&
                 BoardLayout::cellForDay(core.recipe, core.judgingStart(), core.boardToday(), core.boardToday(), row, col)) {
-              nudgePulse_.draw(millis(), frame.pixels[row][col].raw);
+              nudgePulse_.draw(millis(), brightness, frame.pixels[row][col].raw);
             }
             boardRenderer_.renderFrame(frame, brightness);
           }

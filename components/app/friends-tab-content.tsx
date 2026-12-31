@@ -1,35 +1,48 @@
-import { useFocusEffect, useIsFocused } from "expo-router/react-navigation";
+import { useFocusEffect, useIsFocused, useNavigationState, useRoute } from "expo-router/react-navigation";
 import { type Href, useRouter } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { RefreshControl, Text, useWindowDimensions, View } from "react-native";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { RefreshControl, type ScrollViewInstance, Text, useWindowDimensions, View, type ViewInstance } from "react-native";
+import Animated from "react-native-reanimated";
 
-import { StudioTitle } from "@/components/app/studio-controls";
-import { BOARD_GAP, LineGrid, PeopleCards } from "@/components/community/board-grid";
+import { StudioAction, StudioTitle } from "@/components/app/studio-controls";
+import { ArrangePeople } from "@/components/community/arrange-people";
+import { BOARD_GAP, LineGrid, PeopleCards, SmallGrid } from "@/components/community/board-grid";
 import { Avatar, Body, Button, Notice, PersonRow, ProblemCard, StateCard } from "@/components/community/community-ui";
 import { SearchField, useSomeToMeet } from "@/components/community/everyone-panel";
-import { FollowedPersonCard, FollowedPersonLine } from "@/components/community/followed-board-card";
+import { FollowedBoardSmall, FollowedPersonCard, FollowedPersonLine } from "@/components/community/followed-board-card";
 import { PeopleHeading } from "@/components/community/people-cards";
-import { FindButton, FindCard, FOLLOWERS_LINE, FollowersLine } from "@/components/community/people-links";
+import { FindButton, FindCard, FOLLOWERS_LINE, FollowersLine, SortButton, ViewButton } from "@/components/community/people-links";
 import { FollowingLoading } from "@/components/community/people-loading";
 import { PeopleSide } from "@/components/community/people-side";
 import { ShowBoardQuestion } from "@/components/community/show-board-card";
+import { TAB_TOP, useTabRow } from "@/components/layout/page-bar";
 import { ScreenScrollView, ScreenSection } from "@/components/layout/screen-frame";
 import { Appear } from "@/components/ui/appear";
 import { Reveal } from "@/components/ui/reveal";
+import { Said } from "@/components/ui/said";
+import { Covered } from "@/components/ui/covered";
 import { Fold } from "@/components/ui/fold";
+import { InSteps } from "@/components/ui/in-steps";
+import { Swap } from "@/components/ui/swap";
 import { theme } from "@/constants/theme";
 import { useAuth } from "@/hooks/use-auth";
 import { useCommunityActions, useCommunityMe, useFollowers, useFollowing, useFollowingBoards, usePeopleGate } from "@/hooks/use-community";
 import { formatFriendsError, useFriends } from "@/hooks/use-friends";
+import { useFriendOrder } from "@/hooks/use-friend-order";
 import { useFriendsRequestNotifications } from "@/hooks/use-friends-request-notifications";
 import { useIsMountedRef } from "@/hooks/use-is-mounted-ref";
+import { useTurn } from "@/hooks/use-turn";
 import { personRoute } from "@/lib/community/links";
+import { type AskedBoard, askedBoard, forgetAskedBoard, onAskedBoard, withAskedPerson } from "@/lib/community/open-on-people";
+import { inMyOrder } from "@/lib/community/order";
 import { classifyCommunityError, handleForSharedBoard, memberNotice, newFollowers, onePerPerson } from "@/lib/community/rules";
-import { checkedInToday, type FollowedPerson, followedPeople, matchesPerson } from "@/lib/community/today";
-import { askFirst, showToast } from "@/lib/dialog";
+import { checkedInToday, type FollowedPerson, followedPeople, matchesPerson, namesOfSeveral } from "@/lib/community/today";
+import { askFirst } from "@/lib/dialog";
+import { hush, sayProblem } from "@/lib/said";
 import { shouldHoldFriendsEmptyState } from "@/lib/friends-state";
 import { triggerNavigationHaptic, triggerPrimaryActionFailureHaptic, triggerPrimaryActionSuccessHaptic } from "@/lib/haptics";
 import { isWideWebLayout, WIDE_PAGE } from "@/lib/web-layout";
+import { usePeopleViewStore } from "@/store/people-view";
 import { DeviceShareRequest, SharedBoard } from "@/types/addone";
 
 interface FriendsTabContentProps {
@@ -37,7 +50,9 @@ interface FriendsTabContentProps {
 }
 
 /** Up to here every followed person is a card; with more, only who checked in today is, the latest ones. */
-const ALL_AS_CARDS = 4;
+const ALL_AS_CARDS = 8;
+/** Of the small cards, drawn before the others when the list changes: as many as a phone shows. */
+const AT_ONCE = 6;
 /** From here on the list gets a search field. */
 const SEARCH_FROM = 10;
 const SHARED_BOARDS_EMPTY_CONFIRM_DELAY_MS = 3_500;
@@ -68,6 +83,7 @@ function RequestRow(props: { busy: "approve" | "reject" | null; disabled: boolea
           <Button accessibilityLabel={`Accept ${name}`} disabled={props.disabled} label="Accept" loading={props.busy === "approve"} onPress={props.onApprove} />
         </View>
       </View>
+      <Said gap={14} of={`request ${props.request.id}`} />
     </View>
   );
 }
@@ -115,17 +131,27 @@ const FRESH_MS = 15_000;
  * Sorted when the page is opened or pulled down, and once more with the read
  * that follows, if there is one: after that nobody moves while the page is being used.
  */
-function useFollowedPeople(boards: SharedBoard[], { fewest, isFocused, readAt, reads }: { /** Cards of a long list on a day without check-ins. */ fewest: number; isFocused: boolean; readAt: number; reads: number }) {
-  const visit = useRef({ count: 0, isFocused: false, isFresh: false, readAt });
-  if (visit.current.isFocused !== isFocused) visit.current = { count: visit.current.count + 1, isFocused, isFresh: Date.now() - readAt <= FRESH_MS, readAt };
-  const moment = [visit.current.count, reads, visit.current.isFresh || visit.current.readAt === readAt].join();
+function useFollowedPeople(boards: SharedBoard[], { allAsCards, asked, fewest, isFocused, mine, readAt, reads }: { /** However many they are. */ allAsCards: boolean; /** The board tapped on Home: its person is a card. */ asked: AskedBoard | null; /** Cards of a long list on a day without check-ins. */ fewest: number; isFocused: boolean; /** My own order, or null. */ mine: string[] | null; readAt: number; reads: number }) {
+  const visit = useRef<{ asked: number | null; count: number; isFocused: boolean; isFresh: boolean; readAt: number }>({ asked: null, count: 0, isFocused: false, isFresh: false, readAt });
+  const { current: now } = visit;
+  // As the page is left it stays as it is: it is still seen for a moment, and may come back from under another page.
+  if (isFocused && !now.isFocused) visit.current = { asked: asked?.at ?? null, count: now.count + 1, isFocused, isFresh: Date.now() - readAt <= FRESH_MS, readAt };
+  else if (!isFocused && now.isFocused) visit.current = { ...now, isFocused };
+  if (asked && visit.current.asked !== asked.at) visit.current = { ...visit.current, asked: asked.at };
+  const opened = visit.current;
+  // Gone to one board, nobody moves above it, also not with what is read then. A pull sorts anew.
+  const visitKey = opened.asked === null ? `${opened.count}` : `asked ${opened.asked}`;
+  const moment = [visitKey, reads, allAsCards, mine?.join(" "), opened.asked !== null || opened.isFresh || opened.readAt === readAt].join();
   const shown = useRef<{ cardCount: number; moment: string; people: FollowedPerson<SharedBoard>[] }>({ cardCount: 0, moment: "", people: [] });
   const isNew = shown.current.moment !== moment || shown.current.people.length === 0;
-  const people = followedPeople(boards, isNew ? [] : shown.current.people);
-  const doneCount = people.findIndex((person) => !person.boards.some((board) => checkedInToday(board)));
-  const cardCount = isNew ? Math.min(ALL_AS_CARDS, Math.max(fewest, doneCount < 0 ? people.length : doneCount)) : shown.current.cardCount;
-  shown.current = { cardCount, moment, people };
-  return { cardCount, people };
+  const sorted = followedPeople(boards, isNew ? [] : shown.current.people);
+  const people = mine ? inMyOrder(sorted, ({ key }) => key, mine) : sorted;
+  const doneCount = mine ? -1 : people.findIndex((person) => !person.boards.some((board) => checkedInToday(board)));
+  const cardCount = allAsCards ? people.length : isNew ? Math.min(ALL_AS_CARDS, Math.max(fewest, doneCount < 0 ? people.length : doneCount)) : shown.current.cardCount;
+  // Who was put first for this stays there for the rest of the visit.
+  const all = withAskedPerson(people, cardCount, asked?.id ?? null);
+  shown.current = { ...all, moment };
+  return { ...all, visitKey };
 }
 
 function People({ bottomInset = theme.layout.tabScrollBottom }: FriendsTabContentProps) {
@@ -191,7 +217,7 @@ function People({ bottomInset = theme.layout.tabScrollBottom }: FriendsTabConten
       triggerPrimaryActionSuccessHaptic();
     } catch {
       triggerPrimaryActionFailureHaptic();
-      showToast("The board wasn’t removed. Try again.", "error");
+      sayProblem(`leave ${board.id}`, "The board wasn’t removed. Try again.");
     }
   }
   // The server tells of a change at once (use-people-live). In case that is lost,
@@ -248,13 +274,14 @@ function People({ bottomInset = theme.layout.tabScrollBottom }: FriendsTabConten
   }, [hasNewPendingRequests, isFocused, markNewPendingRequestsSeen]);
   const [activeRequest, setActiveRequest] = useState<{ id: string; action: "approve" | "reject" } | null>(null);
   const answerRequest = async (id: string, action: "approve" | "reject") => {
+    hush(`request ${id}`);
     setActiveRequest({ id, action });
     try {
       await (action === "approve" ? approveRequest(id) : rejectRequest(id));
       triggerPrimaryActionSuccessHaptic();
     } catch (error) {
       triggerPrimaryActionFailureHaptic();
-      showToast(formatFriendsError(error, "That didn’t go through. Try again."), "error");
+      sayProblem(`request ${id}`, formatFriendsError(error, "That didn’t go through. Try again."));
     } finally {
       if (isMountedRef.current) setActiveRequest(null);
     }
@@ -364,12 +391,65 @@ function People({ bottomInset = theme.layout.tabScrollBottom }: FriendsTabConten
   };
   const toFind = useSomeToMeet(hasCommunity);
 
+  // Tapped on Home: the page opens at that board. A page opened from here comes back to the same place.
+  const asked = useSyncExternalStore(onAskedBoard, askedBoard, () => null);
+  const route = useRoute();
+  const isOnTab = useNavigationState((tabs) => tabs.routes[tabs.index]?.key === route.key);
+  useEffect(() => {
+    if (isOnTab) return forgetAskedBoard;
+  }, [isOnTab]);
+
+  const { ids: mine, save, saved, turn: sortBy } = useFriendOrder("people");
+  const { isArriving, isTurning, turn, turning } = useTurn();
+  const { isSmall: wantsSmall, setIsSmall } = usePeopleViewStore();
+  // Only where the button for it is.
+  const isSmall = wantsSmall && hasCommunity;
   // One card or line for each person, with all their boards, as they stood when the page was opened.
-  const { cardCount, people } = useFollowedPeople(sharedBoardsForDisplay, { fewest: wide ? 2 : 1, isFocused, readAt: communityBoardsUpdatedAt, reads });
-  const isLong = people.length > ALL_AS_CARDS;
+  const { cardCount, people, visitKey } = useFollowedPeople(sharedBoardsForDisplay, { allAsCards: isSmall, asked, fewest: wide ? 2 : 1, isFocused, mine, readAt: communityBoardsUpdatedAt, reads });
+  const isLong = people.length > ALL_AS_CARDS && !isSmall;
   const cards = isLong ? people.slice(0, cardCount) : people;
   const canFind = people.length >= SEARCH_FROM;
   const isFinding = canFind && search.trim() !== "";
+
+  const scroll = useRef<ScrollViewInstance>(null);
+  const putAt = useRef<(y: number) => void>(null);
+  const askedCard = useRef<ViewInstance>(null);
+  const isAway = useRef(false);
+  const tabRow = useTabRow();
+  const above = wide ? 24 : TAB_TOP + tabRow + 14;
+  const askedAt = asked?.at;
+  // A search from before gives way to it, once: from then on the field is the reader's again.
+  const [clearedFor, setClearedFor] = useState<number>();
+  if (askedAt !== undefined && clearedFor !== askedAt) {
+    setClearedFor(askedAt);
+    setSearch("");
+  }
+  // Before anything is drawn: the page is there already when it comes into sight. On the iPhone that is while Home still
+  // shows; a browser knows no places on a page that is hidden, so there it is as the page opens.
+  useLayoutEffect(() => {
+    if (askedAt === undefined) {
+      // The next visit begins at the top again.
+      if (isOnTab && isAway.current) putAt.current?.(0);
+      if (isOnTab) isAway.current = false;
+      return;
+    }
+    if (isLoading) return;
+    const go = (y: number) => {
+      isAway.current = true;
+      putAt.current?.(Math.max(0, y - above));
+    };
+    const page = scroll.current?.getInnerViewRef();
+    const card = askedCard.current;
+    if (!page || !card) return;
+    if (process.env.EXPO_OS !== "web") card.measureLayout(page, (_x, y) => go(y));
+    else if (isOnTab) go((card as unknown as HTMLElement).getBoundingClientRect().top - (page as unknown as HTMLElement).getBoundingClientRect().top);
+    // Once for each tap: afterwards the page is the reader's.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askedAt, isLoading, isOnTab]);
+  // The cards make way for a short list to put in order, until "Done" or until the page is left.
+  const [isArranging, setIsArranging] = useState(false);
+  if (isArranging && (!isOnTab || people.length < 2)) setIsArranging(false);
+  const alike = namesOfSeveral(people);
   const lines = isFinding
     ? people.flatMap((person) => {
         // The board that was looked for stands for the person.
@@ -379,7 +459,7 @@ function People({ bottomInset = theme.layout.tabScrollBottom }: FriendsTabConten
     : people.slice(cards.length);
 
   const boardsSection = (
-    <View style={{ gap: BOARD_GAP }}>
+    <Animated.View pointerEvents={isTurning ? "none" : "auto"} style={[{ gap: BOARD_GAP }, turning]}>
       {showSharedBoardsErrorCard ? (
         hasCommunity && followingProblem ? (
           <ProblemCard
@@ -393,18 +473,44 @@ function People({ bottomInset = theme.layout.tabScrollBottom }: FriendsTabConten
       {isFollowingEmpty && followed.length > 0 ? <FollowedWithoutBoards /> : null}
       {sharedBoardsForDisplay.length > 0 ? (
         <>
-          {isFinding ? null : (
-            <PeopleCards people={cards} render={({ boards: theirs, front }) => <FollowedPersonCard boards={theirs} canFollow={hasCommunity} front={front} onLeave={hasCommunity ? undefined : leaveBoard} personHandle={handleForBoard(theirs[0])} />} />
+          {isFinding ? null : isSmall ? (
+            <InSteps all={wide || asked !== null} first={AT_ONCE} isHeld={isArriving && !wide} items={people}>
+              {(some) => (
+                <SmallGrid>
+                  {some.flatMap(({ boards: theirs }) =>
+                    theirs.map((board) => (
+                      <View collapsable={false} key={board.id} ref={asked?.id === board.id ? askedCard : undefined} style={{ flex: 1 }}>
+                        <FollowedBoardSmall board={board} personHandle={handleForBoard(board)} saysHandle={alike.has(board.ownerName)} />
+                      </View>
+                    )),
+                  )}
+                </SmallGrid>
+              )}
+            </InSteps>
+          ) : (
+            // Sorted another way, there can be more large cards: they just stand there, too.
+            <PeopleCards people={isArriving && !wide ? cards.slice(0, 2) : cards} visit={`${visitKey} ${mine ? "mine" : "automatic"} ${isArriving}`} render={({ boards: theirs, front }) => {
+              const isAsked = asked !== null && theirs.some(({ id }) => id === asked.id);
+              return (
+                <View collapsable={false} ref={isAsked ? askedCard : undefined}>
+                  <FollowedPersonCard asked={isAsked ? asked : null} boards={theirs} canFollow={hasCommunity} front={front} onLeave={hasCommunity ? undefined : leaveBoard} personHandle={handleForBoard(theirs[0])} />
+                </View>
+              );
+            }} />
           )}
-          {isLong ? (
+          {(isLong || isFinding) && !(isArriving && !wide) ? (
             <View style={{ gap: 6, paddingTop: isFinding ? 0 : 30 }}>
               {isFinding ? null : <PeopleHeading>More people</PeopleHeading>}
               {lines.length > 0 ? (
-                <LineGrid>
-                  {lines.map(({ boards: theirs, front, key }) => (
-                    <FollowedPersonLine boards={theirs} canFollow={hasCommunity} front={front} key={key} onLeave={hasCommunity ? undefined : leaveBoard} personHandle={handleForBoard(theirs[0])} />
-                  ))}
-                </LineGrid>
+                <InSteps all={wide || isFinding} first={AT_ONCE} items={lines}>
+                  {(some) => (
+                    <LineGrid>
+                      {some.map(({ boards: theirs, front, key }) => (
+                        <FollowedPersonLine boards={theirs} canFollow={hasCommunity} front={front} key={key} onLeave={hasCommunity ? undefined : leaveBoard} personHandle={handleForBoard(theirs[0])} />
+                      ))}
+                    </LineGrid>
+                  )}
+                </InSteps>
               ) : (
                 <Body>Nobody you follow matches this.</Body>
               )}
@@ -412,17 +518,50 @@ function People({ bottomInset = theme.layout.tabScrollBottom }: FriendsTabConten
           ) : null}
         </>
       ) : null}
-    </View>
+    </Animated.View>
   );
 
   // A long list of my own can be searched; without the community its field opens from the title.
   const searchField = canFind ? <SearchField hint={`Find in ${people.length} people`} onChange={setSearch} value={search} /> : null;
   const findButton = hasCommunity || isSettingUp ? <FindButton onPress={openFind} /> : null;
+  const arrange = () => {
+    triggerNavigationHaptic();
+    setSearch("");
+    setIsArranging(true);
+    putAt.current?.(0);
+  };
+  const doneButton = <StudioAction label="Done" onPress={() => setIsArranging(false)} />;
+  const sortButton = !isLoading && !isArranging && hasCommunity && people.length > 0 && !isFinding ? (
+    <View style={{ flexDirection: "row", gap: 8 }}>
+      <ViewButton
+        isSmall={isSmall}
+        onChange={(next) => {
+          triggerNavigationHaptic();
+          turn(() => setIsSmall(next));
+        }}
+      />
+      {people.length > 1 ? <SortButton isMine={mine !== null} onArrange={arrange} onSort={(isMine) => (isMine && saved.length === 0 ? (save(people.map(({ key }) => key)), arrange()) : isMine !== (mine !== null) ? turn(() => sortBy(isMine)) : undefined)} /> : null}
+    </View>
+  ) : null;
+  const arrangeHint = (
+    // As high as what it makes way for.
+    <View style={{ minHeight: wide && canFind ? 44 : FOLLOWERS_LINE, justifyContent: "center" }}>
+      <Body>Home has its own order.</Body>
+    </View>
+  );
   // Its place is kept while it loads, or the boards would jump.
   const followersLine = isLoading && (hasCommunity || isSettingUp) ? (
     <View style={{ height: FOLLOWERS_LINE }} />
   ) : followerCount > 0 ? (
-    <FollowersLine newCount={newCount} onPress={openFollowers} people={followersNewestFirst} />
+    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+      <FollowersLine newCount={newCount} onPress={openFollowers} people={followersNewestFirst} />
+      {sortButton}
+    </View>
+  ) : sortButton ? (
+    <View style={{ minHeight: FOLLOWERS_LINE, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+      <Body>{`Following ${people.length}`}</Body>
+      {sortButton}
+    </View>
   ) : null;
   // Part of what loads: the title never moves.
   const notices = (
@@ -446,21 +585,25 @@ function People({ bottomInset = theme.layout.tabScrollBottom }: FriendsTabConten
     </>
   );
   const boards = (
-    <Reveal placeholder={<FollowingLoading />} ready={!isLoading}>
-      <View style={{ gap: wide ? 28 : 24 }}>
-        {notices}
-        {showEmptyCard ? (
-          hasCommunity ? (
-            <StateCard actionLabel="Find people" body="Follow someone and their board shows up here." icon="people" onAction={openFind} title="You don’t follow anyone yet" />
-          ) : (
-            <Body>No boards here yet.</Body>
-          )
-        ) : null}
-        {boardsSection}
-        {isFollowingReady && !isFinding ? <WithoutCard people={followingPeople.filter(({ handle, userId }) => !people.some(({ boards: theirs, key }) => key === userId || (handle !== null && handleForBoard(theirs[0]) === handle)))} /> : null}
-        {hasCommunity && hasBoards && !isFinding ? <FindCard onPress={openFind} people={toFind} /> : null}
-      </View>
-    </Reveal>
+    <Covered isOn={isArranging} cover={<ArrangePeople covered={wide ? 0 : bottomInset} handleOf={({ boards: theirs }) => (alike.has(theirs[0].ownerName) ? handleForBoard(theirs[0]) : null)} onSort={save} people={people} />}>
+      {/* It goes and comes back with the cards: beside them, everything below it would move. */}
+      {wide ? null : <Fold>{searchField ? <View style={{ marginTop: -6, paddingBottom: 20 }}>{searchField}</View> : null}</Fold>}
+      <Reveal placeholder={<FollowingLoading isSmall={isSmall || (wantsSmall && isSettingUp)} />} ready={!isLoading}>
+        <View style={{ gap: wide ? 28 : 24 }}>
+          {notices}
+          {showEmptyCard ? (
+            hasCommunity ? (
+              <StateCard actionLabel="Find people" body="Follow someone and their board shows up here." icon="people" onAction={openFind} title="You don’t follow anyone yet" />
+            ) : (
+              <Body>No boards here yet.</Body>
+            )
+          ) : null}
+          {boardsSection}
+          {isFollowingReady && !isFinding ? <WithoutCard people={followingPeople.filter(({ handle, userId }) => !people.some(({ boards: theirs, key }) => key === userId || (handle !== null && handleForBoard(theirs[0]) === handle)))} /> : null}
+          {hasCommunity && hasBoards && !isFinding ? <FindCard onPress={openFind} people={toFind} /> : null}
+        </View>
+      </Reveal>
+    </Covered>
   );
   const refreshControl = <RefreshControl onRefresh={() => void pullToRefresh()} refreshing={isPullRefreshing} tintColor={theme.colors.textSecondary} />;
 
@@ -470,14 +613,25 @@ function People({ bottomInset = theme.layout.tabScrollBottom }: FriendsTabConten
     return (
       <ScreenScrollView
         {...WIDE_PAGE}
+        ref={scroll}
+        putAt={putAt}
         refreshControl={refreshControl}
       >
         <View style={{ gap: 36 }}>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 24, minHeight: 48 }}>
             <StudioTitle title="People" />
             <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
-              {searchField ? <View style={{ width: 280 }}>{searchField}</View> : null}
-              {findButton}
+              <Swap end id={isArranging ? "arrange" : "sort"}>
+                {isArranging ? (
+                  arrangeHint
+                ) : (
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
+                    {searchField ? <View style={{ width: 280 }}>{searchField}</View> : null}
+                    {sortButton}
+                  </View>
+                )}
+              </Swap>
+              <Swap end id={isArranging ? "done" : "find"}>{isArranging ? doneButton : findButton}</Swap>
             </View>
           </View>
           <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 56 }}>
@@ -501,16 +655,24 @@ function People({ bottomInset = theme.layout.tabScrollBottom }: FriendsTabConten
 
   return (
     <ScreenScrollView
+      ref={scroll}
+      putAt={putAt}
       keepsFieldVisible={false}
       bottomInset={bottomInset}
       contentMaxWidth={520}
       refreshControl={refreshControl}
-      tabTop={{ action: findButton, title: "People" }}
+      tabTop={{ action: <Swap end id={isArranging ? "done" : "find"}>{isArranging ? doneButton : findButton}</Swap>, title: "People" }}
     >
       <ScreenSection style={{ gap: 20 }}>
         <View>
-          <Fold>{followersLine ? <View style={{ paddingTop: 10 }}>{followersLine}</View> : null}</Fold>
-          <Fold>{searchField ? <View style={{ paddingTop: 14 }}>{searchField}</View> : null}</Fold>
+          <Fold>
+            {followersLine || isArranging ? (
+              // In one place, so that the list lies down exactly where the cards were.
+              <View style={{ paddingTop: 16 }}>
+                <Swap id={isArranging ? "arrange" : "line"} isWide>{isArranging ? arrangeHint : followersLine}</Swap>
+              </View>
+            ) : null}
+          </Fold>
         </View>
         {boards}
       </ScreenSection>

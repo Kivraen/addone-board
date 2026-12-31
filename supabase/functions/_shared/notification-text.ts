@@ -47,24 +47,15 @@ export function notificationText(claimed: Claimed): { title: string; body: strin
   }
 }
 
-const DAY_MS = 86_400_000;
-
 /**
- * The message for Apple. With `cheers`, one that names people who did something offers a Cheer for them: the category
- * "cheerable", `cheer`, their ids, and `days`, what it tells of each: their day or the Monday of their week. App 2.3.0 looks for the category and the field "people", and its Cheer is gone:
- * those names must not come back. Only what is current can be cheered: not the week before, which Sunday's message
- * also names for those it hasn't named yet.
+ * The message for Apple. With `cheers`, one that names people who checked in today offers a Cheer for them: the category
+ * "cheerable", `cheer`, their ids, and `days`, the day of each. A completed week isn't cheered. App 2.3.0 looks for the category and the field "people", and its Cheer is gone:
+ * those names must not come back.
  */
-export function applePayload(claimed: Claimed, cheers = false, now = Date.now()) {
+export function applePayload(claimed: Claimed, cheers = false) {
   const { body, title } = notificationText(claimed);
-  const current =
-    claimed.kind === "checkins"
-      ? claimed.people.map(({ day, user_id }) => ({ day, user_id }))
-      : claimed.kind === "people"
-        ? claimed.people.filter(({ week }) => now - Date.parse(week) < 9 * DAY_MS).map(({ user_id, week }) => ({ day: week, user_id }))
-        : [];
   // As many as cheer_people takes at once.
-  const cheerable = cheers ? current.slice(0, 20) : [];
+  const cheerable = cheers && claimed.kind === "checkins" ? claimed.people.slice(0, 20) : [];
   return {
     aps: {
       alert: body ? { title, body } : { title },

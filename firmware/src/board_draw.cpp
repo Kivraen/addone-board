@@ -1,6 +1,10 @@
 #include "board_draw.h"
 
 namespace BoardDraw {
+namespace {
+// Three lights wide, five high; 15 bits, the first light is the highest.
+const uint16_t kDigits[10] = {0x7b6f, 0x2c97, 0x73e7, 0x72cf, 0x5bc9, 0x79cf, 0x79ef, 0x7292, 0x7bef, 0x7bcf};
+}  // namespace
 
 const uint8_t kWhite[3] = {255, 255, 255};
 const uint8_t kGreen[3] = {77, 255, 0};
@@ -57,6 +61,36 @@ void putMix(int row, int col, const uint8_t* x, const uint8_t* y, int p, int lev
   uint8_t color[3];
   blend(x, y, p, color);
   put(row, col, color, level);
+}
+
+void led(const uint8_t* color, uint8_t brightness, uint8_t* out) {
+  const int most = high(color[0], high(color[1], color[2]));
+  int step = most * (brightness + 1) >> 8;
+  if (step == 1 && brightness > 1) {
+    // One step is all or nothing for each channel: off by more than a third is another color. From
+    // level 15 on so faint a color is itself too rough to tell, and two steps are no jump there.
+    bool two = brightness >= 15;
+    for (int i = 0; i < 3; ++i) two |= low(color[i], most - color[i]) * 3 > most;
+    if (two) step = 2;
+  }
+  for (int i = 0; i < 3; ++i) out[i] = step ? (color[i] * step + most / 2) / most : 0;
+}
+
+int digits(int number, int* list, int& wide, int& left) {
+  number = low(99999, high(0, number));
+  int count = 1;
+  for (int rest = number; rest > 9; rest /= 10) ++count;
+  for (int i = count - 1; i >= 0; --i, number /= 10) list[i] = number % 10;
+  wide = count < 4 ? 6 : count == 4 ? 4 : 3;
+  left = (kDrawCols + 1 - count * (wide + 1)) / 2;
+  return count;
+}
+
+bool digitLit(int digit, int row, int col) { return (kDigits[digit] >> (14 - row * 3 - col)) & 1; }
+
+// A row of the drawing is one or two lights high, a column too.
+bool digitAt(int digit, int wide, int row, int col) {
+  return digitLit(digit, (row * 5 + 3) / 7, wide == 6 ? col >> 1 : wide == 4 ? (col + 1) >> 1 : col);
 }
 
 }  // namespace BoardDraw

@@ -1,4 +1,5 @@
-import { showDialog, showSheet, showToast } from "@/lib/dialog";
+import { showDialog, showSheet } from "@/lib/dialog";
+import { hush, sayProblem } from "@/lib/said";
 import { showProblem } from "@/lib/problem-dialog";
 import { demoTransport, useAddOneStore } from "@/store/addone-store";
 import { StatusBar } from "expo-status-bar";
@@ -17,6 +18,7 @@ import { LoadingCard, StateCard } from "@/components/community/community-ui";
 import { DayCountPicker } from "@/components/settings/goal-picker";
 import { Button } from "@/components/ui/button";
 import { DialogHeading } from "@/components/ui/dialog-content";
+import { Said } from "@/components/ui/said";
 import { theme } from "@/constants/theme";
 import { HAS_NATIVE_BAR } from "@/lib/page-bar-options";
 import { useDeviceActions, useDisplayedDevice } from "@/hooks/use-devices";
@@ -277,12 +279,13 @@ export default function DeviceHistoryRoute() {
   }
 
   async function handleRefreshAvailability() {
+    hush("check board");
     setIsRefreshingAvailability(true);
 
     try {
       await refreshDevicesRef.current();
     } catch (error) {
-      showToast(plainProblem(error, "Could not check the board."), "error");
+      sayProblem("check board", plainProblem(error, "Could not check the board."));
     } finally {
       setIsRefreshingAvailability(false);
     }
@@ -463,6 +466,7 @@ export default function DeviceHistoryRoute() {
                 title="The board is offline"
               />
             )}
+            <Said center of="check board" top={12} />
           </View>
         ) : (
           <View style={{ flex: 1 }}>

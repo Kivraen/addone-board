@@ -6,7 +6,7 @@ export type PressLevel = "day" | "goal" | "extra";
 /** As the board reports it (snapshot settings.art) and takes it ("apply_board_art"). */
 export const SURPRISE = 0;
 export const NO_ANIMATION = 255;
-/** In place of a piece: another one from the collection every day. */
+/** In place of a piece: the whole collection, another one every day. Some of it is a mix (mix.ts). */
 export const DAILY_PIECE = "daily";
 /** In place of minutes: the art stays until the next day begins, or a press ends it. */
 export const UNTIL_NEXT_DAY = 0;
@@ -20,7 +20,7 @@ export interface ArtSettings {
   goal: number;
   extra: number;
   hour12: boolean;
-  /** A piece's id, or DAILY_PIECE. */
+  /** A piece's id, DAILY_PIECE, or a mix of several (mix.ts). */
   piece: string | null;
 }
 

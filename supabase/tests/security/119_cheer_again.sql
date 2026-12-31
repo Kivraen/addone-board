@@ -145,7 +145,7 @@ delete from public.device_memberships where user_id = pg_temp.u(2) and role = 'v
 select pg_temp.assert(pg_temp.cheer(2, :'board', 1) = 0, 'somebody who doesn''t follow any more cheered again');
 rollback to undone;
 
--- Five squares, however they are used; none left is no error; and one comes back every minute.
+-- Apps before the slower pace. Five squares, however they are used; none left is no error; and one comes back every minute.
 update public.cheers set full_at = now();
 select times as before from public.cheers where from_user_id = pg_temp.u(2) \gset
 select pg_temp.assert(pg_temp.cheer(2, :'board', 3, false) = 1 and pg_temp.cheer(2, :'board', 20, false) = 1, 'five weren''t taken');
@@ -164,7 +164,7 @@ select pg_temp.assert((select times = :before + 6 and full_at = now() + interval
 update public.cheers set full_at = full_at - interval '2 minutes' where from_user_id = pg_temp.u(2);
 select pg_temp.assert(pg_temp.cheer(2, :'board', 5, false) = 1, 'an error after two minutes');
 select pg_temp.assert((select times = :before + 8 from public.cheers where from_user_id = pg_temp.u(2)), 'not two after two minutes');
-select pg_temp.assert(public.cheers_left(null) = 5 and public.cheers_left(now() - interval '1 day') = 5 and public.cheers_left(now() + interval '1 hour') = 0, 'cheers_left is wrong at its ends');
+select pg_temp.assert(public.cheers_left(null, '1 minute') = 5 and public.cheers_left(now() - interval '1 day', '1 minute') = 5 and public.cheers_left(now() + interval '1 hour', '1 minute') = 0, 'cheers_left is wrong at its ends');
 select pg_temp.assert(pg_temp.cheer(3, :'board', 5, false) = 1, 'one friend''s five are an error for another');
 select pg_temp.assert((select times >= 5 and full_at = now() + interval '5 minutes' from public.cheers where from_user_id = pg_temp.u(3)), 'one friend uses those of another');
 select pg_temp.later('61 minutes');
@@ -238,6 +238,77 @@ update public.device_commands set status = 'failed', requested_at = requested_at
 select pg_temp.assert(public.play_waiting_cheers() = 0, 'a failed volley was sent again at once');
 rollback to undone;
 
+-- A friend's check-in shows on the board (20270117100000_cheer_after_a_flash.sql): the cheer waits until that is over.
+select pg_temp.later('61 minutes');
+create function pg_temp.flash(p_ago interval, p_status text, p_payload jsonb) returns void language sql as $$
+  delete from public.device_commands where kind = 'play_friend_celebration';
+  insert into public.device_commands (device_id, kind, payload, status, requested_at, applied_at)
+  select id, 'play_friend_celebration', p_payload, p_status::public.device_command_status, now() - p_ago - interval '2 seconds', case when p_status = 'applied' then now() - p_ago end
+  from public.devices where hardware_uid = 'AO_T119_1';
+$$;
+do $$
+declare
+  board uuid := (select id from public.devices where hardware_uid = 'AO_T119_1');
+  shown record;
+begin
+  for shown in select * from (values
+    ('15 seconds', 'applied', '{"dwell_seconds": 15, "transition_speed": "balanced"}', true),
+    ('23 seconds', 'applied', '{"dwell_seconds": 15, "transition_speed": "balanced"}', false),
+    ('23 seconds', 'applied', '{"dwell_seconds": 30, "transition_speed": "even_slower"}', true),
+    ('59 seconds', 'applied', '{"dwell_seconds": 30, "transition_speed": "even_slower"}', false),
+    ('15 seconds', 'applied', '{}', true),
+    ('15 seconds', 'applied', '{"dwell_seconds": "x"}', true),
+    ('23 seconds', 'applied', '{}', false),
+    ('10 seconds', 'queued', '{}', true),
+    ('10 seconds', 'delivered', '{}', true),
+    ('70 seconds', 'delivered', '{}', false),
+    ('5 seconds', 'failed', '{}', false),
+    ('5 seconds', 'cancelled', '{}', false)
+  ) as rows(ago, status, payload, waits) loop
+    perform pg_temp.flash(shown.ago::interval, shown.status, shown.payload::jsonb);
+    if public.cheer_must_wait(board) <> shown.waits then
+      raise exception 'TEST FAILED: a check-in of a friend, % % ago (%), must%', shown.status, shown.ago, shown.payload, case when shown.waits then ' hold a cheer' else 'n''t hold a cheer' end;
+    end if;
+  end loop;
+end $$;
+select pg_temp.flash('5 seconds', 'applied', '{"dwell_seconds": 15}');
+select pg_temp.plays(:'device') as before \gset
+select pg_temp.assert(pg_temp.cheer(2, :'board', 5) = 1 and public.play_waiting_cheers() = 0 and pg_temp.plays(:'device') = :before, 'a cheer went out into a friend''s check-in, or was refused');
+select pg_temp.flash('30 seconds', 'applied', '{"dwell_seconds": 15}');
+select pg_temp.assert(public.play_waiting_cheers() = 1 and pg_temp.plays(:'device') = :before + 1, 'the cheer didn''t play after a friend''s check-in');
+
+-- The board was busy all the same: again after a minute. Any other failure keeps the hour.
+create function pg_temp.refused(p_ago interval, p_why text) returns void language sql as $$
+  update public.device_commands set status = 'failed', last_error = p_why, requested_at = now() - p_ago
+  where id = (select command_id from public.cheer_plays order by played_at desc limit 1);
+$$;
+savepoint sent;
+select pg_temp.refused('50 seconds', 'The board can''t show art right now.');
+select pg_temp.assert(public.play_waiting_cheers() = 0, 'a busy board was asked again at once');
+rollback to sent;
+select pg_temp.refused('61 seconds', 'The board can''t show art right now.');
+select pg_temp.assert(public.play_waiting_cheers() = 1 and pg_temp.plays(:'device') = :before + 2, 'a busy board isn''t asked again after a minute');
+rollback to sent;
+select pg_temp.refused('10 minutes', 'The board can''t show art right now.');
+select pg_temp.assert(public.play_waiting_cheers() = 1, 'a busy board isn''t asked again later');
+rollback to sent;
+select pg_temp.refused('10 minutes', 'Board art piece is invalid.');
+select pg_temp.assert(public.play_waiting_cheers() = 0, 'a real failure was sent again within the hour');
+rollback to sent;
+-- It keeps refusing: asked less and less.
+do $$
+begin
+  for number in 1..360 loop
+    perform public.play_waiting_cheers();
+    update public.device_commands set status = 'failed', last_error = 'The board can''t show art right now.' where request_key like 'cheer:%' and status = 'queued';
+    update public.device_commands set requested_at = requested_at - interval '10 seconds' where request_key like 'cheer:%';
+  end loop;
+  if (select count(*) from public.device_commands where request_key like 'cheer:%' and requested_at > now() - interval '1 hour') not between 10 and 21 then
+    raise exception 'TEST FAILED: a board that keeps refusing was asked % times in an hour', (select count(*) from public.device_commands where request_key like 'cheer:%' and requested_at > now() - interval '1 hour');
+  end if;
+end $$;
+rollback to undone;
+
 -- The limit is back with a value on the server.
 update public.notification_settings set cheers_a_day = 12;
 select pg_temp.assert(pg_temp.cheer(2, :'board', 9) = 1 and pg_temp.cheer(2, :'board', 1) = 0, 'the limit doesn''t hold');
@@ -246,8 +317,53 @@ update public.notification_settings set cheers_a_day = 1;
 delete from public.cheers;
 select pg_temp.assert(pg_temp.cheer(2, :'board', 5) = 1 and pg_temp.cheer(2, :'board', 1) = 0, 'one a day is more than one');
 select pg_temp.assert((select max(times) = 1 from public.cheers), 'one tap a day counts as more');
-select pg_temp.assert(not has_function_privilege('anon', 'public.cheer_people(uuid[], date[], uuid[], integer)', 'execute')
-  and has_function_privilege('authenticated', 'public.cheer_people(uuid[], date[], uuid[], integer)', 'execute')
+-- The slower pace (20270118100000_cheers_back_slower.sql), for an app that says it.
+update public.notification_settings set cheers_a_day = null;
+delete from public.cheers;
+create function pg_temp.slow(p_times integer, p_back_every integer default 300) returns integer language plpgsql as $$
+declare
+  before integer := coalesce((select times from public.cheers where from_user_id = pg_temp.u(2)), 0);
+begin
+  perform pg_temp.sign_in(pg_temp.u(2));
+  set local role authenticated;
+  perform public.cheer_people(array[pg_temp.u(1)], null, array[(select board_id from public.devices where hardware_uid = 'AO_T119_1')], p_times, p_back_every);
+  reset role;
+  perform pg_temp.sign_in(null);
+  return (select times from public.cheers where from_user_id = pg_temp.u(2)) - before;
+end;
+$$;
+create function pg_temp.passes(p_time interval) returns void language sql as $$ update public.cheers set full_at = full_at - p_time; $$;
+create function pg_temp.told(p_what text) returns numeric language sql as $$ select (pg_temp.asks(2, 'get_cheers') -> 'sent' -> 0 ->> p_what)::numeric; $$;
+select pg_temp.assert((pg_temp.asks(2, 'get_cheers') ->> 'back_every')::integer = 300, 'the app isn''t told the pace');
+select pg_temp.assert(pg_temp.slow(3) = 3 and pg_temp.slow(5) = 2 and pg_temp.slow(1) = 0, 'not five at the slower pace');
+select pg_temp.assert((select full_at = now() + interval '25 minutes' from public.cheers where from_user_id = pg_temp.u(2)), 'five aren''t back after 25 minutes');
+-- The same is missing for both apps, each at its own pace.
+select pg_temp.assert(pg_temp.told('missing') = 5 and pg_temp.told('back_in') = 300, 'the two apps are told something else');
+select pg_temp.passes('4 minutes 40 seconds');
+select pg_temp.assert(pg_temp.slow(1) = 0, 'one came back before five minutes');
+select pg_temp.passes('20 seconds');
+select pg_temp.assert(pg_temp.told('missing') = 4 and pg_temp.slow(5) = 1, 'not one after five minutes');
+select pg_temp.passes('12 minutes 30 seconds');
+select pg_temp.assert(pg_temp.told('missing') = 2.5 and pg_temp.told('back_in') = 150, 'half a square is counted wrong');
+-- An app of before on the other phone: what is missing goes on at a minute each, and back again.
+select pg_temp.assert(pg_temp.slow(1, null) = 1, 'a wrong number was taken');
+select pg_temp.assert((select back_every = interval '1 minute' and full_at = now() + interval '3 minutes 30 seconds' from public.cheers where from_user_id = pg_temp.u(2)), 'an older app counts wrong after a newer one');
+select pg_temp.passes('90 seconds');
+select pg_temp.assert(pg_temp.slow(1) = 1, 'a wrong number was taken');
+select pg_temp.assert((select back_every = interval '5 minutes' and full_at = now() + interval '15 minutes' from public.cheers where from_user_id = pg_temp.u(2)), 'a newer app counts wrong after an older one');
+-- Nobody gets a faster pace than before by saying one, and the setting can go back.
+delete from public.cheers;
+select pg_temp.assert(pg_temp.slow(5, 1) = 5, 'a wrong number was taken');
+select pg_temp.assert((select full_at = now() + interval '5 minutes' from public.cheers where from_user_id = pg_temp.u(2)), 'an app can ask for less than a minute');
+delete from public.cheers;
+select pg_temp.assert(pg_temp.slow(5, -7) = 5, 'a wrong number was taken');
+select pg_temp.assert((select full_at = now() + interval '5 minutes' from public.cheers where from_user_id = pg_temp.u(2)), 'a pace below nothing counts');
+update public.notification_settings set cheer_back_every = '1 minute';
+select pg_temp.assert((pg_temp.asks(2, 'get_cheers') ->> 'back_every')::integer = 60, 'the pace can''t go back');
+
+select pg_temp.assert(not has_function_privilege('anon', 'public.cheer_people(uuid[], date[], uuid[], integer, integer)', 'execute')
+  and has_function_privilege('authenticated', 'public.cheer_people(uuid[], date[], uuid[], integer, integer)', 'execute')
+  and not has_function_privilege('authenticated', 'public.cheers_left(timestamptz, interval)', 'execute') and not has_function_privilege('authenticated', 'public.cheers_missing(timestamptz, interval)', 'execute')
   and not has_function_privilege('authenticated', 'public.cheer_must_wait(uuid)', 'execute'), 'a right is wrong');
 
 rollback;

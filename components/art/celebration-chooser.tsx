@@ -6,7 +6,7 @@ import { useRoutedDevice } from "@/components/devices/device-route-context";
 import { AutomaticPicture, OffPicture } from "@/components/art/art-picture";
 import { useArtScene, useBoardArt, useTryOnBoard } from "@/hooks/use-board-art";
 import { animationFor, DEFAULT_ART_SETTINGS, NO_ANIMATION, sameAnimation, SURPRISE } from "@/lib/board-art/after-checkin";
-import { CHECKIN_ANIMATIONS, drawCheckinAnimation, type AnimationLevel } from "@/lib/board-art/checkin-animation";
+import { animationOn, animationsOn, CHECKIN_ANIMATIONS, drawCheckinAnimation, type AnimationLevel } from "@/lib/board-art/checkin-animation";
 import { isSimpleBoard } from "@/lib/board";
 
 const AUTOMATIC = "automatic";
@@ -17,8 +17,6 @@ const LEVELS: { id: AnimationLevel; moment: string; title: string }[] = [
   { id: "goal", moment: "Weekly goal reached", title: "For the weekly goal" },
   { id: "extra", moment: "Past the goal", title: "For days past the goal" },
 ];
-
-const ids = (level: AnimationLevel) => CHECKIN_ANIMATIONS.flatMap((animation, id) => (animation.level === level ? [id] : []));
 
 /** One celebration after another; where a moment falls. */
 function inTurn(list: { id: number; moment: string }[], elapsed: number) {
@@ -38,13 +36,14 @@ export function CelebrationChooser() {
   const scene = useArtScene(device);
   const simple = isSimpleBoard(device);
   const today = device.logicalToday;
+  const caps = device.artCaps ?? 0;
 
   const automatic = useMemo(
-    () => LEVELS.filter((level) => !simple || level.id === "day").map(({ id, moment }) => ({ id: animationFor(DEFAULT_ART_SETTINGS, id, today) ?? 0, moment })),
-    [simple, today],
+    () => LEVELS.filter((level) => !simple || level.id === "day").map(({ id, moment }) => ({ id: animationFor(DEFAULT_ART_SETTINGS, id, today, caps, scene.daysLit) ?? 0, moment })),
+    [caps, scene.daysLit, simple, today],
   );
   const sections = useMemo<ChoiceSection[]>(() => {
-    const draw = (id: number, at: number) => drawCheckinAnimation(id, scene.colors, scene.today, scene.after, scene.after, at);
+    const draw = (id: number, at: number) => drawCheckinAnimation(id, scene.colors, scene.today, scene.after, scene.after, at, scene.daysLit);
     const choice = (id: number, moving: boolean): Choice => ({
       id: String(id),
       name: CHECKIN_ANIMATIONS[id].name,
@@ -74,11 +73,11 @@ export function CelebrationChooser() {
         id: AUTOMATIC,
         title: "Basics",
       },
-      ...LEVELS.map((level) => ({ choices: (moving: boolean) => ids(level.id).map((id) => choice(id, moving)), id: level.id, title: level.title })),
+      ...LEVELS.map((level) => ({ choices: (moving: boolean) => animationsOn(caps).filter((id) => CHECKIN_ANIMATIONS[id].level === level.id).map((id) => choice(id, moving)), id: level.id, title: level.title })),
     ];
-  }, [automatic, device, scene, simple]);
+  }, [automatic, caps, device, scene, simple]);
 
-  const inUse = settings.day === NO_ANIMATION ? NONE : settings.day === SURPRISE ? AUTOMATIC : String(settings.day - 1);
+  const inUse = settings.day === NO_ANIMATION ? NONE : String(settings.day === SURPRISE ? AUTOMATIC : (animationOn(caps, settings.day - 1) ?? AUTOMATIC));
   return (
     <ChooserScreen
       deviceId={device.id}

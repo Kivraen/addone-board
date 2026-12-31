@@ -2,7 +2,8 @@ import { useIsFocused } from "expo-router/react-navigation";
 import { useRouter } from "expo-router";
 import { useEffect, useRef } from "react";
 
-import { showDialog, showToast } from "@/lib/dialog";
+import { announce } from "@/lib/announce";
+import { showDialog } from "@/lib/dialog";
 import { useAuth } from "@/hooks/use-auth";
 import { useDeviceActions, useDevices } from "@/hooks/use-devices";
 import { appHabitForNewBoard, hasReportedSince } from "@/lib/app-habit";
@@ -95,7 +96,7 @@ export function SetupFollowUp() {
             // While the days move, the board looks like one that was reset.
             sentToRecovery.add(fresh.id);
             void Promise.resolve(restore.current({ appHabit: { replacesDays: habit.way === "ask" }, sourceBoardId: habit.boardId, sourceDeviceId: habit.deviceId, targetDeviceId: fresh.id })).then(
-              () => showToast(`${habit.name} is on your board`),
+              () => announce(`${habit.name} is on your board`),
               (error: unknown) => {
                 sentToRecovery.delete(fresh.id);
                 showProblem("The habit didn’t move", plainProblem(error, "You can move it in the board’s settings."), error);

@@ -1,7 +1,7 @@
 // What a board does after a check-in: an animation, then art for a while, then the habit again. The
 // rules of firmware/src/after_checkin.h, for showing the same in the app. Change both together.
 
-import { CHECKIN_ANIMATIONS, drawCheckinAnimation, surpriseAnimation, type AnimationColors, type AnimationLevel } from "./checkin-animation";
+import { animationOn, CHECKIN_ANIMATIONS, drawCheckinAnimation, surpriseAnimation, type AnimationColors, type AnimationLevel } from "./checkin-animation";
 import { type Frame } from "./draw";
 import { decodePiece, dissolve, drawClock, drawNumber, drawPiece, followsClock, isStory, storyShare, WHOLE } from "./pictures";
 import { NO_ANIMATION, SURPRISE, UNTIL_NEXT_DAY, type ArtSettings, type ArtShow } from "./settings";
@@ -18,6 +18,8 @@ export const TRY_MS = 10_000;
 /** A preview shows a story's hours in this time, then its last picture for a while. */
 const FAST_MS = 8000;
 const FAST_ROUND_MS = 11_000;
+/** So long that picture turns into the first one again. */
+const FAST_BACK_MS = 800;
 /** Longer than any day, and short enough for a timer. */
 const DAY_MS = 100_000_000;
 
@@ -48,12 +50,13 @@ export function levelOf(before: PixelCellState[][], after: PixelCellState[][], s
   return before[7][0] === "weekSuccess" ? "extra" : "goal";
 }
 
-export function animationFor(settings: ArtSettings, level: AnimationLevel, localDate: string): number | null {
+/** `caps` is the board's art_caps, `days` how many are done, with today. */
+export function animationFor(settings: ArtSettings, level: AnimationLevel, localDate: string, caps: number, days: number): number | null {
   const wanted = settings[level];
   if (wanted === NO_ANIMATION) return null;
+  const chosen = wanted === SURPRISE ? null : animationOn(caps, wanted - 1);
   // The board counts days from 1970.
-  if (wanted === SURPRISE) return surpriseAnimation(level, Math.floor(Date.parse(`${localDate}T00:00:00Z`) / 86_400_000));
-  return CHECKIN_ANIMATIONS[wanted - 1] ? wanted - 1 : null;
+  return chosen ?? surpriseAnimation(level, Math.floor(Date.parse(`${localDate}T00:00:00Z`) / 86_400_000), days, caps);
 }
 
 /** Home shows the celebration and a look at the art, then the days again: the board keeps the art. */
@@ -119,7 +122,23 @@ function read(data: string) {
 /** A piece's picture at a moment, dark when it can't be read. A story goes by in seconds. */
 export function pieceFrame(data: string, ms: number): Frame {
   const piece = read(data);
-  return piece ? drawPiece(piece, ms, Math.min(WHOLE, Math.trunc(((ms % FAST_ROUND_MS) * WHOLE) / FAST_MS))) : new Uint8Array(504);
+  if (!piece) return new Uint8Array(504);
+  const into = ms % FAST_ROUND_MS;
+  const frame = drawPiece(piece, ms, Math.min(WHOLE, Math.trunc((into * WHOLE) / FAST_MS)));
+  const back = into - (FAST_ROUND_MS - FAST_BACK_MS);
+  return back > 0 && isStory(piece) ? dissolve(frame, drawPiece(piece, ms, 0), Math.trunc((back * 1024) / FAST_BACK_MS)) : frame;
+}
+
+const TURN_SHOWS_MS = 5000;
+/** Several pieces one after the other, for a preview. A story shows its second half, when there is most to see. */
+export function turnsFrame(pieces: readonly string[], ms: number): Frame {
+  if (pieces.length === 0) return new Uint8Array(504);
+  const turn = Math.floor(ms / TURN_SHOWS_MS);
+  const into = ms % TURN_SHOWS_MS;
+  const at = (which: number, since: number) => pieceFrame(pieces[which % pieces.length], since + FAST_MS - TURN_SHOWS_MS);
+  const back = into - (TURN_SHOWS_MS - FAST_BACK_MS);
+  // Both stand still while one turns into the other, so that no light that is the same in both for a moment flashes.
+  return pieces.length > 1 && back > 0 ? dissolve(at(turn, into - back), at(turn + 1, 0), Math.trunc((back * 1024) / FAST_BACK_MS)) : at(turn, into);
 }
 
 /** How a piece changes: "clock" with the time of day, "check-in" from there to the next day, null not over hours. */
@@ -139,6 +158,7 @@ export interface ArtScene {
   after: Frame;
   today: { row: number; col: number };
   colors: AnimationColors;
+  /** All the days done, with today. */
   daysLit: number;
   /** The time on the board's wall. */
   clock: (now: number) => { hour: number; minute: number };
@@ -163,7 +183,7 @@ function artFrame(run: ArtRun, scene: ArtScene, now: number, since: number): Fra
 export function runFrame(run: ArtRun, scene: ArtScene, now: number): Frame {
   const { phase, since } = phaseAt(run, now);
   if (phase === "over" || phase === "look") return scene.habit;
-  if (phase === "animation") return drawCheckinAnimation(run.animation ?? 0, scene.colors, scene.today, scene.habit, scene.habit, since);
+  if (phase === "animation") return drawCheckinAnimation(run.animation ?? 0, scene.colors, scene.today, scene.habit, scene.habit, since, scene.daysLit);
   const art = artFrame(run, scene, now, phase === "turn" ? 0 : since);
   if (phase === "turn") return dissolve(scene.habit, art, Math.trunc((since * 1024) / TURN_MS));
   if (phase === "art") return art;

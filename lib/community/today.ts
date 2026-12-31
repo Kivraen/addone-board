@@ -1,7 +1,6 @@
 // Who has checked in today, and in which order people stand on Following and
 // Everyone. Pure, so the tests can load it on its own.
 
-import type { CheerOf } from "../cheers";
 import type { SharedBoard } from "../../types/addone";
 import type { CommunityBoard, CommunityPerson } from "./types";
 
@@ -25,6 +24,15 @@ export function checkedInToday(board: TodayBoard, now = new Date()): boolean {
   return board.lastActivityAt !== null && localDate(new Date(board.lastActivityAt)) === localDate(now);
 }
 
+/**
+ * It is still yesterday where they are: the board reported on my day, and stood one day before it. After my midnight
+ * that goes on for hours with a friend further west.
+ */
+export function isBehindMe({ lastActivityAt, logicalToday }: Pick<TodayBoard, "lastActivityAt" | "logicalToday">, now = new Date()): boolean {
+  const mine = localDate(now);
+  return Date.parse(mine) - Date.parse(logicalToday) === DAY_MS && !!lastActivityAt && localDate(new Date(lastActivityAt)) === mine;
+}
+
 type WeekBoard = TodayBoard & Pick<SharedBoard, "boardMode" | "weeklyTarget" | "weekTargets">;
 
 /** The Monday of this week, once the board has all its days. Null: not yet, that week is over, or a habit without a goal. */
@@ -35,26 +43,14 @@ export function completedWeek(board: WeekBoard, now = new Date()): string | null
   if (board.boardMode === "simple" || !(goal > 0) || Number.isNaN(at) || (board.days[weekIndex]?.filter(Boolean).length ?? 0) < goal) return null;
   const day = (after: number) => new Date(at + after * DAY_MS).toISOString().slice(0, 10);
   // A board that is away stays in its week.
-  return localDate(now) > day(6) ? null : day(0);
+  return localDate(now) > day(6) && !isBehindMe(board, now) ? null : day(0);
 }
 
-/** What there is to cheer: today's check-in, else the week they completed. */
-export const cheerOf = (board: WeekBoard, now = new Date()): CheerOf | null => {
-  if (checkedInToday(board, now)) return board.logicalToday;
-  const week = completedWeek(board, now);
-  return week ? { week } : null;
-};
-
-/** The light a cheer for the week lands in: the day that reached its goal. Today is dark. */
-export function goalLight(board: WeekBoard) {
-  const col = board.today.weekIndex;
-  const goal = board.weekTargets?.[col] || board.weeklyTarget;
-  const lit = (board.days[col] ?? []).flatMap((isLit, row) => (isLit ? [row] : []));
-  return lit.length < goal ? null : { col, row: lit[goal - 1] };
-}
+/** What there is to cheer: today's check-in, by its day. A completed week alone is none. */
+export const cheerOf = (board: TodayBoard, now = new Date()): string | null => (checkedInToday(board, now) ? board.logicalToday : null);
 
 /** The last day that is lit on the board, in milliseconds. A report from the board alone says nothing about its owner. */
-function lastLitDay(board: TodayBoard): number {
+export function lastLitDay(board: TodayBoard): number {
   const { dayIndex, weekIndex } = board.today;
   const ago = board.days.flatMap((week, of) => week.flatMap((isLit, day) => (isLit ? (of - weekIndex) * 7 + dayIndex - day : [])));
   const latest = Math.min(...ago.filter((days) => days >= 0));
@@ -172,4 +168,11 @@ export function matchesPerson(text: string, person: { habit: string; handle: str
   const wanted = fold(text.trim());
   if (wanted.startsWith("@")) return fold(person.handle ?? "").startsWith(wanted.slice(1));
   return [person.name, person.handle ?? "", person.habit].some((value) => fold(value).includes(wanted));
+}
+
+/** Names that more than one of these people has: there the @username says who is who. */
+export function namesOfSeveral(people: { boards: Pick<SharedBoard, "ownerName">[] }[]): Set<string> {
+  const names = people.map(({ boards }) => boards[0].ownerName);
+  const plain = (name: string) => name.trim().toLowerCase();
+  return new Set(names.filter((name, index) => names.some((other, at) => at !== index && plain(other) === plain(name))));
 }

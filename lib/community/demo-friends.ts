@@ -9,6 +9,7 @@ import {
 import type { SharedBoard } from "@/types/addone";
 
 import { demoAvatarUrl } from "./demo-avatars";
+import { demoDay } from "./demo-day";
 
 // Linear-congruential generator. Deterministic from a seed — stable
 // across app launches — but visually random. Used below to give each
@@ -112,8 +113,8 @@ function countSuccessfulWeeks(rows: boolean[][], weeklyTarget: number, startInde
 }
 
 function isoDateAddDays(baseIso: string, offsetDays: number): string {
-  const base = new Date(`${baseIso}T00:00:00`);
-  base.setDate(base.getDate() + offsetDays);
+  const base = new Date(`${baseIso}T00:00:00Z`);
+  base.setUTCDate(base.getUTCDate() + offsetDays);
   return base.toISOString().slice(0, 10);
 }
 
@@ -147,7 +148,8 @@ export function demoSharedBoards(): SharedBoard[] {
   //
   // The pictures are generated and part of the app (lib/community/demo-avatars.ts),
   // so the sample data loads nothing from other hosts and shows no real people.
-  const today = new Date().toISOString().slice(0, 10);
+  // As in the heading of the week.
+  const today = demoDay();
   const nowIso = new Date().toISOString();
 
   // Three density profiles. Seeds are arbitrary stable integers so the
@@ -187,17 +189,15 @@ export function demoSharedBoards(): SharedBoard[] {
     currentWeekFilled: 2,
   };
 
+  // Any day of the week: Jordan has done today, Morgan and Emily not yet.
+  const todayDayIndex = (new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7;
+  morganProfile.currentWeekFilled = Math.min(morganProfile.currentWeekFilled, todayDayIndex);
+  emilyProfile.currentWeekFilled = Math.min(emilyProfile.currentWeekFilled, todayDayIndex);
   const morganDays = generateBoardDays(morganProfile);
   const jordanDays = generateBoardDays(jordanProfile);
+  jordanDays[0] = jordanDays[0].map((isLit, day) => day === todayDayIndex || (isLit && day < todayDayIndex));
   const emilyDays = generateBoardDays(emilyProfile);
 
-  // Today is Thursday (dayIndex 3) — chosen to match the currentWeekFilled
-  // values (3 days filled: Mon, Tue, Wed for Morgan and Emily; 4 days
-  // Mon–Thu for Jordan). The dateGrid encodes that anchor so buildBoardCells
-  // can resolve each cell to a real date and skip cells older than each
-  // friend's habit start. todayDayIndex is declared here for reuse across
-  // the dateGrid + each friend's habit-started calculation.
-  const todayDayIndex = 3;
   const dateGrid = buildDateGrid(today, todayDayIndex);
 
   // habitStartedOnLocal anchors the per-friend "era". buildBoardCells

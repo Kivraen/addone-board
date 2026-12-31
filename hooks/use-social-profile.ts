@@ -13,10 +13,11 @@ import {
   saveFirstUsername,
   saveProfile as saveCloudProfile,
   saveProfileNames,
+  saveProfilePhoto,
   uploadProfileAvatar,
   UsernameConflictError,
 } from "@/lib/supabase/addone-repository";
-import { SocialProfile, SocialProfileUpdateInput } from "@/types/addone";
+import { SocialProfile, SocialProfilePhotoAsset, SocialProfileUpdateInput } from "@/types/addone";
 
 const DEMO_RESERVED_USERNAMES = new Set(["addone", "friend", "friends", "taken"]);
 const SOCIAL_PROFILE_COMPLETED_KEY_PREFIX = "addone:social-profile-completed";
@@ -99,7 +100,7 @@ async function saveDemoProfile(input: SocialProfileUpdateInput) {
   }
 
   sampleProfile.current = {
-    avatarUrl: input.clearAvatar ? null : input.avatarAsset?.uri ?? sampleProfile.current.avatarUrl,
+    avatarUrl: sampleProfile.current.avatarUrl,
     displayName: `${firstName} ${lastName}`,
     firstName,
     lastName,
@@ -160,25 +161,12 @@ export function useSocialProfile() {
       const firstName = input.firstName.trim();
       const lastName = input.lastName.trim();
       const saved = profileQuery.data;
-      // A new photo or username alone does not rename anyone.
+      // A new username alone does not rename anyone.
       const keepsNames = Boolean(saved && saved.displayName !== fallbackProfile.displayName && saved.firstName === firstName && saved.lastName === lastName);
-      let avatarUrl = profileQuery.data?.avatarUrl ?? fallbackProfile.avatarUrl;
-
-      if (input.clearAvatar) {
-        await removeProfileAvatar(resolvedUserId);
-        avatarUrl = null;
-      } else if (input.avatarAsset) {
-        avatarUrl = await uploadProfileAvatar({
-          mimeType: input.avatarAsset.mimeType,
-          uri: input.avatarAsset.uri,
-          userId: resolvedUserId,
-        });
-      }
 
       return mapProfileToSocialProfile(
         await saveCloudProfile({
           profile: {
-            avatarUrl,
             displayName: keepsNames ? saved!.displayName : undefined,
             firstName,
             lastName,
@@ -214,6 +202,32 @@ export function useSocialProfile() {
       else await saveProfileNames({ ...input, userId: resolvedUserId });
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: addOneQueryKeys.profile(resolvedUserId) }),
+  });
+
+  // The photo alone, at once: null takes it away. The answer is its address.
+  const savePhotoMutation = useMutation({
+    networkMode: "always",
+    mutationFn: async (photo: SocialProfilePhotoAsset | null) => {
+      if (!resolvedUserId) throw new Error("You need to sign in before changing your photo.");
+      if (mode === "demo") {
+        await delay(900);
+        sampleProfile.current = { ...sampleProfile.current, avatarUrl: photo?.uri ?? null };
+        return sampleProfile.current.avatarUrl;
+      }
+      if (!photo) await removeProfileAvatar(resolvedUserId);
+      const avatarUrl = photo ? await uploadProfileAvatar({ mimeType: photo.mimeType, uri: photo.uri, userId: resolvedUserId }) : null;
+      await saveProfilePhoto({ avatarUrl, userId: resolvedUserId });
+      return avatarUrl;
+    },
+    onSuccess: async (avatarUrl) => {
+      const queryKey = addOneQueryKeys.profile(resolvedUserId);
+      // An answer from before the save, still on its way, would bring the old photo back.
+      await queryClient.cancelQueries({ queryKey });
+      queryClient.setQueryData<SocialProfile>(queryKey, (current) => current && { ...current, avatarUrl });
+      void queryClient.invalidateQueries({ queryKey });
+      // My own page, as others see it, has the photo too.
+      void queryClient.invalidateQueries({ predicate: ({ queryKey: [, root, , kind] }) => root === "community" && kind === "person" });
+    },
   });
 
   const saveUsernameMutation = useMutation({
@@ -295,6 +309,7 @@ export function useSocialProfile() {
     retryProfile: profileQuery.refetch,
     saveError: saveMutation.error,
     saveNames: saveNamesMutation.mutateAsync,
+    savePhoto: savePhotoMutation.mutateAsync,
     saveProfile: saveMutation.mutateAsync,
     saveUsername: saveUsernameMutation.mutateAsync,
     usernameConflict: isUsernameConflictError(saveMutation.error),

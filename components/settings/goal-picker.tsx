@@ -36,7 +36,7 @@ export function DayCountPicker({ disabled, onChange, value }: { disabled?: boole
               opacity: disabled ? 0.45 : 1,
             }}
           >
-            <Text style={{ color: selected ? theme.colors.textInverse : theme.colors.textPrimary, fontSize: 17, fontWeight: selected ? "600" : "500", fontVariant: ["tabular-nums"] }}>{day}</Text>
+            <Text maxFontSizeMultiplier={1.6} style={{ color: selected ? theme.colors.textInverse : theme.colors.textPrimary, fontSize: 17, fontWeight: selected ? "600" : "500", fontVariant: ["tabular-nums"] }}>{day}</Text>
           </Press>
         );
       })}
@@ -64,7 +64,7 @@ export function GoalPicker({
   const hasGoal = mode === "goal";
   return (
     <SettingsGroup footer={canUseSimple ? footer : "Update the board to track without a goal."} title="Goal">
-      <View style={{ gap: 14, paddingBottom: 16 }}>
+      <View style={{ gap: 4, paddingBottom: 18 }}>
         <SettingsRow title="Days a week" value={hasGoal ? String(target) : "No goal"} />
         <DayCountPicker disabled={disabled} onChange={(day) => onChange({ mode: "goal", target: day })} value={hasGoal ? target : null} />
       </View>

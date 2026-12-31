@@ -6,8 +6,8 @@ import { CommunityScreen, Notice } from "@/components/community/community-ui";
 import { SettingsGroup, SettingsSwitchRow } from "@/components/settings/device-settings-scaffold";
 import { useAuth } from "@/hooks/use-auth";
 import { useEmailPreferences } from "@/hooks/use-email-preferences";
+import { announce } from "@/lib/announce";
 import { plainProblem } from "@/lib/device-command-messages";
-import { showToast } from "@/lib/dialog";
 import { triggerPrimaryActionFailureHaptic, triggerPrimaryActionSuccessHaptic } from "@/lib/haptics";
 import { EmailPreferencesUpdate } from "@/types/addone";
 
@@ -24,6 +24,8 @@ export default function EmailPreferencesRoute() {
   const { mode, status, userEmail } = useAuth();
   const { error, isLoading, isSaving, preferences, savePreferences } = useEmailPreferences();
   const [draft, setDraft] = useState<EmailPreferencesUpdate>(buildDefaultDraft);
+  // The button says so until something is changed again.
+  const [isSaved, setIsSaved] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -71,7 +73,8 @@ export default function EmailPreferencesRoute() {
     try {
       await savePreferences(draft);
       triggerPrimaryActionSuccessHaptic();
-      showToast("Saved");
+      setIsSaved(true);
+      announce("Saved");
     } catch (nextError) {
       triggerPrimaryActionFailureHaptic();
       setSaveError(nextError instanceof Error ? nextError.message : "Email preferences could not be saved.");
@@ -92,16 +95,18 @@ export default function EmailPreferencesRoute() {
         : false,
     }));
     setSaveError(null);
+    setIsSaved(false);
   }
 
   function change(patch: Partial<EmailPreferencesUpdate>) {
     setDraft((current) => ({ ...current, ...patch }));
     setSaveError(null);
+    setIsSaved(false);
   }
 
   return (
     <CommunityScreen
-      action={{ busy: isSaving, disabled: !hasChanges || isLoading, label: "Save", onPress: () => void handleSave(), type: "step" }}
+      action={{ busy: isSaving, disabled: !hasChanges || isLoading, label: isSaved && !hasChanges ? "Saved" : "Save", onPress: () => void handleSave(), type: "step" }}
       fallbackHref="/settings"
       loading={isLoading && "Loading email preferences"}
       title="Emails"

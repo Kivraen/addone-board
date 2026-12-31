@@ -27,22 +27,22 @@ function Light({ at, color, size, x, y }: { at: SharedValue<number>; color: stri
   return <Animated.View style={[{ position: "absolute", width: LIGHT, height: LIGHT, borderRadius: LIGHT * 0.24, borderCurve: "continuous", backgroundColor: color, boxShadow: `0 0 8px ${color}` }, style]} />;
 }
 
-/** Somebody's face in a list, where no board is near for the cheer to fly to: the AddOne plus opens around it, once. */
-export function CheeredFace({ cheered, children, size }: { cheered: boolean; children: ReactNode; size: number }) {
+/** Somebody's face in a list, where no board is near for the cheer to fly to: the AddOne plus opens around it, once. `of`: what was cheered; when something else moves in under the face, its old cheer isn't played again. */
+export function CheeredFace({ cheered, children, of, size }: { cheered: boolean; children: ReactNode; of: string; size: number }) {
   const still = useReducedMotion();
-  const before = useRef(cheered);
+  const before = useRef({ cheered, of });
   const at = useSharedValue(0);
   const pop = useSharedValue(0);
   useEffect(() => {
-    const isNew = cheered && !before.current;
-    before.current = cheered;
+    const isNew = cheered && !before.current.cheered && before.current.of === of;
+    before.current = { cheered, of };
     if (!cheered) at.value = 0;
     if (!isNew || still) return;
     at.value = 0;
     at.value = withDelay(STARTS, withTiming(1, { duration: LASTS, easing: Easing.out(Easing.cubic) }));
     pop.value = 0;
     pop.value = withDelay(STARTS, withTiming(1, { duration: 340, easing: Easing.out(Easing.quad) }));
-  }, [at, cheered, pop, still]);
+  }, [at, cheered, of, pop, still]);
   const face = useAnimatedStyle(() => ({ transform: [{ scale: interpolate(pop.value, [0, 0.4, 1], [1, 1.07, 1]) }] }));
   return (
     <View style={{ width: size, height: size, alignItems: "center", justifyContent: "center" }}>

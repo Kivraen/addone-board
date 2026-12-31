@@ -2,10 +2,10 @@
 // follows the board now, and whether it plays friends' flashes.
 
 import { useState } from "react";
-import { View } from "react-native";
 
 import { useRoutedDevice } from "@/components/devices/device-route-context";
 import { useBoardChoice, useBoardFlash, useBoardVisibility, useCommunityActions, useCommunityMe, useFollowers } from "@/hooks/use-community";
+import { SettingsGroup, SettingsRow } from "@/components/settings/device-settings-scaffold";
 import { deviceSettingsPath } from "@/lib/device-routes";
 import { BOARD_FLASH_COPY, classifyCommunityError, isShown, SHOW_BOARD_COPY, SHOW_HABIT_COPY, whoSeesTitle } from "@/lib/community/rules";
 import { askFirst } from "@/lib/dialog";
@@ -86,25 +86,27 @@ export function BoardVisibilityScreen() {
           {problemText ? <Notice text={problemText} tone="error" /> : null}
 
           {followerCount > 0 ? (
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-              <View style={{ flex: 1 }}>
-                <Body>{followerCount === 1 ? `1 person follows this ${thing}.` : `${followerCount} people follow this ${thing}.`}</Body>
-              </View>
-              <Button
-                compact
-                label="Remove all"
-                loading={removeAllFollowers.isPending}
-                onPress={() =>
-                  void askFirst({
-                    title: "Remove all followers?",
-                    body: `They stop following this ${thing}. People you follow can still see it, and so can everyone if it is shown to everyone.`,
-                    confirm: "Remove all",
-                    destructive: true,
-                  }).then((yes) => (yes ? run(() => removeAllFollowers.mutateAsync(device.id)) : undefined))
+            <SettingsGroup>
+              <SettingsRow
+                title={followerCount === 1 ? "1 follower" : `${followerCount} followers`}
+                trailing={
+                  <Button
+                    compact
+                    label="Remove all"
+                    loading={removeAllFollowers.isPending}
+                    onPress={() =>
+                      void askFirst({
+                        title: "Remove all followers?",
+                        body: `They stop following this ${thing}. People you follow can still see it, and so can everyone if it is shown to everyone.`,
+                        confirm: "Remove all",
+                        destructive: true,
+                      }).then((yes) => (yes ? run(() => removeAllFollowers.mutateAsync(device.id)) : undefined))
+                    }
+                    tone="destructive"
+                  />
                 }
-                tone="destructive"
               />
-            </View>
+            </SettingsGroup>
           ) : null}
 
           {typeof flash === "boolean" && boardId && !device.inApp ? (

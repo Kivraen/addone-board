@@ -11,6 +11,8 @@ constexpr uint8_t kMaxColors = 4;
 // From one pulse to the next. Never three times a second: that can hurt people sensitive to flashes.
 constexpr int kMinBeatMs = 500;
 constexpr int kMaxBeatMs = 10000;
+// The strongest channel of a color has at least this, or a dim board would show nothing.
+constexpr int kDarkest = 128;
 // A press sooner than this is meant for the day: nobody has seen the nudge yet.
 constexpr uint32_t kSeenMs = 1500;
 // A press so soon after a nudge ended by itself was still meant for it.
@@ -47,17 +49,18 @@ bool changes(const State& now, const State& wanted);
 
 // Today's light: 40% of a beat it comes up, 60% it goes down, softly; each beat takes the next friend's
 // color. The app draws the same on Home.
-void draw(const State& state, uint32_t ms, uint8_t* out);
+void draw(const State& state, uint32_t ms, uint8_t brightness, uint8_t* out);
 
 // What the light does while nudges come and go: a pulse that runs, or was cut off by a press, has its
 // full time before the next one starts, so changes never add flashes.
 class Pulse {
 public:
   void set(const State& state, uint32_t nowMs);
-  void draw(uint32_t nowMs, uint8_t* out);
+  void draw(uint32_t nowMs, uint8_t brightness, uint8_t* out);
   // Drawn long enough to be seen. The time under a flash or a try-out doesn't count.
   bool seen() const { return shownMs_ >= kSeenMs; }
-  bool justEnded(uint32_t nowMs) const { return !on_ && seen() && nowMs - offAtMs_ < kLateMs; }
+  // Ended by the app, the server or the day while it blinked, not by a press.
+  bool justEnded(uint32_t nowMs) const { return !on_ && !pressed_ && seen() && nowMs - offAtMs_ < kLateMs; }
 
 private:
   State look_{};
@@ -69,6 +72,7 @@ private:
   uint32_t shownMs_ = 0;
   bool on_ = false;
   bool waits_ = false;
+  bool pressed_ = false;
 };
 
 }  // namespace Nudge

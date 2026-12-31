@@ -12,7 +12,7 @@ cp -r "$2"/{src,include,partitions,test,platformio.ini} "$DIR/firmware/"
 cp "$DIR/cloud_config.public.h" "$DIR/firmware/include/"
 cd "$DIR/firmware"
 # Hours become minutes. The real values are checked by board_health_host_tests.
-sed -i -E 's/^(constexpr uint32_t kSilentMs =).*/\1 90000;/; s/^(constexpr uint32_t kSilentAgainMs =).*/\1 120000;/
+sed -i -E 's/^(constexpr uint32_t kSilentMs =).*/\1 90000;/; s/^(constexpr uint32_t kFailingMs =).*/\1 60000;/; s/^(constexpr uint32_t kSilentAgainMs =).*/\1 120000;/
   s/^(constexpr uint32_t kLoopStuckMs =).*/\1 120000;/; s/^(constexpr uint32_t kNetworkStuckMs =).*/\1 180000;/' src/board_health.h
 sed -i 's/^\(build_src_flags = -include test\/sim\/sim.h\).*/\1 -D ADDONE_SIM_DNS=1/' platformio.ini
 ${PIO:-pio} run -e addone-esp32dev-sim

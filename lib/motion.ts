@@ -26,6 +26,9 @@ export const EASE_OUT = Easing.out(Easing.cubic);
 /** For a page that moves by itself: it starts as softly as it ends. */
 export const EASE_BOTH = Easing.inOut(Easing.cubic);
 
+/** For rows that take another order. A browser draws these moves itself and knows only curves like this one. */
+export const EASE_LAYOUT = Easing.bezier(0.45, 0, 0.15, 1);
+
 /** For `withTiming`; `reduced` is `useReducedMotion()`. */
 export function timing(duration: number, reduced = false, easing = EASE_OUT): WithTimingConfig {
   return { duration: reduced ? 0 : duration, easing };

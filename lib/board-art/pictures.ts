@@ -1,7 +1,7 @@
 // What stays on the board after the animation: a piece from the collection, the clock or a number.
 // The same as firmware/src/board_art.cpp (tests/board-art.test.mjs compares them). Change both together.
 
-import { COLS, LIGHTS, ONE, blend, dice, div, high, low, newFrame, part, put, size, wave, type Frame, type Rgb } from "./draw";
+import { COLS, LIGHTS, ONE, blend, dice, digitAt, digitLit, digits, div, high, low, newFrame, part, put, size, wave, type Frame, type Rgb } from "./draw";
 
 const HEAD_BYTES = 53;
 const PICTURE_BYTES = LIGHTS / 2;
@@ -99,10 +99,6 @@ export function drawPiece(piece: Uint8Array, elapsedMs: number, share = 0): Fram
   return out;
 }
 
-// Three lights wide, five high; 15 bits, the first light is the highest.
-const DIGITS = [0x7b6f, 0x2c97, 0x73e7, 0x72cf, 0x5bc9, 0x79cf, 0x79ef, 0x7292, 0x7bef, 0x7bcf];
-const digitLit = (digit: number, row: number, col: number) => (DIGITS[digit] >> (14 - row * 3 - col)) & 1;
-
 /** In the color of a lit day, and in the middle with one digit for the hour, too. */
 export function drawClock(hour: number, minute: number, color: Rgb): Frame {
   const out = newFrame();
@@ -121,21 +117,17 @@ export function drawClock(hour: number, minute: number, color: Rgb): Frame {
 /** In the color of a lit day; a soft shade crosses now and then. */
 export function drawNumber(value: number, ms: number, color: Rgb): Frame {
   const out = newFrame();
-  let number = low(999, high(0, Math.floor(value)));
-  const count = number > 99 ? 3 : number > 9 ? 2 : 1;
-  const left = div(COLS + 1 - count * 7, 2);
+  const { left, list, wide } = digits(value);
   const shine = div(Math.floor(ms), 160) % 250;
-  for (let i = count - 1; i >= 0; i -= 1) {
+  list.forEach((digit, i) => {
     for (let row = 0; row < 7; row += 1) {
-      for (let col = 0; col < 6; col += 1) {
-        // Twice as wide, and the second and fourth line twice as high.
-        if (!digitLit(number % 10, div(row * 5 + 3, 7), col >> 1)) continue;
-        const x = left + i * 7 + col;
+      for (let col = 0; col < wide; col += 1) {
+        if (!digitAt(digit, wide, row, col)) continue;
+        const x = left + i * (wide + 1) + col;
         put(out, row, x, color, 256 - high(0, 144 - size(shine - x - row) * 58));
       }
     }
-    number = div(number, 10);
-  }
+  });
   return out;
 }
 

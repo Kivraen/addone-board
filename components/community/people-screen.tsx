@@ -8,6 +8,7 @@ import { ActivityIndicator, Text, useWindowDimensions, View } from "react-native
 import { FoldList } from "@/components/ui/fold";
 import { Icon } from "@/components/ui/icon";
 import { Press } from "@/components/ui/press";
+import { Said } from "@/components/ui/said";
 import { theme } from "@/constants/theme";
 import { useCommunityMe, useFollowerBoards, useFollowers, useFollowing } from "@/hooks/use-community";
 import { useDevices } from "@/hooks/use-devices";
@@ -22,9 +23,9 @@ import { isWideWebLayout } from "@/lib/web-layout";
 import { BOARD_GAP } from "./board-grid";
 import { CommunityBoardCard } from "./community-board-card";
 import { CommunityClosedCard, CommunityScreen, LoadingCard, PersonRow, ProblemCard, StateCard } from "./community-ui";
-import { asFollowable, FollowButton } from "./follow-button";
+import { asFollowable, FollowButton, followPlace } from "./follow-button";
 import { followable } from "./followed-board-card";
-import { useFollowerActions } from "./follower-actions";
+import { followerPlace, useFollowerActions } from "./follower-actions";
 import { useStacked } from "./people-cards";
 
 export function CommunityPeopleScreen() {
@@ -111,6 +112,7 @@ export function CommunityPeopleScreen() {
             subtitle={only ?? (habits || none)}
             trailing={<View />}
           />
+          <Said of={[followPlace(person.userId), followerPlace(person.userId)]} />
         </View>
         {stacked ? null : action}
         <Press

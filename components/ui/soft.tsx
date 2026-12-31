@@ -14,11 +14,11 @@ export function useSoft<T extends number | string>(to: T, from = to) {
   return at;
 }
 
-/** Air between two things. It takes a share of what is left over, and never less than `least`. */
-export function Air({ grow = 0, least }: { grow?: number; least: number }) {
+/** Air between two things. It goes to another height softly. */
+export function Air({ least }: { least: number }) {
   const at = useSoft(least);
   const place = useAnimatedStyle(() => ({ minHeight: at.value }));
-  return <Animated.View style={[{ flexGrow: grow }, place]} />;
+  return <Animated.View style={place} />;
 }
 
 /** Text in a color that changes along with everything else. */

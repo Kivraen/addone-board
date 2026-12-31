@@ -6,7 +6,7 @@ import { CommunityScreen, StateCard } from "@/components/community/community-ui"
 import { SettingsGroup, SettingsRow } from "@/components/settings/device-settings-scaffold";
 import { Icon } from "@/components/ui/icon";
 import { theme } from "@/constants/theme";
-import { useBoardReveal } from "@/hooks/use-board-reveal";
+import { revealPlace, useBoardReveal } from "@/hooks/use-board-reveal";
 import { useFollowedBoard } from "@/hooks/use-friends";
 import { buildBoardCells, getMergedPalette } from "@/lib/board";
 import { playsNewAnimations, transitionOptionsFor } from "@/lib/celebration-transitions";
@@ -33,6 +33,7 @@ export function FriendsBoardAnimationScreen() {
               key={option.id}
               onPress={locked ? undefined : () => void chooseAnimation(board, option.id)}
               plain
+              said={revealPlace(board, "transition", option.id)}
               title={option.label}
               trailing={
                 board.celebrationTransition === option.id && playing !== option.id ? <Icon color={theme.colors.textPrimary} name="check" size={16} weight="semibold" /> : null

@@ -11,7 +11,7 @@ import ts from "typescript";
 const dir = await mkdtemp(path.join(os.tmpdir(), "addone-volley-"));
 const { outputText } = ts.transpileModule(await readFile(path.resolve("lib/cheer-volley.ts"), "utf8"), { compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 } });
 await writeFile(path.join(dir, "volley.mjs"), outputText);
-const { addTap, allBackAt, BACK_AFTER_MS, CHEERS, cheersLeft, forgetCheers, learnCheers, sendTapsNow, VOLLEY_REST_MS, waitingTaps, watchCheers } = await import(pathToFileURL(path.join(dir, "volley.mjs")).href);
+const { addTap, allBackAt, backAfterMs, CHEERS, cheersLeft, forgetCheers, learnCheers, sendTapsNow, VOLLEY_REST_MS, waitingTaps, watchCheers } = await import(pathToFileURL(path.join(dir, "volley.mjs")).href);
 test.after(() => rm(dir, { force: true, recursive: true }));
 
 const target = (userId) => ({ boardId: "gym", day: "2026-12-28", userId });
@@ -38,7 +38,7 @@ test("quick taps go out together, a moment after the last", async (t) => {
   assert.deepEqual([await first, await other, waitingTaps()], [3, 1, []]);
 });
 
-test("each tap uses one of five, the fifth goes out at once, and one comes back every minute", async (t) => {
+test("each tap uses one of five, the fifth goes out at once, and one comes back every five minutes", async (t) => {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 3_000_000 });
   let told = 0;
   const stop = watchCheers(() => (told += 1));
@@ -53,11 +53,11 @@ test("each tap uses one of five, the fifth goes out at once, and one comes back 
   }
   assert.deepEqual(sent, [[800, 5]]);
   assert.equal(answers.filter((answer) => answer === "empty").length, 45);
-  assert.equal(allBackAt(target("e")), 3_000_000 + CHEERS * BACK_AFTER_MS);
+  assert.equal(allBackAt(target("e")), 3_000_000 + CHEERS * backAfterMs());
   assert.equal(told, 5);
   // From the first tap on.
   for (let back = 1; back <= 5; back += 1) {
-    t.mock.timers.tick(3_000_000 + back * BACK_AFTER_MS - 1 - Date.now());
+    t.mock.timers.tick(3_000_000 + back * backAfterMs() - 1 - Date.now());
     assert.equal(cheersLeft(target("e")), back - 1);
     t.mock.timers.tick(1);
     assert.deepEqual([cheersLeft(target("e")), told], [back, 5 + back]);
@@ -65,13 +65,13 @@ test("each tap uses one of five, the fifth goes out at once, and one comes back 
   assert.equal(allBackAt(target("e")), 0);
   // One that came back can be given right away.
   for (let tap = 0; tap < 5; tap += 1) void addTap(target("e"), send);
-  t.mock.timers.tick(BACK_AFTER_MS);
+  t.mock.timers.tick(backAfterMs());
   assert.notEqual(addTap(target("e"), send), "empty");
   assert.deepEqual([cheersLeft(target("e")), sent.length], [0, 3]);
   stop();
 });
 
-test("who never stops sends one a minute", async (t) => {
+test("who never stops sends one every five minutes", async (t) => {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 20_000_000 });
   const sent = [];
   for (let tap = 0; tap < 7_200; tap += 1) {
@@ -79,18 +79,15 @@ test("who never stops sends one a minute", async (t) => {
     t.mock.timers.tick(500);
     await settled();
   }
-  assert.equal(sent.reduce((sum, times) => sum + times, 0), 5 + 59);
+  assert.equal(sent.reduce((sum, times) => sum + times, 0), 5 + 11);
 });
 
 test("after a start the server tells how many are left; what this phone knows is newer", async (t) => {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 40_000_000 });
-  learnCheers([{ ...target("g"), backIn: 130_000, times: 7 }, { ...target("h"), times: 1 }]);
+  learnCheers([{ ...target("g"), backIn: 650_000, times: 7 }, { ...target("h"), times: 1 }]);
   assert.deepEqual([cheersLeft(target("g")), cheersLeft(target("h"))], [2, 5]);
-  learnCheers([{ ...target("g"), backIn: 300_000, times: 7 }]);
+  learnCheers([{ ...target("g"), backIn: 1_500_000, times: 7 }]);
   assert.equal(cheersLeft(target("g")), 2);
-  // The day in an answer about a week is the one it was cheered on; the button knows only the week.
-  learnCheers([{ boardId: "gym", day: "2026-12-29", week: "2026-12-28", userId: "i", backIn: 60_000, times: 1 }]);
-  assert.equal(cheersLeft({ boardId: "gym", day: "", week: "2026-12-28", userId: "i" }), 4);
 });
 
 test("they go out at once when the app leaves the screen, and a failure reaches the first tap", async (t) => {
@@ -115,7 +112,19 @@ test("the next person on this phone has their own five", async (t) => {
   const stop = watchCheers(() => (told += 1));
   forgetCheers();
   assert.deepEqual([cheersLeft(target("k")), allBackAt(target("k")), waitingTaps(), told], [5, 0, [], 1]);
-  t.mock.timers.tick(10 * BACK_AFTER_MS);
+  t.mock.timers.tick(10 * backAfterMs());
   assert.deepEqual([sent, told], [[], 1]);
   stop();
+});
+
+test("the server says how fast they come back, and as many stay missing", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 60_000_000 });
+  t.after(() => (forgetCheers(), learnCheers([], 5 * 60_000)));
+  const send = async (times) => times;
+  for (let tap = 0; tap < 3; tap += 1) void addTap(target("m"), send);
+  assert.equal(allBackAt(target("m")), 60_000_000 + 15 * 60_000);
+  learnCheers([{ ...target("n"), backIn: 120_000, times: 2 }], 60_000);
+  assert.deepEqual([cheersLeft(target("m")), allBackAt(target("m")), cheersLeft(target("n"))], [2, 60_000_000 + 3 * 60_000, 3]);
+  t.mock.timers.tick(60_000);
+  assert.deepEqual([cheersLeft(target("m")), cheersLeft(target("n"))], [3, 4]);
 });

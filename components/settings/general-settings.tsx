@@ -12,7 +12,7 @@ import { useNudges } from "@/hooks/use-nudges";
 import { useStartBoardSetup } from "@/hooks/use-start-board-setup";
 import { useWaitingUpdates } from "@/hooks/use-waiting-updates";
 import { VERSIONS_PATH } from "@/lib/device-routes";
-import { showToast } from "@/lib/dialog";
+import { hush, NOT_SAVED, sayProblem } from "@/lib/said";
 import { ownedBoardCount, showsAddBoard } from "@/lib/owned-boards";
 import { useBoardStyle } from "@/store/board-style";
 
@@ -50,14 +50,22 @@ export function GeneralSettings() {
         <SettingsGroup title="People">
           <SettingsSwitchRow
             detail="While today is open, people you follow who follow you back can send a message, and today’s light blinks on your board. Never once your week is complete."
-            onChange={(allowed) => void allow(allowed).catch(() => showToast("This could not be saved. Check your connection.", "error"))}
+            onChange={(allowed) => {
+              hush("nudge me");
+              void allow(allowed).catch(() => sayProblem("nudge me", NOT_SAVED));
+            }}
+            said="nudge me"
             title="Let friends nudge me"
             value={nudges.allowed}
           />
           {nudges.hidesWords !== undefined ? (
             <SettingsSwitchRow
               detail="Messages with offensive words are hidden until you tap Show. Your friends aren’t told."
-              onChange={(hidden) => void hideWords(hidden).catch(() => showToast("This could not be saved. Check your connection.", "error"))}
+              onChange={(hidden) => {
+                hush("hide words");
+                void hideWords(hidden).catch(() => sayProblem("hide words", NOT_SAVED));
+              }}
+              said="hide words"
               title="Hide offensive words"
               value={nudges.hidesWords}
             />

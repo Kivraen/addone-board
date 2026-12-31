@@ -1,7 +1,9 @@
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { usePreventRemove } from "expo-router/react-navigation";
-import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { memo, type ReactNode, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Pressable, Text, useWindowDimensions, View, type GestureResponderEvent } from "react-native";
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withTiming } from "react-native-reanimated";
+import Svg, { Circle, Defs, LinearGradient, Stop } from "react-native-svg";
 import ColorPicker, { HueSlider, Panel1 } from "reanimated-color-picker";
 
 import { PieceBoard } from "@/components/art/art-board";
@@ -10,19 +12,25 @@ import { ScreenView } from "@/components/layout/screen-frame";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { Press } from "@/components/ui/press";
+import { say, sayProblem } from "@/lib/said";
+import { useSaid } from "@/components/ui/said";
 import { theme } from "@/constants/theme";
 import { useDrawings, useTryOnBoard } from "@/hooks/use-board-art";
 import { useSwipeBackLock } from "@/hooks/use-swipe-back-lock";
 import { useWebUnsavedGuard } from "@/hooks/use-web-unsaved-guard";
 import { TRY_MS } from "@/lib/board-art/after-checkin";
-import { adjustColor, DRAWING_COLOR_NAMES, DRAWING_COLORS, drawingData, drawLine, EMPTY_DRAWING, fillFrom, newDrawingId, nextDrawingName, sameColors, type Light } from "@/lib/board-art/drawing";
+import { DRAWING_COLOR_NAMES, DRAWING_COLORS, drawingData, drawLine, EMPTY_DRAWING, fillFrom, joinColors, looksSame, newDrawingId, nextDrawingName, ownColors, placeColor, sameColors, swapColor, type Light } from "@/lib/board-art/drawing";
 import { withAlpha } from "@/lib/color";
 import { artPath } from "@/lib/device-routes";
-import { showDialog, showToast } from "@/lib/dialog";
+import { showDialog } from "@/lib/dialog";
+import { MOTION, timing } from "@/lib/motion";
 import { HAS_NATIVE_BAR } from "@/lib/page-bar-options";
 import { isWideWebLayout } from "@/lib/web-layout";
 
 const c = theme.colors;
+const ERASER = DRAWING_COLORS[0];
+/** One own color made into another, and the row of own colors before that. */
+type Swap = { from: string; own: readonly string[]; to: string };
 const COLS = 21;
 const ROWS = 8;
 /** What the grid shows: all lights, or half of them twice as large for a finger. */
@@ -75,15 +83,66 @@ function Grid({ colors, lights, onEnd, onStart, onTouch, view }: { colors: reado
   );
 }
 
-function Swatch({ color, index, onPress, selected }: { color: string; index: number; onPress: () => void; selected: boolean }) {
+/** In a browser the Tab key would still find what only can't be seen. */
+const UNREACHABLE = process.env.EXPO_OS === "web" ? ({ visibility: "hidden" } as object) : null;
+/**
+ * One of two contents of the same place: one fades out while the other fades in. The one that shows gives the
+ * place its height. `keep`: it stays mounted unseen, so that it is there at once when it comes back. `words`: the
+ * old one is gone before the new one begins, because two texts over each other can't be read.
+ */
+function Layer({ children, keep, shown, words }: { children: ReactNode; keep?: boolean; shown: boolean; words?: boolean }) {
+  const reduced = useReducedMotion();
+  const [there, setThere] = useState(shown);
+  if (shown && !there) setThere(true);
+  const opacity = useSharedValue(shown ? 1 : 0);
+  useEffect(() => {
+    const fade = withTiming(shown ? 1 : 0, timing(words && !shown ? MOTION.leave : MOTION.fade, reduced));
+    opacity.value = words && shown && !reduced ? withDelay(MOTION.leave, fade) : fade;
+    if (shown) return;
+    const gone = setTimeout(() => setThere(false), reduced ? 0 : MOTION.fade + 60);
+    return () => clearTimeout(gone);
+  }, [opacity, reduced, shown, words]);
+  const fading = useAnimatedStyle(() => ({ opacity: opacity.value }));
+  if (!shown && !there && !keep) return null;
+  return (
+    <Animated.View
+      accessibilityElementsHidden={!shown}
+      aria-hidden={!shown}
+      importantForAccessibility={shown ? "auto" : "no-hide-descendants"}
+      style={[{ pointerEvents: shown ? "auto" : "none" }, shown ? null : { left: 0, position: "absolute", right: 0, top: 0 }, UNREACHABLE && !shown && !there ? UNREACHABLE : null, fading]}
+    >
+      {children}
+    </Animated.View>
+  );
+}
+
+/** The place of an own color in its row. It slides when a new one comes in before it; the new one comes out of the plus. */
+function Place({ at, cell, children, from }: { at: number; cell: number; children: ReactNode; from: number }) {
+  const reduced = useReducedMotion();
+  const place = useSharedValue(reduced ? at : from);
+  useEffect(() => {
+    place.value = withTiming(at, timing(MOTION.move, reduced));
+  }, [at, place, reduced]);
+  const sliding = useAnimatedStyle(() => ({ transform: [{ translateX: place.value * cell }] }));
+  return <Animated.View style={[{ left: 0, position: "absolute", top: 0, width: cell }, sliding]}>{children}</Animated.View>;
+}
+
+function Swatch({ color, fill, onPress, own, selected }: { color: string; /** As wide as its place, not an eighth of the row. */ fill?: boolean; onPress: () => void; own?: boolean; selected: boolean }) {
+  const eraser = color === ERASER;
+  // The pencil shows on the chosen one: a second tap changes it.
+  const editable = own && selected;
+  // The pencil has to be seen on a light color too.
+  const [red, green, blue] = [1, 3, 5].map((at) => Number.parseInt(color.slice(at, at + 2), 16));
+  const mark = eraser || red * 0.3 + green * 0.59 + blue * 0.11 < 140 ? "#FFFFFF" : "#000000";
   return (
     <Pressable
-      accessibilityLabel={index === 0 ? "Eraser" : color === DRAWING_COLORS[index] ? DRAWING_COLOR_NAMES[index] : `Your color ${color}`}
+      accessibilityHint={editable ? "Changes this color" : undefined}
+      accessibilityLabel={eraser ? "Eraser" : own ? `Your color ${color}` : DRAWING_COLOR_NAMES[DRAWING_COLORS.findIndex((one) => one === color)]}
       accessibilityRole="radio"
       accessibilityState={{ checked: selected }}
       aria-checked={selected}
       onPress={onPress}
-      style={{ alignItems: "center", height: 42, justifyContent: "center", width: "12.5%" }}
+      style={{ alignItems: "center", height: 42, justifyContent: "center", width: fill ? "100%" : "12.5%" }}
     >
       <View
         style={{
@@ -99,7 +158,7 @@ function Swatch({ color, index, onPress, selected }: { color: string; index: num
         <View
           style={{
             alignItems: "center",
-            backgroundColor: index === 0 ? withAlpha(c.textPrimary, 0.1) : color,
+            backgroundColor: eraser ? withAlpha(c.textPrimary, 0.1) : color,
             borderColor: withAlpha(c.textPrimary, 0.16),
             borderRadius: 14,
             borderWidth: 1,
@@ -108,9 +167,33 @@ function Swatch({ color, index, onPress, selected }: { color: string; index: num
             width: 28,
           }}
         >
-          {index === 0 ? <Icon color={c.textPrimary} name="close" size={13} weight="semibold" /> : null}
+          {eraser || editable ? <Icon color={mark} name={eraser ? "close" : "edit"} size={13} weight="semibold" /> : null}
         </View>
       </View>
+    </Pressable>
+  );
+}
+
+/** A plus in a ring of all colors. As long as there is no own color, it says what it does. */
+function AddColor({ labelled, onPress }: { labelled: boolean; onPress: () => void }) {
+  const id = useId();
+  return (
+    <Pressable accessibilityLabel="Add your own color" accessibilityRole="button" onPress={onPress} style={{ alignItems: "center", flexDirection: "row", height: 42, width: labelled ? "100%" : "12.5%" }}>
+      <View style={{ alignItems: "center", height: 42, justifyContent: "center", width: labelled ? "12.5%" : "100%" }}>
+        <Svg height={32} style={{ position: "absolute" }} width={32}>
+          <Defs>
+            {/* From edge to edge of the circle, not of the square around it: else the first and the last color don't show. */}
+            <LinearGradient id={id} x1="0.15" x2="0.85" y1="0.15" y2="0.85">
+              {["#FF3296", "#FF9632", "#F0FF32", "#32FFC8", "#3296FF", "#9632FF"].map((color, index) => (
+                <Stop key={color} offset={index / 5} stopColor={color} />
+              ))}
+            </LinearGradient>
+          </Defs>
+          <Circle cx={16} cy={16} fill="none" r={14} stroke={`url(#${id})`} strokeWidth={3} />
+        </Svg>
+        <Icon color={c.textPrimary} name="add" size={15} weight="semibold" />
+      </View>
+      {labelled ? <Text style={{ color: c.textPrimary, fontSize: 15, fontWeight: "500", marginLeft: 4 }}>Add your own color</Text> : null}
     </Pressable>
   );
 }
@@ -145,7 +228,7 @@ function Tool({ disabled, label, onPress, selected }: { disabled?: boolean; labe
 }
 
 const HUE_BAR = 25;
-/** Makes one of the colors into any other. The board above shows it at once. */
+/** Any color. One that is in the drawing already changes on the board above at once. */
 function Mixer({ height, onChange, onEnd, value }: { height: number; onChange: (hex: string) => void; onEnd: (hex: string) => void; value: string }) {
   return (
     <ColorPicker
@@ -169,28 +252,37 @@ function Mixer({ height, onChange, onEnd, value }: { height: number; onChange: (
 export function DrawScreen() {
   const device = useRoutedDevice();
   const router = useRouter();
-  const { height, width } = useWindowDimensions();
+  const { fontScale, height, width } = useWindowDimensions();
   const wide = isWideWebLayout(width);
   // The smallest phones have no room for the board and an enlarged half.
   const small = !wide && height < 740;
   // A phone held sideways, or a window as low as one: the lights are beside the colors, and there is no second board.
   const low = width > height && height < (wide ? 480 : 600);
-  const hidesBoard = low || (!wide && height < 600);
+  // The largest text makes the buttons more than twice as high.
+  const crowded = small && fontScale > 1.4;
+  const hidesBoard = low || crowded || (!wide && height < 600);
   // This page can't scroll, a finger draws on it. So the lights are never higher than the room they have.
-  const gridRoom = low ? height - 150 : wide ? height - 320 : null;
+  const gridRoom = low ? height - 150 : wide ? height - 320 : crowded ? height - 515 : null;
   const { id } = useLocalSearchParams<{ id?: string }>();
-  const { drawings, removeDrawing, saveDrawing } = useDrawings();
+  const { drawings, keepColors, recentColors, removeDrawing, saveDrawing } = useDrawings();
   const [saved] = useState(() => drawings.find((drawing) => drawing.id === id) ?? null);
-  const [lights, setLights] = useState(saved?.lights ?? EMPTY_DRAWING);
-  // A new drawing starts with the colors of the last one: somebody who made a brown wants it again.
-  const [colorsAtStart] = useState<readonly string[]>(() => (saved ? saved.colors : drawings[0]?.colors) ?? DRAWING_COLORS);
+  const [colorsAtStart] = useState<readonly string[]>(saved?.colors ?? DRAWING_COLORS);
+  const [lights, setLights] = useState(() => (saved ? joinColors(saved.lights, colorsAtStart) : EMPTY_DRAWING));
+  // The 16 the board's picture has room for. Which color is where is nothing a person has to know.
   const [colors, setColors] = useState(colorsAtStart);
+  const [own, setOwn] = useState<readonly string[]>(() => ownColors(saved?.colors, recentColors, ...drawings.map((drawing) => drawing.colors)));
   const [gridHeight, setGridHeight] = useState(0);
-  const [mixing, setMixing] = useState(false);
+  /** A color being made: a new one, or in place of `from`. */
+  const [mixing, setMixing] = useState<{ from: string | null; hex: string } | null>(null);
   /** Where the mixer stands. It moves by itself under a finger, so it hears of a color only after that. */
-  const [mixed, setMixed] = useState(colorsAtStart[3]);
-  const [history, setHistory] = useState<{ colors: readonly string[]; lights: string }[]>([]);
-  const [color, setColor] = useState(3);
+  const [mixed, setMixed] = useState<string>(DRAWING_COLORS[3]);
+  /** What the mixer changes, also while it fades out. */
+  const [mixFrom, setMixFrom] = useState<string | null>(null);
+  /** The newest own color: it comes out of the plus. */
+  const [added, setAdded] = useState<string | null>(null);
+  const [rowWidth, setRowWidth] = useState(0);
+  const [history, setHistory] = useState<{ colors: readonly string[]; lights: string; swapped?: Swap }[]>([]);
+  const [color, setColor] = useState<string>(DRAWING_COLORS[3]);
   const [filling, setFilling] = useState(false);
   const [view, setView] = useState(0);
   const [trying, setTrying] = useState(false);
@@ -200,45 +292,79 @@ export function DrawScreen() {
   // Between two touches of one stroke there may be no new render.
   const now = useRef(lights);
   const nowColors = useRef(colors);
-  const mixingNow = useRef(false);
   const stroke = useRef<{ color: number; last: Light } | null>(null);
   const show = (next: string) => {
     now.current = next;
     setLights(next);
   };
-  const remember = () => {
+  const remember = (swapped?: Swap) => {
     // Read here: React may run the update only after the next light is drawn.
-    const before = { colors: nowColors.current, lights: now.current };
+    const before = { colors: nowColors.current, lights: now.current, swapped };
     setHistory((states) => [...states.slice(-49), before]);
   };
 
   const showColors = (next: readonly string[]) => {
     nowColors.current = next;
     setColors(next);
-    setMixed(next[color]);
   };
-  const mix = (hex: string) => {
-    const next = adjustColor(nowColors.current, color, hex);
-    if (next === nowColors.current) return;
-    // One step back for one move of the finger.
-    if (!mixingNow.current) remember();
-    mixingNow.current = true;
-    nowColors.current = next;
-    setColors(next);
+  const setOwnColors = (next: readonly string[]) => {
+    setOwn(next);
+    keepColors(next);
   };
-  const choose = (index: number) => {
-    setColor(index);
-    setMixed(nowColors.current[index]);
-    if (index === 0) setMixing(false);
+  const mix = (hex: string, from: string | null) => {
+    setMixed(hex);
+    setMixFrom(from);
+    setMixing({ from, hex });
+  };
+  const choose = (next: string) => {
+    if (mixing) {
+      // Any color is a start for the one being made.
+      if (next !== ERASER) mix(next, mixing.from);
+    } else if (next === color && own.includes(next)) mix(next, next);
+    else setColor(next);
+  };
+  const keepMixed = () => {
+    if (!mixing) return;
+    const { from, hex } = mixing;
+    if (from && from !== hex) {
+      remember({ from, own, to: hex });
+      showColors(swapColor(nowColors.current, from, hex));
+      show(joinColors(now.current, nowColors.current));
+      setOwnColors(ownColors(own.map((one) => (one === from ? hex : one))));
+    } else if (!from) {
+      if (!own.includes(hex)) setAdded(hex);
+      setOwnColors(ownColors([hex], own));
+    }
+    setColor(hex);
+    setMixing(null);
+  };
+  const said = useSaid("try");
+  const undo = () => {
+    const { colors: before, lights: lightsBefore, swapped } = history[history.length - 1];
+    show(lightsBefore);
+    showColors(before);
+    if (swapped) {
+      // As the row was, after what was added since.
+      setOwnColors(ownColors(own.filter((one) => one !== swapped.to && !swapped.own.includes(one)), swapped.own));
+      if (color === swapped.to) setColor(swapped.from);
+    }
+    setHistory(history.slice(0, -1));
   };
 
   const start = (light: Light) => {
+    const place = placeColor(nowColors.current, now.current, color);
+    if (!place) {
+      sayProblem("try", "15 colors at most");
+      return;
+    }
     // A second touch with the same color takes the light away again.
-    const same = now.current[light.row * COLS + light.col] === color.toString(16);
-    const next = filling ? fillFrom(now.current, light, same ? 0 : color) : drawLine(now.current, light, light, same ? 0 : color);
-    stroke.current = filling ? null : { color: same ? 0 : color, last: light };
+    const same = now.current[light.row * COLS + light.col] === place.index.toString(16);
+    const paint = same ? 0 : place.index;
+    const next = filling ? fillFrom(now.current, light, paint) : drawLine(now.current, light, light, paint);
+    stroke.current = filling ? null : { color: paint, last: light };
     if (next === now.current) return;
     remember();
+    if (place.colors !== nowColors.current) showColors(place.colors);
     show(next);
   };
   const touch = (light: Light) => {
@@ -249,7 +375,7 @@ export function DrawScreen() {
   };
 
   const empty = lights === EMPTY_DRAWING;
-  const changed = lights !== (saved?.lights ?? EMPTY_DRAWING) || !sameColors(colors, colorsAtStart);
+  const changed = !looksSame({ colors, lights }, { colors: colorsAtStart, lights: saved?.lights ?? EMPTY_DRAWING });
   const goBack = () => (router.canGoBack() ? router.back() : router.replace(artPath(device.id)));
   const latestGoBack = useRef(goBack);
   latestGoBack.current = goBack;
@@ -283,12 +409,13 @@ export function DrawScreen() {
         text: "Delete",
       },
     ]);
-  const piece = useMemo(() => ({ data: drawingData(lights, colors), id: "my-try", name: "Drawing" }), [colors, lights]);
+  const shownColors = useMemo(() => (mixing?.from ? swapColor(colors, mixing.from, mixing.hex) : colors), [colors, mixing]);
+  const piece = useMemo(() => ({ data: drawingData(lights, shownColors), id: "my-try", name: "Drawing" }), [lights, shownColors]);
   const shown = useDeferredValue(piece);
   const tryIt = () => {
     if (demo || !reachable) {
-      if (demo) showToast("On a real board this plays for 10 seconds");
-      else showToast("Your board is offline", "error");
+      if (demo) say("try", "Needs a real board");
+      else sayProblem("try", "Board is offline");
       return;
     }
     setTrying(true);
@@ -296,7 +423,7 @@ export function DrawScreen() {
       () => setTimeout(() => setTrying(false), TRY_MS),
       () => {
         setTrying(false);
-        showToast("That didn’t reach your board. Try again.", "error");
+        sayProblem("try", "Not sent. Try again");
       },
     );
   };
@@ -304,92 +431,112 @@ export function DrawScreen() {
   const board = <PieceBoard moving={false} piece={shown} />;
   const canvas = (
     <>
-      {mixing ? (
-        <Mixer
-          // As high as what it stands in for, so that the colors under it stay where they are.
-          height={small && view > 0 && !hidesBoard ? 0 : gridHeight}
-          onChange={mix}
-          onEnd={(hex) => {
-            mix(hex);
-            mixingNow.current = false;
-            setMixed(nowColors.current[color]);
-          }}
-          value={mixed}
-        />
-      ) : (
-        <View onLayout={({ nativeEvent }) => setGridHeight(nativeEvent.layout.height)} style={{ gap: 14 }}>
-          <View style={{ flexDirection: "row", gap: 8 }}>
-            {VIEWS.map(({ label }, index) => (
-              <Tool key={label} label={label} onPress={() => setView(index)} selected={view === index} />
-            ))}
+      <View>
+        <Layer keep shown={!mixing}>
+          <View onLayout={({ nativeEvent }) => setGridHeight(nativeEvent.layout.height)} style={{ gap: 14 }}>
+            <View style={{ flexDirection: "row", gap: 8 }}>
+              {VIEWS.map(({ label }, index) => (
+                <Tool key={label} label={label} onPress={() => setView(index)} selected={view === index} />
+              ))}
+            </View>
+            <View style={{ alignSelf: "center", maxWidth: gridRoom ? Math.round((gridRoom * VIEWS[view].shown) / ROWS) : undefined, width: "100%" }}>
+              <Grid
+                colors={colors}
+                lights={lights}
+                onEnd={() => {
+                  stroke.current = null;
+                }}
+                onStart={start}
+                onTouch={touch}
+                view={VIEWS[view]}
+              />
+            </View>
           </View>
-          <View style={{ alignSelf: "center", maxWidth: gridRoom ? Math.round((gridRoom * VIEWS[view].shown) / ROWS) : undefined, width: "100%" }}>
-            <Grid
-              colors={colors}
-              lights={lights}
-              onEnd={() => {
-                stroke.current = null;
-              }}
-              onStart={start}
-              onTouch={touch}
-              view={VIEWS[view]}
-            />
-          </View>
-        </View>
-      )}
+        </Layer>
+        <Layer shown={mixing !== null}>
+          <Mixer
+            // As high as what it stands in for, so that the colors under it stay where they are.
+            height={gridHeight}
+            // A finger still on it may move after the picker was closed: that must not open it again.
+            onChange={(hex) => setMixing((current) => (current ? { ...current, hex: hex.toUpperCase() } : null))}
+            onEnd={(hex) => {
+              setMixed(hex.toUpperCase());
+              setMixing((current) => (current ? { ...current, hex: hex.toUpperCase() } : null));
+            }}
+            value={mixed}
+          />
+        </Layer>
+      </View>
     </>
   );
   const tools = (
     <>
-      <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
-        {colors.map((one, index) => (
-          <Swatch color={one} index={index} key={index} onPress={() => choose(index)} selected={color === index} />
+      <View>
+        {/* Two rows of their own: eight eighths, each rounded up to a pixel, can be wider than the row, and the last one would wrap. */}
+        {[0, 8].map((first) => (
+          <View key={first} style={{ flexDirection: "row" }}>
+            {DRAWING_COLORS.slice(first, first + 8).map((one) => (
+              <Swatch color={one} key={one} onPress={() => choose(one)} selected={!mixing && color === one} />
+            ))}
+          </View>
         ))}
+        <View onLayout={({ nativeEvent }) => setRowWidth(nativeEvent.layout.width)} style={{ height: 42 }}>
+          <Layer keep shown={!mixing || mixing.from !== null}>
+            <AddColor labelled={own.length === 0} onPress={() => mix(color === ERASER ? DRAWING_COLORS[3] : color, null)} />
+          </Layer>
+          <Layer shown={mixing !== null && !mixing.from}>
+            <Swatch color={mixing?.hex ?? mixed} onPress={() => undefined} selected />
+          </Layer>
+          {rowWidth > 0
+            ? own.map((one, index) => (
+                <Place at={index + 1} cell={rowWidth / 8} from={one === added ? 0 : index + 1} key={one}>
+                  <Swatch color={mixing?.from === one ? mixing.hex : one} fill onPress={() => choose(one)} own selected={mixing ? mixing.from === one : color === one} />
+                </Place>
+              ))
+            : null}
+        </View>
       </View>
-      <View style={{ flexDirection: "row", gap: 8 }}>
-        <Tool disabled={color === 0} label={mixing ? "Done" : "Adjust"} onPress={() => setMixing(!mixing)} selected={mixing} />
-        {mixing ? (
-          <Tool
-            disabled={colors[color] === DRAWING_COLORS[color]}
-            label="Reset color"
-            onPress={() => {
-              remember();
-              showColors(adjustColor(nowColors.current, color, DRAWING_COLORS[color]));
-            }}
-          />
-        ) : (
-          <Tool label="Fill" onPress={() => setFilling(!filling)} selected={filling} />
-        )}
-        <Tool
-          disabled={history.length === 0}
-          label="Undo"
-          onPress={() => {
-            const before = history[history.length - 1];
-            show(before.lights);
-            showColors(before.colors);
-            setHistory(history.slice(0, -1));
-          }}
-        />
-        {mixing ? null : (
-          <Tool
-            disabled={empty}
-            label="Clear"
-            onPress={() => {
-              remember();
-              show(EMPTY_DRAWING);
-            }}
-          />
-        )}
-        {saved && !mixing ? <Tool label="Delete" onPress={remove} /> : null}
+      <View>
+        <Layer keep shown={!mixing} words>
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <Tool label="Fill" onPress={() => setFilling(!filling)} selected={filling} />
+            <Tool disabled={history.length === 0} label="Undo" onPress={undo} />
+            <Tool
+              disabled={empty}
+              label="Clear"
+              onPress={() => {
+                remember();
+                show(EMPTY_DRAWING);
+              }}
+            />
+            {saved ? <Tool label="Delete" onPress={remove} /> : null}
+          </View>
+        </Layer>
+        <Layer shown={mixing !== null} words>
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <Tool label="Cancel" onPress={() => setMixing(null)} />
+            <Tool label={mixFrom ? "Done" : "Add color"} onPress={keepMixed} selected />
+          </View>
+        </Layer>
       </View>
     </>
   );
-  const tryButton = <Button disabled={trying || empty} label={trying ? "On your board" : "Try on board"} onPress={tryIt} tone="secondary" />;
+  const tryLabel = "Try on board";
+  const trySaid = trying ? "On your board" : (said?.text ?? null);
+  const tryButton =
+    low && crowded ? (
+      // Two lines of the largest text are more than is left beside the lights. These words get smaller instead.
+      <View style={{ flexDirection: "row" }}>
+        <Tool disabled={trying || empty} label={trySaid ?? tryLabel} onPress={tryIt} />
+      </View>
+    ) : (
+      <Button disabled={trying || empty} label={tryLabel} onPress={tryIt} said={trySaid} tone="secondary" />
+    );
   return (
     <>
       {HAS_NATIVE_BAR ? null : <Stack.Screen options={{ headerShown: false }} />}
       <ScreenView
-        bar={{ action: { disabled: empty || !changed, label: "Save", onPress: save, type: "step" }, onBack: goBack, title: "Draw" }}
+        bar={{ action: { disabled: empty || !changed || mixing !== null, label: "Save", onPress: save, type: "step" }, onBack: goBack, title: "Draw" }}
         bottomInset={0}
         contentMaxWidth={wide || low ? 1360 : theme.layout.narrowContentWidth}
       >
@@ -417,8 +564,8 @@ export function DrawScreen() {
             </View>
           </View>
         ) : (
-          <View style={{ flex: 1, gap: 14 }}>
-            {hidesBoard || (small && view > 0 && !mixing) ? null : board}
+          <View style={{ flex: 1, gap: small ? 8 : 14 }}>
+            {hidesBoard || (small && view > 0) ? null : board}
             {canvas}
             {tools}
             <View style={{ flex: 1 }} />

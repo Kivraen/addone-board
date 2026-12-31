@@ -10,7 +10,7 @@ import ts from "typescript";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dir = await mkdtemp(path.join(os.tmpdir(), "addone-board-art-"));
 after(() => rm(dir, { force: true, recursive: true }));
-for (const name of ["draw", "checkin-animation", "pictures", "after-checkin", "collection", "pieces", "send", "settings", "drawing"]) {
+for (const name of ["draw", "checkin-animation", "pictures", "after-checkin", "collection", "pieces", "mix", "send", "settings", "drawing"]) {
   const { outputText } = ts.transpileModule(await readFile(path.join(ROOT, `lib/board-art/${name}.ts`), "utf8"), {
     compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 },
   });
@@ -42,30 +42,38 @@ for (let i = 0; i < 168; i += 1) {
     to[i * 3 + k] = draw.dice(i * 3 + k + 500);
   }
 }
-const expected = new Map(
-  (await readFile(path.join(ROOT, "tests/fixtures/board-art.txt"), "utf8")).trim().split("\n").map((line) => {
+const readVectors = async (file) => new Map(
+  (await readFile(path.join(ROOT, "tests/fixtures", file), "utf8")).trim().split("\n").map((line) => {
     const words = line.split(" ");
-    const head = words[0] === "animation" ? 3 : words[0] === "piece" ? 2 : 1;
+    const head = words[0] === "animation" ? 3 : words[0] === "piece" || words[0] === "surprise" ? 2 : 1;
     return [words.slice(0, head).join(" "), words.slice(head)];
   }),
 );
+const expected = await readVectors("board-art.txt");
+// Written by firmware 2.3.0, which draws three animations that later ones don't.
+const expectedEarlier = await readVectors("board-art-earlier.txt");
 
 // White with green weeks, blue with white ones, orange with its weeks' light off.
 const COLORS = [
   { day: [255, 255, 255], goal: [77, 255, 0] },
   { day: [63, 188, 255], goal: [255, 255, 255] },
   { day: [255, 122, 26], goal: [0, 0, 0] },
+  { day: [255, 255, 255], goal: [0, 0, 0] },
 ];
 
 test("every press animation looks the same in the app and on the board", () => {
-  animation.CHECKIN_ANIMATIONS.forEach(({ ms, name }, id) => {
-    COLORS.forEach((colors, board) => {
+  animation.CHECKIN_ANIMATIONS.forEach(({ earlier, ms, name }, id) => {
+    (earlier ? COLORS.slice(0, 3) : COLORS).forEach((colors, board) => {
       const seen = [];
-      for (const [row, col] of [[2, 0], [7, 13], [0, 20]]) {
-        for (let at = 0; at <= ms; at += Math.trunc(ms / 23)) seen.push(sum(animation.drawCheckinAnimation(id, colors, { col, row }, from, to, at)));
-      }
-      assert.deepEqual(seen, expected.get(`animation ${id} ${board}`), `${name}, board ${board}`);
+      [[2, 0, 5], [7, 13, 100], [0, 20, 1000]].forEach(([row, col, days]) => {
+        for (let at = 0; at <= ms; at += Math.trunc(ms / 23)) seen.push(sum(animation.drawCheckinAnimation(id, colors, { col, row }, from, to, at, days)));
+      });
+      assert.deepEqual(seen, (earlier ? expectedEarlier : expected).get(`animation ${id} ${board}`), `${name}, board ${board}`);
     });
+  });
+  // And automatic picks the same one.
+  ["day", "goal", "extra"].forEach((level, at) => {
+    assert.deepEqual(Array.from({ length: 60 }, (_, day) => String(animation.surpriseAnimation(level, 20_800 + day, day, 3))), expected.get(`surprise ${at}`), level);
   });
 });
 
@@ -85,7 +93,7 @@ test("art, clock, number and the way back look the same in the app and on the bo
   });
   assert.deepEqual(shares, expected.get("share"));
   assert.deepEqual(Array.from({ length: 40 }, (_, i) => sum(pictures.drawClock((i * 7) % 24, (i * 13) % 60, COLORS[i % 3].day))), expected.get("clock"));
-  assert.deepEqual(Array.from({ length: 40 }, (_, i) => sum(pictures.drawNumber(i * i, i * 211, COLORS[i % 3].day))), expected.get("number"));
+  assert.deepEqual(Array.from({ length: 40 }, (_, i) => sum(pictures.drawNumber(i * i * i, i * 211, COLORS[i % 3].day))), expected.get("number"));
   assert.deepEqual(Array.from({ length: 17 }, (_, i) => sum(pictures.dissolve(from, to, i * 64))), expected.get("dissolve"));
   const same = Uint8Array.from(to);
   same.set(from.subarray(63), 63);
@@ -133,12 +141,12 @@ test("nothing blinks: every piece is mostly still or drifts very slowly, and eve
 
 test("press animations are lively but never a strobe, and never ask for a nearly white panel", () => {
   const glow = (frame) => frame.reduce((all, v) => all + v, 0) / (504 * 255);
-  animation.CHECKIN_ANIMATIONS.forEach(({ ms, name }, id) => {
+  animation.CHECKIN_ANIMATIONS.flatMap((one, id) => [5, 50, 100, 1000, 99_999].map((days) => ({ ...one, days, id }))).forEach(({ days, id, ms, name }) => {
     const turns = [];
     let peak = glow(from);
     let way = 0;
     for (let at = 0; at <= ms; at += 20) {
-      const now = glow(animation.drawCheckinAnimation(id, COLORS[0], { col: 0, row: 2 }, from, from, at));
+      const now = glow(animation.drawCheckinAnimation(id, COLORS[0], { col: 0, row: 2 }, from, from, at, days));
       assert.ok(now < 0.7, `${name} at ${at} ms: ${now}`);
       if (Math.abs(now - peak) > 0.1 && Math.sign(now - peak) !== way) {
         way = Math.sign(now - peak);
@@ -151,6 +159,18 @@ test("press animations are lively but never a strobe, and never ask for a nearly
   });
 });
 
+test("a week's light that is off or nearly dark never makes a show dark", () => {
+  const draw = (id, day, goal, at) => sum(animation.drawCheckinAnimation(id, { day, goal }, { col: 0, row: 2 }, from, from, at, 100));
+  const gold = [255, 170, 0], white = [255, 255, 255], blue = [63, 188, 255];
+  animation.CHECKIN_ANIMATIONS.forEach(({ ms, name }, id) => {
+    for (let at = 0; at < ms; at += 200) {
+      assert.equal(draw(id, white, [0, 0, 0], at), draw(id, white, gold, at), name);
+      assert.equal(draw(id, white, [30, 0, 40], at), draw(id, white, gold, at), name);
+      assert.equal(draw(id, blue, [0, 0, 0], at), draw(id, blue, white, at), name);
+    }
+  });
+});
+
 test("the gallery holds every piece once, and each one has its day", () => {
   const ids = PIECES.map((piece) => piece.id).sort();
   assert.deepEqual(collection.ART_SECTIONS.flatMap((section) => section.pieces.map((piece) => piece.id)).sort(), ids);
@@ -159,9 +179,17 @@ test("the gallery holds every piece once, and each one has its day", () => {
   turns.forEach((piece, i) => assert.notEqual(piece.style, turns[(i + 1) % turns.length].style, `${piece.name} and the day after`));
 });
 
+test("a piece that is no longer offered keeps its name on boards that hold it", () => {
+  for (const id of ["starry", "moon", "bloom", "heart", "wave", "cat", "candle", "ridge"]) {
+    assert.equal(collection.pieceById(id), null);
+    assert.ok(collection.earlierName(id), id);
+  }
+  for (const id of ["starry-2", "constructor", null]) assert.equal(collection.earlierName(id), null);
+});
+
 test("a check-in shows from start to end, and one celebration for everything counts at every level", () => {
   const always = { ...rules.DEFAULT_ART_SETTINGS, ...rules.sameAnimation(3) };
-  for (const level of ["day", "goal", "extra"]) assert.equal(rules.animationFor(always, level, "2026-12-24"), 2);
+  for (const level of ["day", "goal", "extra"]) assert.equal(rules.animationFor(always, level, "2026-12-24", 1, 50), 2);
   const run = rules.startRun({ ...always, animation: 0, data: PIECES[0].data, now: 0, show: "piece", title: null });
   assert.ok(run.artMs > 25 * 3_600_000 && run.artMs < 2 ** 31); // until the next day, also when the clocks go back
   assert.equal(rules.homeLook(run).artMs, rules.HOME_LOOK_MS);
@@ -172,7 +200,7 @@ test("a check-in shows from start to end, and one celebration for everything cou
 });
 
 test("a story begins with the check-in and is complete when the next day starts", () => {
-  const garden = PIECES.find((piece) => piece.id === "bloom").data;
+  const garden = PIECES.find((piece) => piece.id === "meadow").data;
   const lit = (frame) => frame.filter((v, i) => i % 3 === 0 && frame[i] + frame[i + 1] + frame[i + 2] > 60).length;
   // Done at 8 PM on a board whose day starts at midnight, then on one whose day starts at 3 AM.
   for (const [dayStart, hours] of [[0, 4], [180, 7]]) {
@@ -184,7 +212,7 @@ test("a story begins with the check-in and is complete when the next day starts"
   }
   assert.equal(rules.storyOf(garden), "check-in");
   assert.equal(rules.storyOf(PIECES.find((piece) => piece.id === "day").data), "clock");
-  assert.equal(rules.storyOf(PIECES.find((piece) => piece.id === "starry").data), null);
+  assert.equal(rules.storyOf(PIECES.find((piece) => piece.id === "fireflies").data), null);
 });
 
 test("the size of the moment picks the animation", () => {
@@ -195,9 +223,33 @@ test("the size of the moment picks the animation", () => {
   assert.equal(rules.levelOf(cells("weekSuccess", "weekFail"), cells("weekSuccess", "weekFail"), false), "extra");
   assert.equal(rules.levelOf(open, cells("weekSuccess", "weekFail"), true), "day");
   const settings = { ...rules.DEFAULT_ART_SETTINGS, day: 6, goal: rules.NO_ANIMATION };
-  assert.equal(rules.animationFor(settings, "day", "2026-12-23"), 5);
-  assert.equal(rules.animationFor(settings, "goal", "2026-12-23"), null);
-  assert.equal(animation.CHECKIN_ANIMATIONS[rules.animationFor(settings, "extra", "2026-12-23")].level, "extra");
+  assert.equal(rules.animationFor(settings, "day", "2026-12-23", 3, 7), 5);
+  assert.equal(rules.animationFor(settings, "goal", "2026-12-23", 3, 7), null);
+  assert.equal(animation.CHECKIN_ANIMATIONS[rules.animationFor(settings, "extra", "2026-12-23", 3, 7)].level, "extra");
+});
+
+test("automatic is a surprise: each one once in a round, never the same two days running, and a number every 50 days", () => {
+  const dayOf = (at) => new Date(Date.UTC(2026, 11, 31) + at * 86_400_000).toISOString().slice(0, 10);
+  for (const level of ["day", "goal", "extra"]) {
+    const turns = Array.from({ length: 600 }, (_, at) => rules.animationFor(rules.DEFAULT_ART_SETTINGS, level, dayOf(at), 3, 7));
+    assert.ok(turns.every((id, at) => id !== turns[at - 1] && animation.CHECKIN_ANIMATIONS[id].level === level && !animation.CHECKIN_ANIMATIONS[id].earlier));
+    const all = new Set(turns);
+    assert.ok([...all].every((id) => Math.abs(turns.filter((turn) => turn === id).length - 600 / all.size) <= 2), level);
+    assert.ok(new Set(Array.from({ length: 40 }, (_, at) => turns.slice(at * all.size, (at + 1) * all.size).join())).size > 10, "the order changes");
+    for (const days of [50, 100, 1000, 12_350]) assert.equal(animation.CHECKIN_ANIMATIONS[rules.animationFor(rules.DEFAULT_ART_SETTINGS, level, dayOf(0), 3, days)].name, "Day counter");
+  }
+});
+
+test("a board with older firmware keeps its list and its order, a new one plays the new drawing of a choice", () => {
+  assert.deepEqual(animation.animationsOn(1), Array.from({ length: 13 }, (_, id) => id));
+  assert.deepEqual(animation.animationsOn(3), [0, 1, 2, 4, 5, 6, 7, 8, 11, 12, 13, 14, 15, 16, 17, 18]);
+  // As firmware 2.3.0 counts: by the date alone.
+  const older = Array.from({ length: 5 }, (_, day) => animation.surpriseAnimation("day", 20_800 + day, 50, 2));
+  assert.deepEqual(older, [0, 1, 2, 3, 4]);
+  const chosen = (id, caps) => rules.animationFor({ ...rules.DEFAULT_ART_SETTINGS, day: id + 1 }, "day", "2026-12-31", caps, 7);
+  assert.deepEqual([3, 9, 10].map((id) => chosen(id, 2)), [3, 9, 10]);
+  assert.equal(chosen(3, 3), 13);
+  for (const id of [9, 10]) assert.equal(animation.CHECKIN_ANIMATIONS[chosen(id, 3)].level, "day"); // no longer there: automatic
 });
 
 test("a run plays its animation, then the art, then goes back to the days", () => {
@@ -243,12 +295,35 @@ test("a drawing is a piece the board takes, and drawing on it works", async () =
   const frame = pictures.drawPiece(piece, 123_456);
   const color = (i) => `#${[0, 1, 2].map((k) => frame[i * 3 + k].toString(16).padStart(2, "0")).join("")}`;
   assert.deepEqual([color(0 + 7 * 21), color(1), color(20)], [drawing.DRAWING_COLORS[15], drawing.DRAWING_COLORS[3], "#000000"].map((c) => c.toLowerCase()));
-  // Any color in place of one of the 15, for every light drawn in it. "Off" stays off.
-  const own = drawing.adjustColor(drawing.DRAWING_COLORS, 15, "#ff5a00");
+  // An own color takes a place no light uses, and a standard color comes back to a free one.
+  const standard = drawing.DRAWING_COLORS;
+  const first = drawing.placeColor(standard, lights, "#FF5A00");
+  assert.equal(first.index, 14); // brown, the last one, is in the drawing
+  assert.equal(first.colors[14], "#FF5A00");
+  assert.equal(standard[14], "#0A5014");
+  assert.deepEqual(drawing.placeColor(first.colors, lights, "#FF5A00"), first);
+  assert.deepEqual(drawing.placeColor(standard, lights, "#FFD200"), { colors: standard, index: 3 });
+  const withOwn = drawing.drawLine(lights, { col: 5, row: 0 }, { col: 5, row: 0 }, first.index);
+  assert.equal(drawing.placeColor(first.colors, withOwn, "#0A5014").index, 13); // its own place is taken now
+  assert.equal(drawing.placeColor(first.colors, lights, "#0A5014").index, 14);
+  const full = drawing.EMPTY_DRAWING.slice(15) + "123456789abcdef";
+  assert.equal(drawing.placeColor(standard, full, "#FF5A00"), null);
+  assert.equal(drawing.placeColor(standard, full, "#000000").index, 0);
+  // Changed later, it changes in every light. "Off" stays off.
+  const own = drawing.swapColor(standard, "#8C4600", "#FF5A00");
   assert.equal(own[15], "#FF5A00");
-  assert.equal(drawing.DRAWING_COLORS[15], "#8C4600");
-  assert.equal(drawing.adjustColor(own, 0, "#FFFFFF"), own);
-  assert.equal(drawing.adjustColor(own, 15, "red"), own);
+  assert.deepEqual([...drawing.swapColor(standard, "#000000", "#FFFFFF")], [...standard]);
+  assert.equal(drawing.looksSame({ colors: standard, lights }, { colors: own, lights }), false);
+  assert.equal(drawing.looksSame({ colors: standard, lights }, { colors: first.colors, lights }), true); // only an unused place changed
+  // Made into a color that is there already: both are one area again, and a place is free for another color.
+  const merged = drawing.swapColor(standard, "#8C4600", "#FFFFFF");
+  const joined = drawing.joinColors(full, merged);
+  assert.equal(joined.slice(-15), "123456789abcde1");
+  assert.equal(drawing.placeColor(merged, joined, "#FF5A00").index, 15);
+  assert.equal(drawing.looksSame({ colors: merged, lights: full }, { colors: merged, lights: joined }), true);
+  assert.equal(drawing.joinColors(full, standard), full);
+  assert.deepEqual(drawing.ownColors(["#111111", "#FFD200"], undefined, ["#222222", "#111111"]), ["#111111", "#222222"]);
+  assert.equal(drawing.ownColors(Array.from({ length: 12 }, (_, at) => `#0000${at + 10}`)).length, 7);
   const adjusted = pictures.drawPiece(pictures.decodePiece(drawing.drawingData(lights, own)), 0);
   assert.deepEqual([...adjusted.slice(7 * 21 * 3, 7 * 21 * 3 + 3)], [255, 90, 0]);
   assert.deepEqual([...adjusted.slice(3, 6)], [255, 210, 0]);
@@ -267,8 +342,8 @@ test("a choice goes to the board with the piece's pictures, the daily one under 
   assert.deepEqual(send.artChoice({ piece: "rocket", show: "piece" }, rocket), { data: rocket.data, piece: "rocket", show: "piece" });
   assert.deepEqual(send.artChoice({ piece: rules.DAILY_PIECE }, rocket), { data: rocket.data, piece: "daily_rocket" });
   // Not shown yet today: today's piece. Shown: the one for tomorrow.
-  assert.equal(send.nextDailyPiece("2026-12-31", false), collection.pieceOfDay("2026-12-31"));
-  assert.equal(send.nextDailyPiece("2026-12-31", true), collection.pieceOfDay("2027-01-01"));
+  assert.equal(send.nextPiece(rules.DAILY_PIECE, "2026-12-31", false), collection.pieceOfDay("2026-12-31").id);
+  assert.equal(send.nextPiece(rules.DAILY_PIECE, "2026-12-31", true), collection.pieceOfDay("2027-01-01").id);
   // The board and the server take names of up to 32 letters, and these pictures.
   for (const { id, data } of PIECES) {
     assert.match(rules.dailyName(id), /^[a-z0-9_-]{1,32}$/);
@@ -300,4 +375,85 @@ test("the clock knows boards with a fixed distance to UTC, too", async () => {
   const angeles = deviceClock("America/Los_Angeles");
   assert.deepEqual(angeles(now), { hour: 10, minute: 20 });
   assert.deepEqual(angeles(now + 60_000), { hour: 10, minute: 21 });
+});
+
+test("the preview's day starts over without a jump", () => {
+  for (const { data, id } of PIECES.filter(({ data }) => rules.storyOf(data))) {
+    let last = rules.pieceFrame(data, 10_000);
+    for (let at = 10_020; at <= 11_100; at += 20) {
+      const frame = rules.pieceFrame(data, at);
+      assert.ok(Math.max(...frame.map((v, k) => Math.abs(v - last[k]))) <= 60, `${id}: a light jumps at ${at}`);
+      last = frame;
+    }
+  }
+});
+
+test("several pieces fit into the name the board keeps, and every phone reads the same ones back", async () => {
+  const mix = await load("mix");
+  const ids = PIECES.map(({ id }) => id);
+  assert.equal(mix.mixOf([]), null);
+  assert.equal(mix.mixOf(["rocket"]), "rocket"); // one alone goes as it always did
+  assert.equal(mix.mixOf(["my-mjx1abcd"]), "my-mjx1abcd");
+  assert.equal(mix.mixOf([...ids].reverse()), rules.DAILY_PIECE);
+  assert.deepEqual([...mix.membersOf(rules.DAILY_PIECE)].sort(), [...ids].sort());
+  for (const some of [["heart-2", "rocket"], ["rocket", "heart-2", "my-mjx1abcd"], ["my-mjx1abcd", "my-mjx2wxyz"], [...ids, "my-1", "my-mjx1abcd", "my-mjx2wxyz", "my-mjx30000"]]) {
+    const chosen = mix.mixOf(some);
+    assert.equal(mix.mixOf([...some].reverse()), chosen); // the order of the taps doesn't matter
+    assert.ok(mix.isMix(chosen));
+    const members = mix.membersOf(chosen);
+    assert.equal(members.length, some.length);
+    assert.ok(some.every((id) => members.some((member) => mix.sameMember(member, id))));
+    assert.equal(mix.mixOf(members), chosen);
+    for (const held of some) {
+      const { piece } = send.artChoice({ piece: chosen }, { data: "x", id: held, name: "" });
+      assert.match(piece, /^[a-z0-9_-]{1,32}$/);
+      const read = send.heldMix(piece);
+      assert.equal(read.mix, chosen);
+      assert.ok(mix.sameMember(read.held, held));
+    }
+  }
+  // The boards of today, with "New every day", have the whole collection.
+  assert.deepEqual(send.heldMix("daily_rocket"), { held: "rocket", mix: rules.DAILY_PIECE });
+  for (const name of [null, "rocket", "my-mjx1abcd", "mix_", "mix_06", "mix_06zz", "mix_0612_abc"]) assert.equal(send.heldMix(name), null, String(name));
+  // A piece that only a later app knows is kept.
+  assert.deepEqual(mix.membersOf("mix_0000000000g"), ["#54"]);
+});
+
+test("piece numbers are on boards in use: they never move", () => {
+  assert.deepEqual(collection.PIECE_NUMBERS.slice(0, 23), [
+    "starry-2", "moon-2", "saturn", "eclipse", "earth", "comet", "rocket", "meadow", "seasons", "tree", "lotus", "butterfly",
+    "wave-2", "rainbow", "fireflies", "snow", "day", "castle", "roadtrip", "balloons", "boat", "dino", "heart-2",
+  ]);
+  assert.ok(PIECES.every(({ id }) => collection.PIECE_NUMBERS.includes(id)));
+  assert.equal(new Set(collection.PIECE_NUMBERS).size, collection.PIECE_NUMBERS.length);
+});
+
+test("several take turns at random: each once in a round, never the same two days running", async () => {
+  const mix = await load("mix");
+  const day = (at) => new Date(Date.parse("2026-12-31T00:00:00Z") + at * 86_400_000).toISOString().slice(0, 10);
+  const orders = new Set();
+  for (const count of [2, 3, 5, 6, 12]) {
+    const members = mix.membersOf(mix.mixOf(PIECES.slice(0, count).map(({ id }) => id)));
+    const turns = Array.from({ length: count * 40 }, (_, at) => mix.turnOf(members, day(at)));
+    assert.ok(turns.every((id, at) => id !== turns[at - 1]), `${count}: the same one twice`);
+    const start = (count - (Math.floor(Date.parse(day(0)) / 86_400_000) % count)) % count;
+    for (let at = start; at + count <= turns.length; at += count) {
+      assert.equal(new Set(turns.slice(at, at + count)).size, count);
+      if (count === 5) orders.add(turns.slice(at, at + count).join());
+    }
+  }
+  assert.ok(orders.size > 20, "the order changes from round to round");
+  // A drawing deleted on this phone has no turn there.
+  assert.equal(send.pieceOn(mix.mixOf(["rocket", "my-mjx1abcd"]), day(0), (id) => id.startsWith("my-")), "rocket");
+});
+
+test("a collection's preview goes from piece to piece without a jump", () => {
+  const some = PIECES.slice(0, 3).map(({ data }) => data);
+  let last = rules.turnsFrame(some, 0);
+  for (let at = 20; at <= 16_000; at += 20) {
+    const frame = rules.turnsFrame(some, at);
+    assert.ok(Math.max(...frame.map((v, k) => Math.abs(v - last[k]))) <= 60, `a light jumps at ${at}`);
+    last = frame;
+  }
+  assert.ok(rules.turnsFrame([], 0).every((light) => light === 0));
 });

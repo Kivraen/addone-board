@@ -25,17 +25,20 @@ import { BoardLights } from "@/components/board/board-lights";
 import { BoardPhoto } from "@/components/board/board-photo";
 import { SMALL_BOARD_EDGE } from "@/components/board/small-boards";
 import { FriendsBadge } from "@/components/cheers/friends-badge";
-import { FriendsToCheer } from "@/components/cheers/friends-to-cheer";
-import { LiveBoard } from "@/components/board/live-board";
+import { FriendsWeek } from "@/components/cheers/friends-week";
+import { BOARD_PICTURE, LiveBoard } from "@/components/board/live-board";
 import { useIsFocused, useNavigation } from "expo-router/react-navigation";
-import { HomeDesign, homeBackground, type HomeDesignProps } from "./home-designs";
+import { homeBackground } from "@/constants/home-background";
+import { HomeDesign, type HomeDesignProps } from "./home-designs";
+import { NoteText } from "./home-note";
 import { Boards, createStage, HandsIn, type Stage, useOnStage, useOnStageAll } from "./home-stage";
-import { detailsOf, StatusLabel } from "./studio-home";
+import { homeWidePage, StatusRow } from "./studio-home";
 import { HomeBoardPager, type HomePagerPageProps } from "./home-board-pager";
 import { HomeArrowKeys } from "./home-arrow-keys";
 import { HomeSmallBoards } from "./home-small-boards";
-import { DockFeedback, DockAction, dockHeight, dockInset } from "@/components/app/ios-dock";
+import { DockAction, dockHeight, dockInset } from "@/components/app/ios-dock";
 import { Button } from "@/components/ui/button";
+import { Fold } from "@/components/ui/fold";
 import { RecordButton } from "@/components/ui/record-button";
 import { TAB_TOP } from "@/components/layout/page-bar";
 import { ScreenScrollView } from "@/components/layout/screen-frame";
@@ -48,7 +51,7 @@ import { isTodayDone } from "@/hooks/use-board-today";
 import { useCheerRun } from "@/hooks/use-cheer-run";
 import { useClaimedBoard } from "@/hooks/use-claimed-board";
 import { useDeviceActions, useDevices, useDisplayedDevice } from "@/hooks/use-devices";
-import { useRefreshFriendsToCheer } from "@/hooks/use-friends-to-cheer";
+import { useRefreshFriendsBoards } from "@/hooks/use-friends-boards";
 import { useNudgeBlink } from "@/hooks/use-nudge-blink";
 import { useOnboarding } from "@/hooks/use-onboarding";
 import { buildBoardCells, getMergedPalette, getTodayHighlight, isSimpleBoard } from "@/lib/board";
@@ -64,7 +67,6 @@ import {
   buildHomePages,
   dockActionDeviceId,
   type HomePage,
-  homeDesignMinHeight,
   homePageIndex,
   homePageMinHeight,
 } from "@/lib/owned-boards";
@@ -78,6 +80,7 @@ import { announce } from "@/lib/announce";
 import { cannotReachBoards, hasNoConnection } from "@/lib/home-boards";
 import { homeHabitNameLabel, homeMinimumGoalLabel } from "@/lib/habit-details";
 import { triggerPrimaryActionFailureHaptic, triggerPrimaryActionSuccessHaptic } from "@/lib/haptics";
+import { detailsOf } from "@/lib/home-words";
 import { analytics } from "@/lib/observability";
 import { STARTUP_MARK_COLOR, startupMarkCells } from "@/lib/startup-mark";
 import { homeLook } from "@/lib/board-art/after-checkin";
@@ -272,7 +275,7 @@ function DeviceFetchErrorScreen({ onRetry }: { onRetry: (() => Promise<unknown>)
   );
 }
 
-export function HomeScreen() {
+export function HomeScreen({ openBoardId }: { /** Chosen on another page: a link, a widget, Your boards. */ openBoardId?: string }) {
   const router = useRouter();
   const { height, width: windowWidth } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -297,7 +300,8 @@ export function HomeScreen() {
   const { isReviewerPreview, mode, signOut } = useAuth();
   const { clearLocalOnboardingSession, isLoading: isOnboardingLoading, session: onboardingSession } = useOnboarding();
   const { refreshDevices, refreshRuntimeSnapshot, toggleToday } = useDeviceActions();
-  const refreshFriendsToCheer = useRefreshFriendsToCheer();
+  const refreshFriendsBoards = useRefreshFriendsBoards();
+  const [friends, setFriends] = useState(0);
   const { view: historyView } = useDisplayedDevice(activeDevice);
   const pendingBoardEditorOpen = useAppUiStore((state) => state.pendingBoardEditorOpen);
   const clearBoardEditorOpen = useAppUiStore((state) => state.clearBoardEditorOpen);
@@ -330,6 +334,11 @@ export function HomeScreen() {
     activeDeviceIdRef.current = activeDeviceId;
     setVisiblePageKey(activeDeviceId);
   }, [activeDevice?.id]);
+
+  // Also when it is the one selected already, and "Add a board" is on the screen.
+  useEffect(() => {
+    if (openBoardId && hasLoaded && devices.some((device) => device.id === openBoardId)) setVisiblePageKey(openBoardId);
+  }, [devices, hasLoaded, openBoardId]);
 
   useEffect(() => {
     if (!pendingBoardEditorOpen || !activeDevice || !isDeviceControlReady(activeDevice)) {
@@ -420,7 +429,7 @@ export function HomeScreen() {
   // While the setup page is open, it says so itself.
   const isSetupOpen = useAppUiStore((state) => state.openSetupPages > 0);
   const setupToFinishId = isSetupOpen ? null : (unfinishedSetup?.deviceId ?? null);
-  const pages = useMemo(() => buildHomePages(devices.map((device) => device.id), setupToFinishId !== null), [devices, setupToFinishId]);
+  const pages = useMemo(() => buildHomePages(devices, setupToFinishId !== null), [devices, setupToFinishId]);
   // Home opens on it, also when setup was closed before its end. From there everyone goes where they
   // want. Once setup is open or done, Home is back at the selected board.
   useEffect(() => {
@@ -435,7 +444,7 @@ export function HomeScreen() {
       return;
     }
 
-    void refreshFriendsToCheer();
+    void refreshFriendsBoards();
 
     setManualRefreshPulling(false);
     setManualRefreshInFlight(true);
@@ -461,16 +470,23 @@ export function HomeScreen() {
     }
   }
 
+  const isDragging = useRef(false);
+  const handleRefreshPullStart = () => {
+    isDragging.current = true;
+  };
+
   const handleRefreshPullScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     if (manualRefreshInFlight) {
       return;
     }
 
-    const isPullingPastTop = event.nativeEvent.contentOffset.y < -10;
+    // Also a flick back up swings past the top: only a finger pulls.
+    const isPullingPastTop = isDragging.current && event.nativeEvent.contentOffset.y < -10;
     setManualRefreshPulling((current) => (current === isPullingPastTop ? current : isPullingPastTop));
   };
 
   const handleRefreshPullEnd = () => {
+    isDragging.current = false;
     if (!manualRefreshInFlight) {
       setManualRefreshPulling(false);
     }
@@ -581,6 +597,7 @@ export function HomeScreen() {
         bottomInset={theme.layout.tabScrollBottom}
         contentContainerStyle={{ flexGrow: 1, justifyContent: "center" }}
         onScroll={handleRefreshPullScroll}
+        onScrollBeginDrag={handleRefreshPullStart}
         onScrollEndDrag={handleRefreshPullEnd}
         refreshControl={homeRefreshControl}
         scrollEventThrottle={16}
@@ -614,6 +631,7 @@ export function HomeScreen() {
         contentContainerStyle={{ flexGrow: 1 }}
         contentMaxWidth={theme.layout.narrowContentWidth}
         onScroll={handleRefreshPullScroll}
+        onScrollBeginDrag={handleRefreshPullStart}
         onScrollEndDrag={handleRefreshPullEnd}
         refreshControl={homeRefreshControl}
         scrollEventThrottle={16}
@@ -728,9 +746,11 @@ export function HomeScreen() {
 
   return (
     <ScreenScrollView
+      fadesInto={hasDock || wide ? homeBackground : undefined}
       pullsShort
       refreshControl={homeRefreshControl}
       onScroll={handleRefreshPullScroll}
+      onScrollBeginDrag={handleRefreshPullStart}
       onScrollEndDrag={handleRefreshPullEnd}
       scrollEventThrottle={16}
       contentMaxWidth={wide ? 1720 : 520}
@@ -748,6 +768,7 @@ export function HomeScreen() {
           <HomeOnStage
             addsBoard={addsBoard}
             isAdding={pages[pageIndex]?.kind === "add"}
+            friends={friends}
             minHeight={pageMinHeight}
             page={boardPage?.key ?? ""}
             pages={pages}
@@ -756,6 +777,10 @@ export function HomeScreen() {
           />
         ) : null}
       </HomeBoardPager>
+      {/* It begins where my own page ends, and nothing of mine moves when it arrives. */}
+      <View style={wide ? { width: homeWidePage(windowWidth, pageMinHeight, pages.length > 1), alignSelf: "center", paddingBottom: 40 } : { paddingHorizontal: homeSide(windowWidth, hasDock) }}>
+        <FriendsWeek covered={spaceAboveTabs} onHeight={setFriends} />
+      </View>
       <HomeArrowKeys index={pageIndex} onGo={goToPage} pageCount={pages.length} />
       {isReviewerPreview && (
         <Pressable
@@ -775,7 +800,7 @@ export function HomeScreen() {
 }
 
 // One home page per board, without a picture of its own: home-stage.tsx shows the selected one. Everything that is per board lives here, keyed by the board's id:
-// the check-in lock, the in-flight flag, the error note and the dock feedback. A page acts only
+// the check-in lock, the in-flight flag and the error note. A page acts only
 // on its own board, and only the page on screen owns the dock's check-in.
 function HomeBoardPage({
   accent,
@@ -820,15 +845,10 @@ function HomeBoardPage({
 }) {
   const pageRef = useReachableOnlyWhen(active);
   const homeNavigation = useNavigation();
+  const { isStillSignedIn, user } = useAuth();
   const isFocused = useIsFocused();
   const router = useRouter();
   const { width, height } = useWindowDimensions();
-  const [feedback, setFeedback] = useState("");
-  useEffect(() => {
-    if (!feedback) return;
-    const timer = setTimeout(() => setFeedback(""), 2200);
-    return () => clearTimeout(timer);
-  }, [feedback]);
   const { todayTogglePhase: activeTodayTogglePhase, view: historyView } = useDisplayedDevice(listedDevice);
   const todayActionLockRef = useRef(false);
   // Whether this page is on screen now (not at the tap): a result that lands after a swipe away
@@ -915,7 +935,7 @@ function HomeBoardPage({
     (activeTodayTogglePhase === "awaiting_confirmation"
       ? device.inApp
         ? "Saving your check-in."
-        : "Waiting for confirmation. Your board may already show this check-in."
+        : "Waiting for your board to confirm."
       : headerStatusState === "removing"
         ? "Waiting for the board to confirm removal."
         : headerStatusState === "recovering"
@@ -939,22 +959,20 @@ function HomeBoardPage({
     }
 
     todayActionLockRef.current = true;
-    setFeedback("");
     setTodayActionInFlight(true);
     setTodayToggleError(null);
 
     // The id of this page's board, fixed at the tap: a swipe during the round trip cannot move it.
     const deviceId = device.id;
+    const userId = user?.id ?? null;
     const habitName = homeHabitNameLabel(device.name);
     const wasDone = todayState === "done";
     void toggleToday(deviceId)
       .then(() => {
         if (activeRef.current) {
           triggerPrimaryActionSuccessHaptic();
+          // On every page the button in the dock shows it.
           announce(wasDone ? "Check-in undone" : "Checked in");
-        }
-        if (hasDock && !homeNavigation.isFocused()) {
-          setFeedback(habitName + (wasDone ? " · Check-in undone" : " · Checked in"));
         }
       })
       .catch((error) => {
@@ -972,8 +990,10 @@ function HomeBoardPage({
           console.warn("[home] toggleToday cancelled by queryClient; ignoring (refetch will heal)");
           return;
         }
+        // Signed out meanwhile: the sign-in page is no place for it, and the next person has nothing to do with it.
+        if (!isStillSignedIn(userId)) return;
 
-        const message = checkInProblem(error);
+        const message = checkInProblem(error, { isUndo: wasDone });
         // The haptic only while this board is on screen; with another tab or another board on
         // screen, an alert names the board this was about.
         if (activeRef.current) {
@@ -1055,15 +1075,7 @@ function HomeBoardPage({
         style={{ width: Math.min(112, contentWidth * 0.27), height: 28 }}
       />
       <View style={{ flex: 1 }} />
-      <StatusLabel onPress={openStatus} refreshing={showInlineRefreshStatus} status={status} warns={offline} />
-      <Press
-        accessibilityRole="button"
-        accessibilityLabel={device.inApp ? "Habit settings" : "Board settings"}
-        onPress={() => router.push(deviceSettingsPath(device.id))}
-        style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center", marginRight: -10 }}
-      >
-        <Ionicons name="settings-outline" size={23} color={theme.colors.textPrimary} />
-      </Press>
+      <StatusRow data={{ onSettings: () => router.push(deviceSettingsPath(device.id)), onStatus: openStatus, refreshing: showInlineRefreshStatus, status, statusWarns: offline }} />
     </View>
   );
   const details = (
@@ -1158,18 +1170,7 @@ function HomeBoardPage({
       </Press>
 
       <View style={{ paddingHorizontal: side, gap: 12 }}>
-        <FriendsToCheer isShown={active && isFocused} />
-        {note && (
-          <Text
-            style={{
-              color: todayToggleError ? theme.colors.statusErrorMuted : theme.colors.textSecondary,
-              fontSize: 15,
-              lineHeight: 21,
-            }}
-          >
-            {note}
-          </Text>
-        )}
+        <Fold calm gap={12}>{note ? <NoteText note={{ isError: !!todayToggleError, text: note }} /> : null}</Fold>
         {recovery ? (
           <Button
             label={headerStatusState === "recovering" ? "View recovery" : "Reconnect board"}
@@ -1189,6 +1190,7 @@ function HomeBoardPage({
   );
 
   const home: HomeDesignProps = {
+    boardId: device.id,
     action: wide ? (
       <RecordButton
         state={todayState}
@@ -1199,13 +1201,13 @@ function HomeBoardPage({
     ) : undefined,
     board: <BoardCase device={device}>{board}</BoardCase>,
     boards: smallBoards,
-    cheers: (at) => <FriendsToCheer {...at} isShown={active && isFocused} />,
     cheersBadge: <FriendsBadge active={active && isFocused} boardId={device.boardId ?? null} isDone={doneToday} />,
     count: currentWeekCompleted,
     date,
     days: historyView?.recordedDaysTotal ?? device.recordedDaysTotal,
     error: !!todayToggleError,
-    minHeight: wide ? minHeight : homeDesignMinHeight(minHeight, recovery),
+    isDone: doneToday,
+    minHeight,
     name: homeHabitNameLabel(device.name),
     note,
     onHistory: openHistory,
@@ -1233,7 +1235,6 @@ function HomeBoardPage({
 
   return (
     <View ref={pageRef} accessibilityElementsHidden={!active} importantForAccessibility={active ? "auto" : "no-hide-descendants"}>
-      {hasDock && ownsDock && !!feedback && <DockFeedback message={feedback} />}
       {hasDock && (ownsDock || leavesDock) && (
         <DockAction
           isAway={leavesDock}
@@ -1273,8 +1274,10 @@ function homeSide(width: number, hasDock: boolean) {
 }
 
 /** What is seen of Home: the selected board's page on the stage, or "Add a board" in its place. */
-function HomeOnStage({ addsBoard, isAdding, minHeight, page, pages, smallBoards, stage }: {
+function HomeOnStage({ addsBoard, friends, isAdding, minHeight, page, pages, smallBoards, stage }: {
   addsBoard: { detail: string; label: string; name: string; onPress: () => void };
+  /** About how high "Friends this week" is. */
+  friends: number;
   /** "Add a board" is selected. */
   isAdding: boolean;
   minHeight: number;
@@ -1291,8 +1294,7 @@ function HomeOnStage({ addsBoard, isAdding, minHeight, page, pages, smallBoards,
   const { width } = useWindowDimensions();
   const wide = isWideWebLayout(width);
   const addBoard = (
-    // On an iPhone the live board stands a little lower and smaller in its picture than this photo in the middle.
-    <View style={[wide ? null : { width: "100%", aspectRatio: 4 / 3, justifyContent: "center", paddingHorizontal: process.env.EXPO_OS === "ios" ? "5.79%" : "4%" }, process.env.EXPO_OS === "ios" ? { transform: [{ translateY: Math.min(width, 520) * 0.0396 }] } : null]}>
+    <View style={wide ? null : BOARD_PICTURE}>
       <BoardPhoto cells={startupMarkCells} palette={EMPTY_HOME_PALETTE} reflection={!wide} />
     </View>
   );
@@ -1300,7 +1302,7 @@ function HomeOnStage({ addsBoard, isAdding, minHeight, page, pages, smallBoards,
   const instead = add && { add, error: false, minHeight, name: add.name, note: null, recovery: false, state: "disabled" as const, subtitle: add.detail };
   return (
     <AccentProvider color={shown.accent}>
-      <HomeDesign {...shown.home} {...instead} words={[...JSON.parse(words), ...(hasAdd ? [{ details: [addsBoard.detail], name: addsBoard.name }] : [])]} board={<Boards addBoard={addBoard} air={wide ? 80 : 0} pages={pages} stage={stage} />} boards={smallBoards} />
+      <HomeDesign {...shown.home} {...instead} friends={friends} words={[...JSON.parse(words), ...(hasAdd ? [{ details: [addsBoard.detail], name: addsBoard.name }] : [])]} board={<Boards addBoard={addBoard} air={wide ? 80 : 0} pages={pages} stage={stage} />} boards={smallBoards} />
     </AccentProvider>
   );
 }

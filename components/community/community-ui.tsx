@@ -4,19 +4,22 @@
 
 import { Image as ExpoImage } from "expo-image";
 import { Stack, useRouter, type Href } from "expo-router";
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, Text, useWindowDimensions, View } from "react-native";
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { AtOnce } from "@/components/ui/at-once";
 import { BoardBeside } from "@/components/layout/board-beside";
 import type { PageBarAction } from "@/components/layout/page-bar";
 import { ScreenScrollView, ScreenSection } from "@/components/layout/screen-frame";
+import { SettingsGroup, SettingsSwitchRow } from "@/components/settings/device-settings-scaffold";
 import { Appear } from "@/components/ui/appear";
 import { Button } from "@/components/ui/button";
 import { GlassCard } from "@/components/ui/glass-card";
 import { Icon, type IconName } from "@/components/ui/icon";
 import { Press } from "@/components/ui/press";
+import { Said } from "@/components/ui/said";
 import { Toggle } from "@/components/ui/toggle";
 import { theme } from "@/constants/theme";
 import { useAccent } from "@/hooks/use-accent";
@@ -45,9 +48,10 @@ export function initials(name: string) {
 const INITIALS_AFTER_MS = 1_500;
 
 /** A person's picture: the URL the server gave (its own storage path) or initials when there is none or it fails. */
-export function Avatar({ name, size = 44, url }: { /** Null: not known yet, so an empty circle. */ name: string | null; size?: number; url?: string | null }) {
+export function Avatar({ name, onShown, size = 44, url }: { /** Null: not known yet, so an empty circle. */ name: string | null; /** Its picture is on the screen now, or can't be read. */ onShown?: () => void; size?: number; url?: string | null }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const [isLate, setIsLate] = useState(false);
+  const atOnce = useContext(AtOnce);
   useEffect(() => {
     const timer = setTimeout(() => setIsLate(true), INITIALS_AFTER_MS);
     return () => clearTimeout(timer);
@@ -72,10 +76,14 @@ export function Avatar({ name, size = 44, url }: { /** Null: not known yet, so a
       {url && failedUrl !== url ? (
         <ExpoImage
           accessibilityIgnoresInvertColors
-          onError={() => setFailedUrl(url)}
+          onDisplay={onShown}
+          onError={() => {
+            setFailedUrl(url);
+            onShown?.();
+          }}
           source={{ uri: url }}
           style={{ position: "absolute", width: size, height: size, borderRadius: size / 2 }}
-          transition={160}
+          transition={atOnce ? 0 : 160}
         />
       ) : null}
     </View>
@@ -115,8 +123,8 @@ export function Body({ children, tone = "default", center }: { children: ReactNo
                 ? theme.colors.textTertiary
                 : theme.colors.textSecondary,
         fontFamily: theme.typography.body.fontFamily,
-        fontSize: tone === "quiet" ? 13 : 15,
-        lineHeight: tone === "quiet" ? 18 : 22,
+        fontSize: tone === "quiet" ? 14 : 16,
+        lineHeight: tone === "quiet" ? 19 : 23,
         textAlign: center ? "center" : undefined,
       }}
     >
@@ -204,6 +212,7 @@ export function LoadingCard({ label }: { label: string }) {
 }
 
 const SEGMENT_INSET = 3;
+const segmentStyle = (prominent: boolean) => ({ flex: 1, minWidth: 0, minHeight: prominent ? 44 : 38, paddingHorizontal: 10, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 }) as const;
 
 /** Apple's segmented control in the app's own dark: the thumb slides, the text only gets brighter. */
 export function Segmented<Value extends string>(props: {
@@ -228,34 +237,63 @@ export function Segmented<Value extends string>(props: {
     placedAt.current = step;
   }, [index, reduced, step, x]);
   const thumb = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
+  // The light thumb carries dark copies of the labels, which stay where they are: at its edge a word is dark on
+  // the thumb and light beside it. Colors that change at once can't be read until the thumb has arrived.
+  const held = useAnimatedStyle(() => ({ transform: [{ translateX: -x.value }] }));
+  const carriesLabels = prominent && step > 0;
+  const labelOf = (option: (typeof props.options)[number], isOn: boolean) => {
+    const color = prominent ? (isOn ? theme.colors.bgBase : theme.colors.textPrimary) : isOn ? theme.colors.textPrimary : theme.colors.textSecondary;
+    return (
+      <>
+        <Text maxFontSizeMultiplier={1.6} numberOfLines={1} style={{ flexShrink: 1, color, fontSize: prominent ? 16 : 15, fontWeight: isOn || prominent ? "600" : "500", letterSpacing: -0.2 }}>
+          {option.label}
+          {option.count ? <Text style={{ color: theme.colors.textTertiary, fontWeight: "500", fontVariant: ["tabular-nums"] }}>{`  ${option.count}`}</Text> : null}
+        </Text>
+        {option.list ? <Icon color={color} name={option.list === "open" ? "chevronUp" : "chevronDown"} size={12} weight="semibold" /> : null}
+        {option.badge ? <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: prominent && isOn ? color : accent }} /> : null}
+      </>
+    );
+  };
+  const moving = (
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        {
+          position: "absolute",
+          top: SEGMENT_INSET,
+          bottom: SEGMENT_INSET,
+          left: SEGMENT_INSET,
+          width: step,
+          borderRadius: 11,
+          borderCurve: "continuous",
+          backgroundColor: prominent ? theme.colors.control : "#383B40",
+          boxShadow: "0px 2px 8px rgba(0,0,0,0.28)",
+        },
+        thumb,
+      ]}
+    >
+      {carriesLabels ? (
+        <View aria-hidden importantForAccessibility="no-hide-descendants" style={{ flex: 1, overflow: "hidden", borderRadius: 11, borderCurve: "continuous" }}>
+          <Animated.View style={[{ flex: 1, width: step * count, flexDirection: "row" }, held]}>
+            {props.options.map((option) => (
+              <View key={option.value} style={segmentStyle(prominent)}>
+                {labelOf(option, true)}
+              </View>
+            ))}
+          </Animated.View>
+        </View>
+      ) : null}
+    </Animated.View>
+  );
   return (
     <View
       accessibilityRole="tablist"
       {...measured}
       style={{ flexDirection: "row", padding: SEGMENT_INSET, borderRadius: 14, borderCurve: "continuous", backgroundColor: withAlpha(theme.colors.textPrimary, prominent ? 0.13 : 0.07) }}
     >
-      {step > 0 ? (
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            {
-              position: "absolute",
-              top: SEGMENT_INSET,
-              bottom: SEGMENT_INSET,
-              left: SEGMENT_INSET,
-              width: step,
-              borderRadius: 11,
-              borderCurve: "continuous",
-              backgroundColor: prominent ? theme.colors.control : "#383B40",
-              boxShadow: "0px 2px 8px rgba(0,0,0,0.28)",
-            },
-            thumb,
-          ]}
-        />
-      ) : null}
+      {step > 0 && !carriesLabels ? moving : null}
       {props.options.map((option) => {
         const selected = option.value === props.value;
-        const color = prominent ? (selected ? theme.colors.bgBase : theme.colors.textPrimary) : selected ? theme.colors.textPrimary : theme.colors.textSecondary;
         return (
           <Pressable
             {...(option.holdsName ? HOLDS_A_NAME : null)}
@@ -272,17 +310,13 @@ export function Segmented<Value extends string>(props: {
                 props.onChange(option.value);
               }
             }}
-            style={{ flex: 1, minWidth: 0, minHeight: prominent ? 44 : 38, paddingHorizontal: 10, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 }}
+            style={segmentStyle(prominent)}
           >
-            <Text maxFontSizeMultiplier={1.6} numberOfLines={1} style={{ flexShrink: 1, color, fontSize: prominent ? 16 : 15, fontWeight: selected || prominent ? "600" : "500", letterSpacing: -0.2 }}>
-              {option.label}
-              {option.count ? <Text style={{ color: theme.colors.textTertiary, fontWeight: "500", fontVariant: ["tabular-nums"] }}>{`  ${option.count}`}</Text> : null}
-            </Text>
-            {option.list ? <Icon color={color} name={option.list === "open" ? "chevronUp" : "chevronDown"} size={12} weight="semibold" /> : null}
-            {option.badge ? <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: prominent && selected ? color : accent }} /> : null}
+            {labelOf(option, selected && !carriesLabels)}
           </Pressable>
         );
       })}
+      {carriesLabels ? moving : null}
     </View>
   );
 }
@@ -364,17 +398,15 @@ export function SwitchRow(props: {
   body?: string;
   disabled?: boolean;
   onChange: (value: boolean) => void;
+  /** The place where `say` puts what became of a tap on it. */
+  said?: string;
   title: string;
   value: boolean;
 }) {
   return (
-    <View style={{ gap: 6 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 16, minHeight: 32 }}>
-        <Text style={{ flex: 1, color: theme.colors.textPrimary, fontSize: 17, lineHeight: 22, letterSpacing: -0.35 }}>{props.title}</Text>
-        <Toggle disabled={props.disabled} label={props.accessibilityLabel ?? props.title} onChange={props.onChange} value={props.value} />
-      </View>
-      {props.body ? <Body tone="quiet">{props.body}</Body> : null}
-    </View>
+    <SettingsGroup footer={props.body}>
+      <SettingsSwitchRow accessibilityLabel={props.accessibilityLabel} disabled={props.disabled} onChange={props.onChange} said={props.said} title={props.title} value={props.value} />
+    </SettingsGroup>
   );
 }
 
@@ -386,7 +418,7 @@ export function CommunityScreen(props: { title: string; children: ReactNode; fal
   // What is there at once is just there.
   const [hasWaited, setHasWaited] = useState(Boolean(props.loading));
   if (props.loading && !hasWaited) setHasWaited(true);
-  const content = props.loading ? <LoadingCard label={props.loading} /> : hasWaited ? <Appear gap={24}>{props.children}</Appear> : props.children;
+  const content = props.loading ? <LoadingCard label={props.loading} /> : hasWaited ? <Appear gap={theme.layout.groupGap}>{props.children}</Appear> : props.children;
   return (
     <>
       {HAS_NATIVE_BAR ? null : <Stack.Screen options={{ headerShown: false }} />}
@@ -405,13 +437,11 @@ export function CommunityScreen(props: { title: string; children: ReactNode; fal
         safeAreaEdges={["top", "left", "right"]}
       >
         {props.board ? (
-          <View style={{ paddingTop: wide ? 20 : 8 }}>
-            <BoardBeside board={props.board} gap={24} onPhone={props.boardOnPhone}>
-              {content}
-            </BoardBeside>
-          </View>
+          <BoardBeside board={props.board} gap={theme.layout.groupGap} onPhone={props.boardOnPhone}>
+            {content}
+          </BoardBeside>
         ) : (
-          <ScreenSection style={wide ? { gap: 24, maxWidth: props.fill ? undefined : 600, paddingTop: 20 } : { gap: 24, paddingTop: 8 }}>{content}</ScreenSection>
+          <ScreenSection style={{ gap: theme.layout.groupGap, maxWidth: wide && !props.fill ? 600 : undefined }}>{content}</ScreenSection>
         )}
       </ScreenScrollView>
     </>

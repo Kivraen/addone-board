@@ -1,4 +1,5 @@
 import { type Href, useRouter } from "expo-router";
+import { View } from "react-native";
 
 import { Body, CommunityScreen } from "@/components/community/community-ui";
 import { SettingsGroup, SettingsRow } from "@/components/settings/device-settings-scaffold";
@@ -28,12 +29,14 @@ export default function SupportRoute() {
 
   return (
     <CommunityScreen fallbackHref="/settings" title="Support">
-      <Body>Say which board it is, what you saw and what you expected. We answer as soon as we can, without a promised time. This isn’t for emergencies.</Body>
-      <SettingsGroup>
-        <SettingsRow onPress={() => router.push("/report-problem" as Href)} title="Report a problem" />
-        <SettingsRow onPress={() => writeMail(buildSupportMailto())} title="Get help by email" />
-        <SettingsRow onPress={() => writeMail(buildFeedbackMailto())} title="Send feedback" />
-      </SettingsGroup>
+      <View style={{ gap: 24 }}>
+        <Body>Say which board it is, what you saw and what you expected. We answer as soon as we can, without a promised time. This isn’t for emergencies.</Body>
+        <SettingsGroup>
+          <SettingsRow onPress={() => router.push("/report-problem" as Href)} title="Report a problem" />
+          <SettingsRow onPress={() => writeMail(buildSupportMailto())} title="Get help by email" />
+          <SettingsRow onPress={() => writeMail(buildFeedbackMailto())} title="Send feedback" />
+        </SettingsGroup>
+      </View>
     </CommunityScreen>
   );
 }

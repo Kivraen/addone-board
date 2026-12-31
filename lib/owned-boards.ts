@@ -116,21 +116,21 @@ export function canAddOwnedBoard(boardCount: number, max = MAX_OWNED_BOARDS) {
 }
 
 /**
- * The home pages for the listed boards, in order, then the "Add a board" page while there are
+ * The home pages for the listed boards and the habit in the app, in order, then the "Add a board" page while there are
  * two or more boards and the account is below the cap. No boards means no pages (the empty
  * state is not a pager). One board means one page: the screen looks and behaves as it did
  * before several boards existed; that person adds a board from Settings > General. A board whose setup isn't
  * finished has no page of its own: the last page says so, also next to a single board or habit.
  */
-export function buildHomePages(deviceIds: readonly string[], hasUnfinishedSetup = false, max = MAX_OWNED_BOARDS): HomePage[] {
-  if (deviceIds.length === 0) {
+export function buildHomePages(devices: readonly { id: string; inApp?: boolean }[], hasUnfinishedSetup = false, max = MAX_OWNED_BOARDS): HomePage[] {
+  if (devices.length === 0) {
     return [];
   }
 
-  const pages: HomePage[] = deviceIds.map((deviceId) => ({ deviceId, key: deviceId, kind: "board" as const }));
+  const pages: HomePage[] = devices.map(({ id }) => ({ deviceId: id, key: id, kind: "board" as const }));
   if (hasUnfinishedSetup) {
     pages.push({ finishes: true, key: ADD_BOARD_PAGE_KEY, kind: "add" });
-  } else if (deviceIds.length >= 2 && canAddOwnedBoard(deviceIds.length, max)) {
+  } else if (devices.length >= 2 && canAddOwnedBoard(ownedBoardCount(devices), max)) {
     pages.push({ key: ADD_BOARD_PAGE_KEY, kind: "add" });
   }
 
@@ -167,8 +167,6 @@ export function homePageIndicatorValue(pages: readonly HomePage[], index: number
 
 /** Height of the reviewer-preview link under the pages ("Sample board · Preview details and exit"). */
 export const HOME_REVIEWER_LINK_HEIGHT = 44;
-/** Height of the "Reconnect board" / "View recovery" button a dock page adds when its board is offline. */
-export const HOME_RECOVERY_BUTTON_HEIGHT = 56;
 /** Room under a page on the plain Home: the gap above the dock. */
 const HOME_BASE_BOTTOM_RESERVE = 38;
 
@@ -185,15 +183,6 @@ export function homePageMinHeight(input: {
 }) {
   const reserve = HOME_BASE_BOTTOM_RESERVE + (input.reviewerPreview ? HOME_REVIEWER_LINK_HEIGHT : 0);
   return input.windowHeight - input.topInset - input.spaceAboveTabs - reserve;
-}
-
-/**
- * The minimum height a dock page's design gets. An offline page's recovery button comes out of the
- * page's flexible space, so that page is no taller than the others and the pager (as tall as its
- * tallest page) keeps the reviewer link above the dock.
- */
-export function homeDesignMinHeight(pageMinHeight: number, showsRecovery: boolean) {
-  return showsRecovery ? pageMinHeight - HOME_RECOVERY_BUTTON_HEIGHT : pageMinHeight;
 }
 
 /**

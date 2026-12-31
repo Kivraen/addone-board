@@ -27,7 +27,7 @@ export function HabitFields({
 }) {
   const [left, setLeft] = useState({ minimum: showErrorsAtOnce, name: showErrorsAtOnce });
   return (
-    <View style={{ gap: 22 }}>
+    <View style={{ gap: 24 }}>
       <TextField
         autoCapitalize="words"
         editable={!disabled}

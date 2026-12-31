@@ -2,7 +2,7 @@ import { type InfiniteData, infiniteQueryOptions, type QueryClient, type QueryKe
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { useAuth } from "@/hooks/use-auth";
-import { useDevices } from "@/hooks/use-devices";
+import { useMyBoards } from "@/hooks/use-my-boards";
 import { addOneQueryKeys } from "@/lib/addone-query-keys";
 import type { Cheers } from "@/lib/cheers";
 import type { CommunityBackend } from "@/lib/community/backend";
@@ -20,9 +20,8 @@ import {
   recordOrEmpty,
 } from "@/lib/community/rules";
 import { personFromBoards, withMoreBoards } from "@/lib/community/today";
-import { withoutPerson } from "@/lib/community/without-person";
+import { withoutOwner, withoutPerson } from "@/lib/community/without-person";
 import type { Nudges, PastNudge } from "@/lib/nudges";
-import { boardCountWithUnfinished } from "@/lib/owned-boards";
 import { NoAnswerError, withReadLimit } from "@/lib/read-limit";
 import { getSupabaseClient } from "@/lib/supabase";
 import type { SharedBoard } from "@/types/addone";
@@ -34,7 +33,9 @@ import type {
   EveryoneCursor,
   EveryonePage,
   FollowFlashPatch,
+  FollowerEntry,
   FollowingBoard,
+  FollowingEntry,
   FollowStatus,
   ReportReason,
 } from "@/lib/community/types";
@@ -133,7 +134,10 @@ export function useFollowing(enabledByCaller = true) {
     isLoaded: query.data !== undefined,
     isLoading: query.isLoading && enabled && enabledByCaller,
     problem: query.error ? classifyCommunityError(query.error) : null,
-    readAt: query.dataUpdatedAt,
+    /** Only who asks for it is drawn again with each read. */
+    get readAt() {
+      return query.dataUpdatedAt;
+    },
     refetch: query.refetch,
   };
 }
@@ -156,10 +160,9 @@ function followingBoardsQuery(backend: CommunityBackend, scope: string, queryCli
       try {
         return await withReadLimit(backend.listFollowingBoards());
       } catch (error) {
-        const outcome = followingBoardsAfterError(
-          queryClient.getQueryData<FollowingBoard[]>(communityKeys.followingBoards(scope)),
-          error,
-        );
+        const before = queryClient.getQueryState<FollowingBoard[]>(communityKeys.followingBoards(scope));
+        // Friends kept from the last time (updatedAt 0) are no answer yet: returned here they would count as one.
+        const outcome = followingBoardsAfterError(before && before.dataUpdatedAt > 0 ? before.data : undefined, error);
         if ("keep" in outcome) return outcome.keep;
         throw outcome.fail;
       }
@@ -281,8 +284,7 @@ export function useBoardChoice(enabledByCaller = true) {
   });
   // The list of my boards is newer than what was read here when a board has just been added, also
   // one that joined after its setup was closed. Without it, People would open without the question.
-  const { devices, unfinishedSetup } = useDevices();
-  const known = boardCountWithUnfinished(devices, unfinishedSetup);
+  const known = useMyBoards().countWithUnfinished;
   const read = enabledByCaller ? query.data : undefined;
   const choice = useMemo(() => (read ? { ...read, boards: Math.max(read.boards, known) } : null), [known, read]);
   return {
@@ -299,7 +301,8 @@ export function useBoardChoice(enabledByCaller = true) {
  */
 export function usePeopleGate() {
   const { isLoading, me } = useCommunityMe();
-  const { choice, problem, refetch } = useBoardChoice(me?.available === true);
+  // Asked together with the answer before it: one after the other, friends would appear a whole trip to the server later.
+  const { choice, problem, refetch } = useBoardChoice(me === null || me.available);
   return { choice, problem, refetch, state: peopleGateState({ available: me?.available === true, choice, choiceFailed: problem !== null, isLoadingMe: isLoading }) };
 }
 
@@ -598,6 +601,13 @@ export function useCommunityActions() {
       if (isDone(status) && followed === boardIds.length) markFollowed(ownerUserId, (boardId) => boardIds.includes(boardId));
     },
   );
+  // Their boards leave the lists I follow at once: the read that comes next can fail or meet the hourly limit, and then
+  // the last list stays.
+  const takeOut = (ownerUserId: string) => {
+    queryClient.setQueryData<FollowingBoard[]>(communityKeys.followingBoards(scope), withoutOwner(ownerUserId));
+    queryClient.setQueryData<FollowingEntry[]>(communityKeys.following(scope), withoutOwner(ownerUserId));
+    queryClient.setQueryData<SharedBoard[]>(addOneQueryKeys.viewerSharedBoards(userId), withoutOwner(ownerUserId));
+  };
   // Unfollowing a person ends share-code follows of theirs too.
   // Their follow of a hidden board of mine can end with it.
   const unfollow = make((ownerUserId: string) => backend.unfollow(ownerUserId), [
@@ -607,7 +617,10 @@ export function useCommunityActions() {
     "follower-boards",
     "person",
     "shared-boards",
-  ], (ownerUserId) => markFollowed(ownerUserId, () => false));
+  ], (ownerUserId) => {
+    takeOut(ownerUserId);
+    markFollowed(ownerUserId, () => false);
+  });
   // Their hidden boards go with it: I saw those because they follow me.
   const removeFollower = make((followerUserId: string) => backend.removeFollower(followerUserId), [
     "followers",
@@ -622,7 +635,8 @@ export function useCommunityActions() {
     (input: { boardId: string; enabled: boolean }) => backend.setBoardFlashForFollowers(input),
     ["board-flash"],
   );
-  const block = make((userId: string) => backend.block(userId), [
+  // `onBlocked`: the server has done it, while the lists are still read again.
+  const block = make(({ userId }: { onBlocked?: () => void; userId: string }) => backend.block(userId), [
     "following",
     "followers",
     "follower-boards",
@@ -634,7 +648,11 @@ export function useCommunityActions() {
     "nudges",
     "nudgeHistory",
     "cheers",
-  ], (userId) => {
+  ], ({ onBlocked, userId }) => {
+    onBlocked?.();
+    takeOut(userId);
+    queryClient.setQueryData<CommunityBoard[]>(communityKeys.followerBoards(scope), withoutOwner(userId));
+    queryClient.setQueryData<FollowerEntry[]>(communityKeys.followers(scope), (current) => current?.filter((entry) => entry.followerUserId !== userId));
     // What they sent leaves at once, too.
     queryClient.setQueryData<Nudges>(addOneQueryKeys.nudges(scope), (current) => current && withoutPerson(current, userId));
     queryClient.setQueryData<PastNudge[]>(addOneQueryKeys.nudgeHistory(scope), (current) => current?.filter((nudge) => nudge.userId !== userId));

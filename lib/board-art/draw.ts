@@ -64,3 +64,17 @@ export function put(frame: Frame, row: number, col: number, color: Rgb, level: n
 export function blend(x: Rgb, y: Rgb, p: number): Rgb {
   return [x[0] + (((y[0] - x[0]) * p) >> 10), x[1] + (((y[1] - x[1]) * p) >> 10), x[2] + (((y[2] - x[2]) * p) >> 10)];
 }
+
+// Three lights wide, five high; 15 bits, the first light is the highest.
+const DIGITS = [0x7b6f, 0x2c97, 0x73e7, 0x72cf, 0x5bc9, 0x79cf, 0x79ef, 0x7292, 0x7bef, 0x7bcf];
+export const digitLit = (digit: number, row: number, col: number) => (DIGITS[digit] >> (14 - row * 3 - col)) & 1;
+
+/** A number as large as fits, seven lights high: up to three digits six wide, four of them four, five of them three. */
+export function digits(value: number) {
+  const number = low(99_999, high(0, Math.floor(value)));
+  const list = [...String(number)].map(Number);
+  const wide = list.length < 4 ? 6 : list.length === 4 ? 4 : 3;
+  return { left: div(COLS + 1 - list.length * (wide + 1), 2), list, wide };
+}
+/** Whether a digit of that width has a light here; a row of the drawing is one or two lights high, a column too. */
+export const digitAt = (digit: number, wide: number, row: number, col: number) => digitLit(digit, div(row * 5 + 3, 7), wide === 6 ? col >> 1 : wide === 4 ? (col + 1) >> 1 : col);

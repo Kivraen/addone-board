@@ -803,7 +803,7 @@ Open [the iPhone app](https://apps.apple.com/us/app/addone-habit-board/id6762540
 
 - **New router or Wi-Fi password:** the sure way is [USB](#if-you-ever-need-usb-again), which means opening the case. The iPhone app may save you that: open the board's settings, choose **Wi‑Fi and recovery** and follow the steps. You hold the button for 5 seconds on the way. Until then the board keeps counting.
 - **No internet, or our server is gone:** the days are on the board, so the button and the lights keep working. Only the app cannot reach it.
-- **Updates:** a board in an account can get our updates over the internet. Firmware you changed yourself goes on over [USB](#if-you-ever-need-usb-again). Put `-mine` in its version, such as `2.3.0-mine.1`, and the board refuses our updates.
+- **Updates:** a board in an account can get our updates over the internet. Firmware you changed yourself goes on over [USB](#if-you-ever-need-usb-again). Put `-mine` in its version, such as `2.4.1-mine.1`, and the board refuses our updates.
 - **Leave the account:** choose **Reset and remove this board** in the board's settings while the board is online. **This clears your days on the board.** The board then opens its own Wi-Fi, and you can [save a habit there](#change-the-habit-or-set-the-clock) without an account.
 
 > **⚠ Not tested yet.** Most of these points are read from the software. Some were tried on original boards. [What was tried](../firmware/TESTED.md).

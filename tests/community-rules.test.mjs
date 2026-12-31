@@ -284,7 +284,7 @@ test("links: every form opens the person", () => {
   assert.deepEqual(links.parseCommunityLink("@MorganLee"), person);
   assert.deepEqual(links.parseCommunityLink("morganlee"), person);
   assert.deepEqual(links.parseCommunityLink("addone://community/u/morganlee"), person);
-  assert.deepEqual(links.parseCommunityLink("addone-beta://community/u/morganlee/"), person);
+  assert.deepEqual(links.parseCommunityLink("addone://community/u/morganlee/"), person);
   assert.deepEqual(links.parseCommunityLink("https://app.justadd.one/community/u/morganlee"), person);
   assert.deepEqual(links.parseCommunityLink("https://example.test/u/morganlee#top"), person);
   assert.deepEqual(links.parseCommunityLink("/community/u/MorganLee"), person);
@@ -307,7 +307,6 @@ test("links: built links carry only the handle", () => {
   assert.equal(links.personShareLink("morganlee"), "https://app.justadd.one/community/u/morganlee");
   assert.equal(links.personShareLink("morganlee", { origin: "http://localhost:8800/" }), "http://localhost:8800/community/u/morganlee");
   assert.equal(links.personAppLink("morganlee"), "addone://community/u/morganlee");
-  assert.equal(links.personAppLink("morganlee", { scheme: "addone-beta" }), "addone-beta://community/u/morganlee");
   for (const link of [links.personShareLink("morganlee"), links.personAppLink("morganlee")]) {
     assert.ok(!link.includes("?"), link);
     assert.ok(!/board/i.test(link), link);
@@ -874,11 +873,14 @@ test("switch: only a server that answers true has a community", () => {
   assert.equal(rpc.UNAVAILABLE_COMMUNITY.joined, false);
 });
 
-test("switch: the cloud asks the server before reading the profile", async () => {
+test("switch: a closed community is closed, whatever the profile that was asked for at the same time says", async () => {
   const source = await readFile(path.resolve("lib/community/cloud-backend.ts"), "utf8");
   const fetchMe = source.slice(source.indexOf("async fetchMe(userId)"), source.indexOf("fetchBoardChoice:"));
   assert.ok(fetchMe.indexOf("communitySwitch.isOn") > 0);
-  assert.ok(fetchMe.indexOf("communitySwitch.isOn") < fetchMe.indexOf('.from("profiles")'));
+  // Together, because friends on Home wait for both.
+  assert.match(fetchMe, /Promise\.all\(\[\s*rpcCall\(communitySwitch\.name\),\s*client\(\)\.from\("profiles"\)/);
+  assert.ok(fetchMe.indexOf("return UNAVAILABLE_COMMUNITY") < fetchMe.indexOf("if (error)"));
+  assert.ok(fetchMe.indexOf("communitySwitch.isOn") < fetchMe.indexOf("mapOwnProfile(data)"));
 });
 
 test("switch: every page a link can open says the community is closed", async () => {

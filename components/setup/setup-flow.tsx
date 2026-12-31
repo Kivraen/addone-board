@@ -205,7 +205,7 @@ const FIELD_SURFACE = {
   borderRadius: 16,
   borderCurve: "continuous",
   backgroundColor: withAlpha(theme.colors.textPrimary, 0.07),
-  paddingHorizontal: 17,
+  paddingHorizontal: theme.layout.surfaceInset,
 } as const;
 
 export function SetupSelectionField({ disabled = false, onPress, placeholder, value }: { disabled?: boolean; onPress: () => void; placeholder: string; value: string }) {

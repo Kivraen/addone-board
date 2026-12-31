@@ -20,6 +20,7 @@ import {
   requestDeviceFactoryResetFromApp,
 } from "@/lib/supabase/addone-repository";
 import { useBoardArtStore } from "@/store/board-art-store";
+import { useFriendOrderStore } from "@/store/friend-order";
 
 const CONFIRM_PHRASE = "DELETE";
 
@@ -155,7 +156,10 @@ export default function AccountDeletionRoute() {
               // don't keep serving the now-invalid user state. Back on
               // /sign-in the user sees the "pending deletion" banner if they
               // try the same email again.
-              if (signedInUserId) useBoardArtStore.getState().forgetDrawings(signedInUserId);
+              if (signedInUserId) {
+                useBoardArtStore.getState().forgetDrawings(signedInUserId);
+                useFriendOrderStore.getState().forget(signedInUserId);
+              }
               void signOut().finally(() => {
                 router.replace("/sign-in");
               });

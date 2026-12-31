@@ -10,7 +10,7 @@ export interface ReceivedCheer {
   avatarUrl: string | null;
   /** Which of my boards it is for. Null: for me, on every board that shows the day. */
   boardId: string | null;
-  /** They checked in today or completed this week, and I haven't cheered it yet. */
+  /** They checked in today, and I haven't cheered it yet. */
   canCheer: boolean;
   /** "#RRGGBB", as on my board. */
   color: string;
@@ -27,24 +27,20 @@ export interface ReceivedCheer {
   week: boolean;
 }
 
-/** What a cheer is about: a day, or the week a friend completed, by its Monday. */
-export type CheerOf = string | { week: string };
-
 export interface SentCheer {
   /** In milliseconds: when all five can be given again. */
   backIn?: number;
   /** The board it is for. Null: for the person, and so for all their boards. */
   boardId: string | null;
-  /** Empty for a week sent just now: the server knows on which day its goal was reached. */
   day: string;
   times: number;
   userId: string;
-  /** The Monday of the completed week it is for. */
-  week?: string;
 }
 
 export interface Cheers {
   available: boolean;
+  /** In milliseconds: how fast one of the five comes back. Not there: a server that doesn't tell, a minute. */
+  backEvery?: number;
   /** How often one check-in can be cheered. Infinity: no limit. */
   mostADay: number;
   received: ReceivedCheer[];
@@ -60,8 +56,11 @@ const times = (value: unknown) => (typeof value === "number" && value >= 1 ? Mat
 
 export function readCheers(data: unknown): Cheers {
   const answer = (typeof data === "object" && data !== null ? data : {}) as Row;
+  const backEvery = typeof answer.back_every === "number" && answer.back_every > 0 ? answer.back_every * 1000 : undefined;
+  const backIn = (row: Row) => (backEvery && typeof row.missing === "number" ? row.missing * backEvery : typeof row.back_in === "number" ? row.back_in * 1000 : 0);
   return {
     available: answer.available === true,
+    ...(backEvery ? { backEvery } : null),
     // From a server that doesn't tell: once, as before.
     mostADay: answer.a_day === null ? Infinity : times(answer.a_day),
     received: rows(answer.received).map((row) => ({
@@ -79,28 +78,21 @@ export function readCheers(data: unknown): Cheers {
       userId: text(row.user_id) ?? "",
       week: row.week === true,
     })),
-    sent: rows(answer.sent).map((row) => {
-      const day = text(row.day) ?? "";
-      return { boardId: text(row.board_id), day, times: times(row.times), userId: text(row.user_id) ?? "", ...(row.week === true ? { week: mondayOf(day) } : null), ...(typeof row.back_in === "number" && row.back_in > 0 ? { backIn: row.back_in * 1000 } : null) };
-    }),
+    sent: rows(answer.sent).map((row) => ({ boardId: text(row.board_id), day: text(row.day) ?? "", times: times(row.times), userId: text(row.user_id) ?? "", ...(backIn(row) > 0 ? { backIn: backIn(row) } : null) })),
   };
 }
 
-/** The Monday of that day's week, "YYYY-MM-DD". */
-export function mondayOf(day: string) {
-  const at = Date.parse(`${day}T00:00:00Z`);
-  return Number.isNaN(at) ? "" : new Date(at - ((new Date(at).getUTCDay() + 6) % 7) * 86_400_000).toISOString().slice(0, 10);
+/** How often I cheered that day on this board, or the person for it. Without a board: any of theirs. */
+export function timesCheered(cheers: Cheers, userId: string, day: string, boardId?: string | null) {
+  return cheers.sent.reduce((sum, sent) => (sent.userId === userId && sent.day === day && (!boardId || !sent.boardId || sent.boardId === boardId) ? sum + sent.times : sum), 0);
 }
 
-/** How often I cheered that day or week on this board, or the person for it. Without a board: any of theirs. */
-export function timesCheered(cheers: Cheers, userId: string, of: CheerOf, boardId?: string | null) {
-  const isIt = (sent: SentCheer) => (typeof of === "string" ? sent.day === of : sent.week === of.week);
-  return cheers.sent.reduce((sum, sent) => (sent.userId === userId && isIt(sent) && (!boardId || !sent.boardId || sent.boardId === boardId) ? sum + sent.times : sum), 0);
-}
+export const hasCheered = (cheers: Cheers, userId: string, day: string, boardId?: string | null) => timesCheered(cheers, userId, day, boardId) > 0;
 
-export const hasCheered = (cheers: Cheers, userId: string, of: CheerOf, boardId?: string | null) => timesCheered(cheers, userId, of, boardId) > 0;
+/** In the line about their day, where it stays. */
+export const cheeredText = (times: number) => (times > 1 ? `You cheered ${times} times` : "You cheered");
 
-const isSame = (a: SentCheer, b: SentCheer) => a.userId === b.userId && a.boardId === b.boardId && (a.day && b.day ? a.day === b.day : a.week === b.week);
+const isSame = (a: SentCheer, b: SentCheer) => a.userId === b.userId && a.boardId === b.boardId && a.day === b.day;
 
 /** With these cheers sent, too. */
 export function withSent(cheers: Cheers, sent: SentCheer[]): Cheers {
@@ -141,15 +133,6 @@ export function cheersToday(received: ReceivedCheer[], now = Date.now()) {
     people.add(cheer.userId);
     return true;
   });
-}
-
-/** "Mia", "Mia and Noah", "Mia and 2 others", by first name; each person once, also with two boards. */
-export function whomToCheer(friends: { name: string; userId: string }[]) {
-  const names = [...new Map(friends.map(({ name, userId }) => [userId, name.trim()])).values()];
-  const short = names.map((name) => name.split(/\s+/)[0]);
-  // Two of the same first name: then in full.
-  const said = names.map((name, index) => (short.filter((other) => other === short[index]).length > 1 ? name : short[index]));
-  return said.length > 2 ? `${said[0]} and ${said.length - 1} others` : said.join(" and ");
 }
 
 const localDay = (at: number) => {

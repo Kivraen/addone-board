@@ -140,8 +140,10 @@ function QuickSwatches({
   );
 
   return (
-    <View style={{ gap: 12 }}>
-      <SettingsSectionTitle>Used before</SettingsSectionTitle>
+    <View style={{ gap: 10 }}>
+      <View style={{ paddingHorizontal: theme.layout.surfaceInset }}>
+        <SettingsSectionTitle>Used before</SettingsSectionTitle>
+      </View>
 
       <View
         onLayout={(event) => {
@@ -338,7 +340,7 @@ export function PaletteColorEditor({
         }}
       />
 
-      <View style={{ gap: 22 }}>
+      <View style={{ gap: 24 }}>
         <TextField
           autoCapitalize="characters"
           autoCorrect={false}

@@ -2,7 +2,7 @@
 // share code. Opening one goes to the person page, which asks the database
 // what the viewer may see.
 //
-//   addone://community/u/<handle>              app scheme (also addone-beta://)
+//   addone://community/u/<handle>              app scheme
 //   https://<host>/community/u/<handle>        web path
 //   @handle, handle                            typed or pasted into search
 //
@@ -45,10 +45,10 @@ export function parseCommunityLink(input: string): CommunityLink | null {
   }
 
   let path = "";
-  const schemeMatch = value.match(/^(addone(?:-beta)?):\/\/(.*)$/i);
+  const schemeMatch = value.match(/^addone:\/\/(.*)$/i);
   if (schemeMatch) {
     // addone://community/u/x: "community" is the URL host; the path follows.
-    const rest = schemeMatch[2];
+    const rest = schemeMatch[1];
     path = `/${rest.split("?")[0].replace(/^\/+/, "")}`;
   } else if (/^https?:\/\//i.test(value)) {
     const withoutOrigin = value.replace(/^https?:\/\/[^/?#]+/i, "");
@@ -81,7 +81,6 @@ export function personShareLink(handle: string, options?: { origin?: string | nu
 }
 
 /** The app-scheme form of a person link. */
-export function personAppLink(handle: string, options?: { scheme?: string }) {
-  const scheme = options?.scheme ?? "addone";
-  return `${scheme}:/${personRoute(handle)}`;
+export function personAppLink(handle: string) {
+  return `addone:/${personRoute(handle)}`;
 }

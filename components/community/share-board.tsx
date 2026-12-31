@@ -13,7 +13,7 @@ import { useIsMountedRef } from "@/hooks/use-is-mounted-ref";
 import { buildBoardCells, getMergedPalette } from "@/lib/board";
 import { boardStatsForMode } from "@/lib/board-stats";
 import { withAlpha } from "@/lib/color";
-import { showToast } from "@/lib/dialog";
+import { sayProblem } from "@/lib/said";
 import { triggerPrimaryActionFailureHaptic } from "@/lib/haptics";
 import { shareViewAsImage } from "@/lib/share-image";
 import type { SharedBoard } from "@/types/addone";
@@ -113,7 +113,7 @@ export function useShareBoard(board: SharedBoard): { busy: boolean; element: Rea
       }
     } catch (error) {
       triggerPrimaryActionFailureHaptic();
-      showToast("The picture couldn’t be made", "error");
+      sayProblem(`share ${board.id}`, "The picture couldn’t be made");
       console.warn("Failed to share a board", error);
     } finally {
       if (isMounted.current) setSharing(null);

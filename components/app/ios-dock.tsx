@@ -1,6 +1,6 @@
 import { type ReactElement, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
-import Animated, { interpolateColor, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
+import Animated, { interpolate, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { Portal, PortalHost, PortalProvider } from "@gorhom/portal";
 import type { BottomTabBarProps, BottomTabNavigationOptions } from "expo-router/js-tabs";
@@ -10,7 +10,6 @@ import { Tabs, useIsFocused } from "expo-router";
 import { ActivityIndicator, Easing, Image, Pressable, Text, View, type ViewStyle, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { Appear } from "@/components/ui/appear";
 import { Icon } from "@/components/ui/icon";
 import { useSoft } from "@/components/ui/soft";
 import { Swap } from "@/components/ui/swap";
@@ -34,6 +33,18 @@ const items = {
 export const dockHeight = 56;
 const dockCorner = 16;
 const tabInset = 4;
+// Glass draws its own edge.
+const edge = glass ? 0 : 0.8;
+/** The menu and the button beside it are the same glass, with the same height and corners. */
+const barSurface: ViewStyle = {
+  height: dockHeight,
+  borderRadius: dockCorner,
+  borderCurve: "continuous",
+  backgroundColor: glass ? undefined : process.env.EXPO_OS === "web" ? "#25262999" : "#252629",
+  ...BROWSER_GLASS,
+  borderWidth: edge,
+  borderColor: "#FFFFFF16",
+};
 /** How the light behind the chosen tab goes to the next one: quick, with a hint of give. */
 const SLIDE = { damping: 26, mass: 0.7, stiffness: 340 };
 export const dockInset = (bottom: number) => Math.max(12, bottom - 8);
@@ -127,7 +138,6 @@ export function Dock({ emitter, navigateToTab, requests, state }: BottomTabBarPr
         paddingRight: right,
       }}
     >
-      <PortalHost name="check-in-feedback" />
       <LinearGradient
         pointerEvents="none"
         // Glass needs something behind it to bend and reflect: there the page only gets darker.
@@ -151,16 +161,9 @@ export function Dock({ emitter, navigateToTab, requests, state }: BottomTabBarPr
           isInteractive
           role={process.env.EXPO_OS === "web" ? "tablist" : undefined}
           style={{
+            ...barSurface,
             flex: 1,
             maxWidth: 292,
-            height: dockHeight,
-            borderRadius: dockCorner,
-            borderCurve: "continuous",
-            backgroundColor: glass ? undefined : process.env.EXPO_OS === "web" ? "#25262999" : "#252629",
-            ...BROWSER_GLASS,
-            // Glass draws its own edge.
-            borderWidth: glass ? 0 : 0.8,
-            borderColor: "#FFFFFF16",
             padding: tabInset,
           }}
         >
@@ -307,25 +310,37 @@ function DockButton({ state, doneToday, habit, isAway, locked, onPress }: DockAc
   const space = width < 380 ? 9 : 13;
   const wide = width < 380 ? 106 : 122;
   const here = useSoft(isAway ? 0 : 1);
-  const place = useAnimatedStyle(() => ({ opacity: here.value, width: (space + wide) * here.value }));
+  const place = useAnimatedStyle(() => ({ width: (space + wide) * here.value }));
+  // Glass can't be faded by what holds it: it goes by itself, and only what lies on it fades.
+  // Coming back, that waits until the glass is there.
+  const shown = useAnimatedStyle(() => ({ opacity: interpolate(here.value, [glass ? 0.35 : 0, 1], [0, 1], "clamp") }));
   const accent = useAccent();
   const done = state === "done";
   const busy = state === "applying";
-  const disabled = isAway || locked || busy || state === "disabled";
-  const color = disabled ? "#C0C2C4" : done ? accent : "#141516";
+  const waits = locked || busy || state === "disabled";
+  // On its way out it can't be pressed, but it leaves with the face it had.
+  const disabled = isAway || waits;
+  const color = waits ? "#C0C2C4" : done ? accent : "#141516";
   const reduced = useReducedMotion();
   const depth = useSharedValue(0);
-  const lit = useSharedValue(!done && !disabled ? 1 : 0);
+  const ready = !done && !waits;
+  const lit = useSharedValue(ready ? 1 : 0);
   const push = useAnimatedStyle(() => ({
-    backgroundColor: interpolateColor(lit.value, [0, 1], ["#202224", theme.colors.control]),
-    borderColor: interpolateColor(lit.value, [0, 1], ["#37393B", "#F3F3F0"]),
     transform: [{ translateY: depth.value * 1 }, { scale: 1 - depth.value * 0.024 }],
   }));
-  const ready = !done && !disabled;
-  // Saved, it goes dark softly, as it was pressed.
+  const face = useAnimatedStyle(() => ({ opacity: lit.value }));
+  // Saved, the white face goes softly and leaves the glass, as it was pressed.
   useEffect(() => {
     lit.value = withTiming(ready ? 1 : 0, timing(MOTION.fade, reduced));
   }, [lit, ready, reduced]);
+  // The glass is there before the white face goes, and stays until that covers it again: the place is never empty.
+  const [isCovered, setCovered] = useState(ready);
+  useEffect(() => {
+    if (!ready) return setCovered(false);
+    const covered = setTimeout(() => setCovered(true), MOTION.fade + 80);
+    return () => clearTimeout(covered);
+  }, [ready]);
+  const hasGlass = !isAway && !(ready && isCovered);
   const title = busy ? "Saving" : done ? "Undo" : state === "disabled" && doneToday ? "Done" : "Check in";
   return (
     <Animated.View accessibilityElementsHidden={isAway} aria-hidden={isAway || undefined} importantForAccessibility={isAway ? "no-hide-descendants" : "auto"} pointerEvents={isAway ? "none" : "auto"} style={place}>
@@ -344,74 +359,60 @@ function DockButton({ state, doneToday, habit, isAway, locked, onPress }: DockAc
       }}
       style={{ height: dockHeight, justifyContent: "center", marginLeft: space, width: wide }}
     >
-      <Animated.View
-        style={[
-          {
-            width: wide,
-            // Compensate for the light face against the recessed menu.
-            height: dockHeight - 4,
-            borderRadius: dockCorner - 2,
-            borderCurve: "continuous",
-            alignItems: "center",
-            justifyContent: "center",
-            borderWidth: 1,
-          },
-          push,
-        ]}
-      >
-        <Swap id={`${title} ${color}`} style={{ alignSelf: "stretch" }}>
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7 }}>
-            {busy ? (
-              <ActivityIndicator color={color} />
-            ) : done ? (
-              <Icon color={color} name="undo" size={16} />
-            ) : (
-              <Image
-                source={require("../../assets/branding/logos/ao_black_chmrk.png")}
-                resizeMode="contain"
-                style={{ height: 15, width: 17, tintColor: color }}
-              />
-            )}
-            <Text
-              maxFontSizeMultiplier={1.12}
-              style={{ color, fontSize: width < 380 ? 15 : 16, fontWeight: "600", letterSpacing: -0.45 }}
-            >
-              {title}
-            </Text>
-          </View>
-        </Swap>
+      <Animated.View style={[{ width: wide }, glass ? null : shown, glass ? null : push]}>
+        <GlassView
+          colorScheme="dark"
+          // Under the white face there is no glass, or its edge would shine around it.
+          // Only leaving is soft. Coming back it is there at once, since fading in it would come after its label.
+          glassEffectStyle={{ style: hasGlass ? "regular" : "none", animate: isAway && !reduced, animationDuration: MOTION.reshape / 1000 }}
+          isInteractive
+          style={barSurface}
+        >
+          <Animated.View style={[{ flex: 1, justifyContent: "center" }, glass ? shown : null, glass ? push : null]}>
+            <Animated.View
+              style={[
+                {
+                  // Over the edge of the bar's surface where that is drawn, so that no dark line stays around it.
+                  position: "absolute",
+                  top: -edge,
+                  bottom: -edge,
+                  left: -edge,
+                  right: -edge,
+                  borderRadius: dockCorner,
+                  borderCurve: "continuous",
+                  borderWidth: 1,
+                  borderColor: "#F3F3F0",
+                  backgroundColor: theme.colors.control,
+                },
+                // Without motion it changes in the same frame as the label on it.
+                reduced ? { opacity: ready ? 1 : 0 } : face,
+              ]}
+            />
+            <Swap id={`${title} ${color}`} style={{ alignSelf: "stretch" }}>
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7 }}>
+                {busy ? (
+                  <ActivityIndicator color={color} />
+                ) : done ? (
+                  <Icon color={color} name="undo" size={16} />
+                ) : (
+                  <Image
+                    source={require("../../assets/branding/logos/ao_black_chmrk.png")}
+                    resizeMode="contain"
+                    style={{ height: 15, width: 17, tintColor: color }}
+                  />
+                )}
+                <Text
+                  maxFontSizeMultiplier={1.12}
+                  style={{ color, fontSize: width < 380 ? 15 : 16, fontWeight: "600", letterSpacing: -0.45 }}
+                >
+                  {title}
+                </Text>
+              </View>
+            </Swap>
+          </Animated.View>
+        </GlassView>
       </Animated.View>
     </Pressable>
     </Animated.View>
-  );
-}
-
-export function DockFeedback({ message }: { message: string }) {
-  return (
-    <Portal hostName="check-in-feedback">
-      <View
-        pointerEvents="none"
-        style={{
-          position: "absolute",
-          bottom: "100%",
-          marginBottom: 14,
-          alignSelf: "center",
-          maxWidth: "88%",
-          zIndex: 1,
-          backgroundColor: theme.colors.bgElevated,
-          borderRadius: 14,
-          borderWidth: 1,
-          borderColor: theme.colors.borderStrong,
-          paddingHorizontal: 16,
-          paddingVertical: 12,
-        }}
-      >
-        <Text
-          style={{ fontSize: 15, fontWeight: "500", color: theme.colors.textPrimary }}
-        >
-          {message}
-        </Text>
-      </View>
-    </Portal>
   );
 }

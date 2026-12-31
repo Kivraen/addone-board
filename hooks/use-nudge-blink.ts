@@ -33,7 +33,8 @@ export function useNudgeBlink(device: AddOneDevice, cells: PixelCellState[][], a
   const today = getTodayHighlight(device);
   const isOpen = cells[today.row]?.[today.col] !== "done";
   const mine = nudges.available && isOpen ? lightsOnBoard(nudges, device.boardId) : [];
-  const blinksItself = (device.artCaps ?? 0) >= 2;
+  // A sample board has no report of what blinks on it.
+  const blinksItself = (device.artCaps ?? 0) >= 2 && device.nudgeBlinks !== undefined;
   const goesOn = blinksItself && device.isLive && !!device.nudgeBlinks && mine.length > 0;
   // The one that was stopped is still the newest for this day: the app keeps a trace of it.
   const stopped = blinksItself && !goesOn && mine.length > 0 && mine[mine.length - 1].id === device.nudgeStopped ? mine[mine.length - 1].color : null;

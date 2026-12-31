@@ -5,14 +5,14 @@ import { NUDGE_COLOR } from "@/lib/nudges";
 
 import { demoAvatarUrl } from "./demo-avatars";
 import { createDemoCommunity } from "./demo-community";
+import { demoDay } from "./demo-day";
 import { demoSharedBoards } from "./demo-friends";
-import { cheerOf } from "./today";
+import { checkedInToday, completedWeek } from "./today";
 
 /** `openToday`: a board of mine without a check-in today. */
 export function demoNudges(openToday: string | null, now = Date.now()): Nudges {
   const { follows, people } = createDemoCommunity({ joined: true, now });
-  const date = new Date(now);
-  const day = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())).toISOString().slice(0, 10);
+  const day = demoDay(now);
   const boards = people.flatMap((person) => person.boards.map((board) => ({ board, person })));
   const shared = demoSharedBoards();
   return {
@@ -20,7 +20,7 @@ export function demoNudges(openToday: string | null, now = Date.now()): Nudges {
     available: true,
     hidesWords: true,
     // The boards under Following first: a page of a person can show others.
-    open: [...shared.flatMap((board) => (board.boardId && board.ownerUserId && cheerOf(board, date) === null ? [{ boardId: board.boardId, day, name: board.ownerName, userId: board.ownerUserId }] : [])), ...boards.flatMap(({ board, person }) =>
+    open: [...shared.flatMap((board) => (board.boardId && board.ownerUserId && !checkedInToday(board, new Date(now)) && completedWeek(board, new Date(now)) === null ? [{ boardId: board.boardId, day, name: board.ownerName, userId: board.ownerUserId }] : [])), ...boards.flatMap(({ board, person }) =>
       !shared.some(({ boardId }) => boardId === board.boardId) &&
       board.mode === "goal" &&
       follows.some((follow) => follow.boardId === board.boardId) &&

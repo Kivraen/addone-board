@@ -16,7 +16,7 @@ Please do not access other people's boards or accounts, change data that is not 
 
 ## What a board sends, and where
 
-This is all of it, for firmware 2.3.0. You can check each line in the file named, or ask a coding agent to do it.
+This is all of it, for firmware 2.4.1. You can check each line in the file named, or ask a coding agent to do it.
 
 | When | Where | What | Code |
 | --- | --- | --- | --- |
@@ -33,7 +33,7 @@ The addresses are in `firmware/include/cloud_config.public.h`. The board never s
 
 A board you add to an account sends its state to the AddOne server over an encrypted connection, so the app can show it.
 
-- **What is stored:** your email address, the name and photo you choose, the habit and its settings, your time zone, the days and the time of changes, who follows whom, and the board's ID and firmware version. If you send "Report a problem" in the app, your text and a few technical details are kept for up to 180 days. The [privacy policy](https://justadd.one/privacy) says more.
+- **What is stored:** your email address, the name and photo you choose, the habit and its settings, your time zone, the days and the time of changes, who follows whom, cheers and nudges (for 120 days), and the board's ID and firmware version. If you send "Report a problem" in the app, your text and a few technical details are kept for up to 180 days. The [privacy policy](https://justadd.one/privacy) says more.
 - **Other people can see your board** unless you hide it. [Who sees what](#who-sees-your-board) is below.
 - **The board proves who it is** with a key it made itself. When it joins, it gives our server a copy over the encrypted connection, so the server can recognise it. Someone who has the board and reads its chip can copy the key too.
 - **You can delete the account** in the app: Profile, then Delete account (in version 2.3.0 and older under Support). If you can't sign in, see https://justadd.one/account-deletion/. **That also clears its boards:** habit, days and settings are gone, and each board starts like new. A board that is offline is cleared when it connects again.

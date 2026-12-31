@@ -192,7 +192,7 @@ function RestoreLayout({ children, device, title }: { children: ReactNode; devic
 }
 
 function RestoreText({ children }: { children: ReactNode }) {
-  return <Text style={{ color: theme.colors.textSecondary, fontSize: 17, lineHeight: 25 }}>{children}</Text>;
+  return <Text style={{ color: theme.colors.textSecondary, fontSize: 16, lineHeight: 23 }}>{children}</Text>;
 }
 
 function RestoreStatus({ error, working }: { error: string | null; working: boolean }) {

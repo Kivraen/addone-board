@@ -8,6 +8,7 @@ import { Text, useWindowDimensions, View } from "react-native";
 
 import { CheerStage } from "@/components/cheers/cheer-flight";
 import { Fold } from "@/components/ui/fold";
+import { Said } from "@/components/ui/said";
 import { Swap } from "@/components/ui/swap";
 import { theme } from "@/constants/theme";
 import { useBoardsShownToMe, useCommunityActions, useCommunityMe, useCommunityPerson, useFollowers, useFollowing } from "@/hooks/use-community";
@@ -23,7 +24,8 @@ import { BLOCK_COPY, classifyCommunityError, followFlashCopy, followsOnly, nameW
 import { byHabit, withMoreBoards } from "@/lib/community/today";
 import type { CommunityPerson } from "@/lib/community/types";
 import type { PageBarAction } from "@/components/layout/page-bar";
-import { askFirst, type MenuItem, showToast } from "@/lib/dialog";
+import { askFirst, type MenuItem } from "@/lib/dialog";
+import { hush, say, sayProblem } from "@/lib/said";
 import { triggerPrimaryActionFailureHaptic, triggerPrimaryActionSuccessHaptic } from "@/lib/haptics";
 import { webAppAddress } from "@/lib/web-app";
 import { isWideWebLayout } from "@/lib/web-layout";
@@ -32,10 +34,11 @@ import { BoardRevealSettings } from "./board-reveal-settings";
 import { useStacked } from "./people-cards";
 import { PersonBoards, PersonCheer } from "./community-board-card";
 import { Avatar, Body, Button, CommunityClosedCard, CommunityScreen, Notice, ProblemCard, StateCard, SwitchRow } from "./community-ui";
-import { asFollowable, FollowButton } from "./follow-button";
+import { asFollowable, FollowButton, followPlace } from "./follow-button";
 import { FollowedActions } from "./followed-actions";
 import { followable } from "./followed-board-card";
-import { useFollowerActions } from "./follower-actions";
+import { followerPlace, useFollowerActions } from "./follower-actions";
+import { OnHomeSwitch } from "./on-home-switch";
 
 function param(value: string | string[] | undefined) {
   return (Array.isArray(value) ? value[0] : value) ?? null;
@@ -63,7 +66,7 @@ export function CommunityPersonScreen() {
   const { devices } = useDevices();
   const { remove: removeFollower } = useFollowerActions();
   const actions = useCommunityActions();
-  // `isDone` false: on its way. Their page is gone before it is done, because the lists are read again first.
+  // `isDone` false: on its way.
   const [blocked, setBlocked] = useState<{ handle: string | null; isDone: boolean; name: string; userId: string } | null>(null);
   const [front, setFront] = useState(() => param(params.board));
   const [flashBusy, setFlashBusy] = useState<string | null>(null);
@@ -103,10 +106,11 @@ export function CommunityPersonScreen() {
                 setBlocked(null);
                 void refetch();
               })
-              .catch((error) => showToast(`Still blocked. ${classifyCommunityError(error).title}`, "error"))
+              .catch((error) => sayProblem("unblock", `Still blocked. ${classifyCommunityError(error).title}`))
           }
           title={`You blocked ${blocked.name}`}
         />
+        <Said center gap={theme.layout.groupGap} of="unblock" />
         <Button
           label={`Report ${blocked.name}`}
           onPress={() => router.push(openReportFor({ userId: blocked.userId, displayName: blocked.name, handle: blocked.handle }) as Href)}
@@ -175,25 +179,28 @@ export function CommunityPersonScreen() {
     if (!person || !(await askFirst({ title: `Block ${nameWithHandle(displayName, person.handle)}?`, body: BLOCK_COPY, confirm: "Block", destructive: true }))) return;
     setBlocked({ handle: person.handle, isDone: false, name: displayName, userId });
     try {
-      await actions.block.mutateAsync(userId);
-      triggerPrimaryActionSuccessHaptic();
-      // Not if it was taken back meanwhile.
-      setBlocked((current) => current && { ...current, isDone: true });
+      // Before their boards leave my lists: otherwise the page would offer Follow for a moment.
+      const onBlocked = () => {
+        triggerPrimaryActionSuccessHaptic();
+        setBlocked((current) => current && { ...current, isDone: true });
+      };
+      await actions.block.mutateAsync({ onBlocked, userId });
     } catch (error) {
       setBlocked(null);
       triggerPrimaryActionFailureHaptic();
-      showToast(classifyCommunityError(error).title, "error");
+      sayProblem("person", classifyCommunityError(error).title);
     }
   }
 
   async function toggleFlash(boardId: string, enabled: boolean) {
+    hush(`flash ${boardId}`);
     setFlashBusy(boardId);
     try {
       await actions.setFollowFlash.mutateAsync({ boardId, enabled });
     } catch (error) {
       const failure = classifyCommunityError(error);
       // set_follow_flash allows 60 changes an hour.
-      showToast(failure.kind === "rate_limited" ? "You changed this too often. Try again in an hour." : failure.title, "error");
+      sayProblem(`flash ${boardId}`, failure.kind === "rate_limited" ? "You changed this too often. Try again in an hour." : failure.title);
     } finally {
       setFlashBusy(null);
     }
@@ -202,7 +209,7 @@ export function CommunityPersonScreen() {
   const items: MenuItem[] = [
     {
       label: "Copy link",
-      onPress: () => void Clipboard.setStringAsync(personShareLink(person.handle, { origin: webAppAddress() })).then(() => showToast("Link copied")),
+      onPress: () => void Clipboard.setStringAsync(personShareLink(person.handle, { origin: webAppAddress() })).then(() => say("person", "Link copied")),
     },
     ...(isMe
       ? []
@@ -256,6 +263,7 @@ export function CommunityPersonScreen() {
         {`@${person.handle}`}
       </Text>
       {followsMe.length > 0 ? <Text style={{ color: theme.colors.textTertiary, fontSize: 15, lineHeight: 20, letterSpacing: -0.2 }}>{followsOnly(devices.map((device) => ({ boardId: device.boardId, habit: device.name })), followsMe.map((entry) => entry.boardId)) ?? "Follows you"}</Text> : null}
+      <Said gap={3} of={["person", followPlace(userId), followerPlace(userId)]} />
     </View>
   );
   // As wide with either button: the name doesn't wrap again with a swipe to another board.
@@ -273,19 +281,21 @@ export function CommunityPersonScreen() {
         {stacked ? null : buttons}
       </View>
       {stacked && !isMe && (cheer || follow) ? buttons : null}
-      {isMe ? <Button label="Change your name" onPress={() => router.push("/profile/edit" as Href)} tone="secondary" /> : null}
     </View>
   );
   // Only the public page tells which ones everyone sees. When it couldn't be read, nothing is said.
   const isHidden = (boardId: string) => !isMe && !problem && !isFromCard && !person.publicBoards.some((board) => board.boardId === boardId);
   const theirBoards = boards.length > 0 ? (
     <PersonBoards boards={boards} index={index} isHidden={isHidden(boards[index].boardId)} onIndex={(next) => setFront(boards[next].boardId)} />
+  ) : isMe && !problem && !isFromCard ? (
+    <StateCard body="Everyone can find your name and photo. Each board’s settings say who sees it." icon="grid" title="None of your boards is shown to everyone" />
   ) : !isFollowing && !isMe ? (
     <StateCard body="They have no board that everyone can see." icon="grid" title="Nothing to see yet" />
   ) : null;
-  const flashes =
-    flashCount > 0 ? (
-      <View style={{ gap: 24 }}>
+  const settings =
+    isFollowing || flashCount > 0 ? (
+      <View style={{ gap: theme.layout.groupGap }}>
+        {isFollowing ? <OnHomeSwitch userId={userId} /> : null}
         {revealed.map((board, index) => (
           <BoardRevealSettings board={board} body={index === 0 ? flash.body : undefined} key={board.id} label={flashLabel(board.habitName)} title={flashTitle(board.habitName)} />
         ))}
@@ -301,6 +311,7 @@ export function CommunityPersonScreen() {
                 if (entry.boardId) void toggleFlash(entry.boardId, value);
               }}
               title={flashTitle(name)}
+              said={`flash ${entry.boardId}`}
               value={entry.flashEnabled}
             />
           );
@@ -320,7 +331,7 @@ export function CommunityPersonScreen() {
           <View style={{ width: 300, gap: 32 }}>
             {who}
             {missing}
-            <Fold gap={32}>{flashes}</Fold>
+            <Fold gap={32}>{settings}</Fold>
             <Fold gap={32}>{followed}</Fold>
           </View>
           <View style={{ flex: 1, minWidth: 0, alignItems: "center" }}>
@@ -336,10 +347,10 @@ export function CommunityPersonScreen() {
       <CheerStage style={{ gap: 24 }}>
         {who}
         {missing}
-        {theirBoards ? <View style={{ paddingTop: 12 }}>{theirBoards}</View> : null}
+        {theirBoards ? <View style={{ paddingTop: theme.layout.groupGap - 24 }}>{theirBoards}</View> : null}
       </CheerStage>
-      <Fold gap={24}>{flashes ? <View style={{ paddingTop: 12 }}>{flashes}</View> : null}</Fold>
-      <Fold gap={24}>{followed ? <View style={{ paddingTop: 12 }}>{followed}</View> : null}</Fold>
+      <Fold gap={theme.layout.groupGap}>{settings}</Fold>
+      <Fold gap={theme.layout.groupGap}>{followed}</Fold>
     </CommunityScreen>
   );
 }

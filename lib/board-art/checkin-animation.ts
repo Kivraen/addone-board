@@ -1,7 +1,7 @@
 // What the board plays at the moment today is done: firmware/src/checkin_animation.cpp, line by line,
 // for the pictures in the app. tests/board-art.test.mjs compares the two. Change both together.
 
-import { COLS, FRAME_BYTES, LIGHTS, ONE, RED, ROWS, WHITE, blend, colorAt, dice, div, ease, high, isLit, low, newFrame, offset, part, put, root, size, wave, type Frame, type Rgb } from "./draw";
+import { COLS, FRAME_BYTES, LIGHTS, ONE, RED, ROWS, WHITE, blend, colorAt, dice, digitAt, digits, div, ease, high, isLit, low, newFrame, offset, part, put, root, size, wave, type Frame, type Rgb } from "./draw";
 
 /** The bigger the moment, the bigger the show. */
 export type AnimationLevel = "day" | "goal" | "extra";
@@ -10,24 +10,49 @@ export interface CheckinAnimation {
   name: string;
   level: AnimationLevel;
   ms: number;
+  /** Only boards that report less than ART_CAPS_NEW still play it. */
+  earlier?: boolean;
+  /** Has its own days: "Automatic" never picks it for an ordinary one. */
+  special?: boolean;
 }
+
+/** From this art_caps on a board knows the animations after the first 13 and picks at random. */
+export const ART_CAPS_NEW = 3;
 
 /** The place in this list is the number the board knows it by: add at the end, never move one. */
 export const CHECKIN_ANIMATIONS: readonly CheckinAnimation[] = [
   { name: "Pulse", level: "day", ms: 1900 },
   { name: "Spotlight", level: "day", ms: 2800 },
   { name: "Supernova", level: "day", ms: 3000 },
-  { name: "Ripple", level: "day", ms: 2600 },
+  { name: "Ripple", level: "day", ms: 2600, earlier: true },
   { name: "Bullseye", level: "day", ms: 3200 },
   { name: "Fireworks", level: "goal", ms: 4600 },
   { name: "Medal", level: "goal", ms: 4600 },
   { name: "Champion", level: "goal", ms: 5200 },
   { name: "Champagne", level: "goal", ms: 5000 },
-  { name: "Redline", level: "extra", ms: 3600 },
-  { name: "On fire", level: "extra", ms: 4000 },
+  { name: "Redline", level: "extra", ms: 3600, earlier: true },
+  { name: "On fire", level: "extra", ms: 4000, earlier: true },
   { name: "Rocket", level: "extra", ms: 4600 },
   { name: "Crown", level: "extra", ms: 4600 },
+  { name: "Ripple", level: "day", ms: 3000 },
+  { name: "Fuse", level: "goal", ms: 4600 },
+  { name: "Disco", level: "goal", ms: 5400 },
+  { name: "Light speed", level: "extra", ms: 4400 },
+  { name: "Personal best", level: "extra", ms: 5200 },
+  { name: "Day counter", level: "day", ms: 4600, special: true },
 ];
+const FIRST_COUNT = 13;
+const DAY_COUNTER = 18;
+/** What a board with new firmware plays for an animation it no longer has; null: automatic. */
+const INSTEAD: Record<number, number | null> = { 3: 13, 9: null, 10: null };
+
+/** The animations a board can play, by number. */
+export const animationsOn = (caps: number) => CHECKIN_ANIMATIONS.flatMap((animation, id) => ((caps < ART_CAPS_NEW ? id < FIRST_COUNT : !animation.earlier) ? [id] : []));
+/** What it plays for the one an owner chose; null: automatic. */
+export function animationOn(caps: number, id: number): number | null {
+  if (!CHECKIN_ANIMATIONS[id]) return null;
+  return caps >= ART_CAPS_NEW && id in INSTEAD ? INSTEAD[id] : id;
+}
 
 /** A board's own colors: a lit day, and the light of a week that met its goal. */
 export interface AnimationColors {
@@ -40,10 +65,25 @@ const RED_ZONE = [255, 20, 0];
 const WINDOW = [0, 150, 255];
 const SMOKE = [150, 150, 170];
 
-/** One of this level's animations; another day, another one. */
-export function surpriseAnimation(level: AnimationLevel, day: number) {
-  const ids = CHECKIN_ANIMATIONS.flatMap((animation, id) => (animation.level === level ? [id] : []));
-  return ids[(day >>> 0) % ids.length];
+/** Each of this level's animations once in a round, in a new order every time. */
+function shuffled(ids: readonly number[], round: number) {
+  const order = [...ids];
+  for (let i = order.length - 1; i > 0; i -= 1) {
+    const j = (dice(round * 8 + i) * (i + 1)) >> 8;
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  return order;
+}
+
+/** One of this level's animations, another one the next day; every 50th day its number. `days` counts today. */
+export function surpriseAnimation(level: AnimationLevel, day: number, days: number, caps: number) {
+  const ids = animationsOn(caps).filter((id) => CHECKIN_ANIMATIONS[id].level === level && !CHECKIN_ANIMATIONS[id].special);
+  if (caps < ART_CAPS_NEW) return ids[(day >>> 0) % ids.length];
+  if (days > 0 && days % 50 === 0) return DAY_COUNTER;
+  const round = div(day, ids.length);
+  const order = shuffled(ids, round);
+  if (order[0] === shuffled(ids, round - 1)[ids.length - 1]) [order[0], order[1]] = [order[1], order[0]];
+  return order[day % ids.length];
 }
 
 // The animation being drawn.
@@ -56,6 +96,10 @@ let goal: Rgb;
 let t = 0;
 let homeRow = 0;
 let homeCol = 0;
+/** The days done so far, today among them. */
+let count = 0;
+/** How far a scene has come up over the days, to 1024. */
+let come = ONE;
 
 const hot = () => shades[2];
 
@@ -70,13 +114,13 @@ function hue(h: number): Rgb {
 const glow = (color: Rgb) => blend(color, WHITE, 512);
 
 function add(row: number, col: number, color: Rgb, level: number) {
-  if (level >= 1) put(out, row, col, color, low(256, Math.trunc(level)));
+  if (level >= 1) put(out, row, col, color, low(256, come === ONE ? Math.trunc(level) : (level * come) >> 10));
 }
 
 /** Covers what is there. */
 function cover(row: number, col: number, color: Rgb, level: number) {
   if (row < 0 || row >= ROWS || col < 0 || col >= COLS) return;
-  out.fill(0, offset(row, col), offset(row, col) + 3);
+  if (come === ONE) out.fill(0, offset(row, col), offset(row, col) + 3);
   add(row, col, color, level);
 }
 
@@ -393,6 +437,223 @@ function drawCrown() {
   }
 }
 
+// ---- Since art_caps 3 ----
+
+const BLUE = [0, 110, 255];
+const YELLOW = [255, 190, 0];
+const STEEL = [120, 140, 170];
+const SKIN = [255, 150, 90];
+
+/** A light between places, in 1024ths. */
+function spot(y: number, x: number, color: Rgb, level: number) {
+  const row = y >> 10;
+  const col = x >> 10;
+  const down = y & 1023;
+  const right = x & 1023;
+  for (let k = 0; k < 4; k += 1) add(row + (k >> 1), col + (k & 1), color, (level * (((k & 2 ? down : ONE - down) * (k & 1 ? right : ONE - right)) >> 10)) >> 10);
+}
+
+/** One wave dims the days. How they come back: together, right behind it from today on, or one by one like stars. */
+function drawOneRipple(row: number, col: number, mine: Rgb, next: Rgb) {
+  const d = far(row, col);
+  const way = dice(count) % 3;
+  const x = div(part(t, 20, 520) * 27, 64) - 16 - d;
+  const color = hue((d * 171) >> 6);
+  const start = way === 0 ? 640 : way === 1 ? 130 + div(d * 25, 17) : 480 + dice(row * COLS + col);
+  if (x > 0 && isLit(mine)) {
+    add(row, col, blend(blend(glow(hot()), blend([0, 0, 0], color, 700), low(ONE, x * 26)), next, ease(part(t, start, start + 260))), 256);
+  } else {
+    add(row, col, t < 560 ? mine : next, 256);
+  }
+  if (t < 560) add(row, col, blend(color, hot(), 500), 256 - size(x - 10) * 8);
+}
+
+/** Every day waits in the dark until a spark from today reaches it, and flares up in the week's color. */
+function drawFuse(row: number, col: number, mine: Rgb, next: Rgb) {
+  const lit = t - 250 - size(col - homeCol) * 22 - div(dice(row * COLS + col) * 5, 8);
+  if (lit < 0) {
+    add(row, col, mine, 256 - ((part(t, 0, 110) * 215) >> 10));
+    return;
+  }
+  const calm = low(256, lit * 3);
+  add(row, col, next, calm);
+  if (isLit(next)) add(row, col, goal, 256 - calm);
+}
+
+/** From today to a light, in an arc. */
+function thrown(age: number, row: number, col: number, high: number, color: Rgb, level: number) {
+  spot(homeRow * ONE + (row - homeRow) * age - ((high * age * (ONE - age)) >> 8), homeCol * ONE + (col - homeCol) * age, color, level);
+}
+
+function drawFuseSparks() {
+  // Today burns brighter and brighter, then throws its sparks over the whole board.
+  if (t < 620) {
+    cover(homeRow, homeCol, glow(hot()), 256);
+    for (let k = 0; k < 4; k += 1) spot(homeRow * ONE + ((wave(k * 256) * part(t, 40, 150)) >> 8), homeCol * ONE + ((wave(k * 256 + 256) * part(t, 40, 150)) >> 8), YELLOW, t < 150 ? 170 : 60 + dice((t >> 3) + k * 40));
+  }
+  for (let k = 0; k < 44; k += 1) {
+    const col = (k * 8 + 5) % COLS;
+    const start = 130 + k * 9;
+    const age = part(t, start, start + 90 + size(col - homeCol) * 9);
+    if (age === 0 || age === ONE) continue;
+    for (let tail = 0; tail < 3; tail += 1) thrown(high(0, age - tail * 45), dice(k + 60) & 7, col, 1 + (k % 3), tail ? goal : k % 3 ? YELLOW : WHITE, 256 >> tail);
+  }
+  // Three of them are rockets.
+  for (let k = 0; k < 3; k += 1) {
+    const start = 210 + k * 120;
+    const row = 3 - (k & 1);
+    const col = 4 + k * 6;
+    const age = part(t, start, start + 150);
+    if (age > 0 && age < ONE) for (let tail = 0; tail < 4; tail += 1) thrown(high(0, age - tail * 50), row, col, 1, tail ? hot() : WHITE, 256 >> tail);
+    if (age === ONE) burst(row, col, part(t, start + 150, start + 410), goal, k * 90);
+  }
+}
+
+const PARTY: Rgb[] = [[255, 30, 130], [0, 220, 255], YELLOW, [130, 40, 255], [40, 255, 60]];
+/** The mirror ball comes down and its lights walk over the board. */
+function drawDisco() {
+  const y = -6 * ONE + 6 * ease(part(t, 30, 190)) - 7 * part(t, 800, 900);
+  const on = low(part(t, 170, 260), ONE - part(t, 780, 850));
+  for (let k = 0; k < 15; k += 1) {
+    const angle = k * 151 + (k % 3 === 1 ? -t * 2 : t * 2);
+    const near = (wave(angle + 256) + 256) >> 1;
+    if (near < 40) continue;
+    const level = (low(256, near * 2) * on) >> 10;
+    const row = ONE + (k % 5) * 1536 + wave(t * 3 + k * 200);
+    const x = 10 * ONE + wave(angle) * 46;
+    spot(row, x, PARTY[k % 5], level);
+    spot(row + 700, x + 500, PARTY[k % 5], (level * 180) >> 8);
+    spot(row, x + ONE, PARTY[k % 5], (level * 180) >> 8);
+  }
+  const top = (y + 512) >> 10;
+  for (let row = 0; row < top; row += 1) cover(row, 10, STEEL, 140);
+  for (let k = 0; k < 25; k += 1) {
+    const row = div(k, 5);
+    const col = k % 5;
+    if (row % 4 === 0 && col % 4 === 0) continue;
+    const glint = dice(row * 7 + ((col + div(t, 22)) % 5) + div(t, 44) * 3);
+    cover(top + row, 8 + col, glint > 200 ? WHITE : glint > 110 ? [170, 190, 230] : [60, 75, 120], 256);
+  }
+}
+
+/** The days, and behind the stars the days again. */
+function drawArrival(row: number, col: number, mine: Rgb, next: Rgb) {
+  const q = part(t, 700, ONE);
+  if (q === 0) {
+    add(row, col, mine, 256 - (part(t, 0, 200) >> 2));
+    return;
+  }
+  const dx = col - 10;
+  const dy = row * 2 - 7;
+  const d = root(dx * dx * 256 + dy * dy * 64);
+  const edge = (q * 260) >> 10;
+  add(row, col, next, (edge - d) * 5);
+  add(row, col, blend(WHITE, [60, 120, 255], low(ONE, d * 5)), 256 - size(d - edge) * 7);
+}
+
+/** The stars stretch into lines. */
+function drawStars() {
+  if (t > 720) return;
+  const speed = part(t, 80, 700);
+  const fast = (speed * speed) >> 10;
+  for (let k = 0; k < 30; k += 1) {
+    const angle = (k * 377) & 1023;
+    const way = (dice(k) * 4 + t + ((fast * speed) >> 10) * 5) & 1023;
+    const front = 1200 + ((way * way) >> 10) * 11;
+    const long = 1 + ((fast * (2 + (way >> 7))) >> 10);
+    for (let j = 0; j < long; j += 1) {
+      const at = front - j * 850;
+      if (at < 1100) continue;
+      add((4096 + ((wave(angle) * at) >> 8)) >> 10, (10 * ONE + 512 + ((wave(angle + 256) * at) >> 8)) >> 10, j === 0 ? WHITE : k % 3 ? [50, 130, 255] : [170, 90, 255], ((low(256, 90 + (way >> 1)) - j * 22) * part(t, 60, 180)) >> 10);
+    }
+  }
+}
+
+/** More on the bar than last time. */
+function drawLifter() {
+  come = part(t, 40, 130);
+  const drop = part(t, 760, 830);
+  // The row of the bar: on the floor, on the chest, overhead, and down again with one small hop.
+  const y = drop > 0
+    ? 2 + ((3 * drop * drop) >> 20) - (t > 830 && t < 870 ? 1 : 0)
+    : 5 - ((ease(part(t, 300, 400)) + 512) >> 10) - ((ease(part(t, 470, 580)) * 2 + 512) >> 10);
+  const stands = y < 4 || drop > 0;
+  const head = stands ? (y === 3 && drop === 0 ? 2 : 3) : y - 2;
+  cover(head, 10, SKIN, 256);
+  for (let row = head + 1; row < 6; row += 1) cover(row, 10, hot(), 256);
+  for (let col = 9; col < 12; col += 1) cover(6, col, BLUE, 256);
+  cover(7, stands ? 9 : 8, BLUE, 256);
+  cover(7, stands ? 11 : 12, BLUE, 256);
+  for (let side = -1; side < 2; side += 2) {
+    if (y < 3) {
+      cover(3, 10 + 2 * side, SKIN, 230);
+      cover(4, 10 + side, SKIN, 230);
+    } else {
+      for (let row = head + 1; row < high(head + 2, low(y, 5)); row += 1) cover(row, 10 + side, SKIN, 230);
+    }
+  }
+  for (let col = 1; col < 20; col += 1) cover(y, col, size(col - 10) === 1 ? SKIN : STEEL, 256);
+  // The plates slide on, the heaviest first.
+  const load = part(t, 60, 260);
+  for (let k = 0; k < 4; k += 1) {
+    const slide = ease(part(load, k * 220, k * 220 + 300));
+    if (slide === 0) continue;
+    const at = 5 - k - (((ONE - slide) * 7) >> 10);
+    const half = k < 2 ? 2 : 1;
+    for (let row = y - half; row <= y + half; row += 1) {
+      const color = k === 0 ? RED : k === 1 ? BLUE : k === 2 ? YELLOW : goal;
+      cover(row, at, color, 256);
+      cover(row, 20 - at, color, 256);
+    }
+  }
+  if (y < 3 && t > 590) burst(1, 4, part(t, 590, 760), goal, 0);
+  if (y < 3 && t > 620) burst(1, 16, part(t, 620, 790), hot(), 80);
+  come = ONE;
+  // The lifter and the bar go together.
+  for (let i = 0; t > 850 && i < LIGHTS; i += 1) leave(div(i, COLS), i % COLS, part(t, 850, ONE), 0);
+}
+
+/** The number of all the days spins and stops; at a full hundred it goes up in fireworks. */
+function drawDayCounter() {
+  const { left, list, wide } = digits(count);
+  const few = list.length < 4;
+  const last = 300 + (list.length - 1) * (few ? 100 : 60);
+  const isRound = count > 0 && count % 100 === 0;
+  const all = part(t, last, last + 90);
+  const shine = div((t - last - 60) * 3, 20) - 4;
+  list.forEach((digit, k) => {
+    const over = 690 + k * (few ? 50 : 30);
+    const p = part(t, 40, 300 + k * (few ? 100 : 60));
+    const roll = (9 + k * 6) * 9 * (((ONE - p) * (ONE - p)) >> 10);
+    const x = left + k * (wide + 1);
+    for (let row = 0; row < ROWS; row += 1) {
+      const cell = (row * ONE + roll) >> 10;
+      if (cell % 9 > 6) continue;
+      const shown = (digit - (div(cell, 9) % 10) + 10) % 10;
+      for (let col = 0; col < wide; col += 1) {
+        if (!digitAt(shown, wide, cell % 9, col)) continue;
+        const color = all === 0 ? hot() : blend(blend(hot(), goal, all), WHITE, all < ONE ? 0 : high(0, ONE - size(shine - x - col - row) * 400));
+        cover(row, x + col, color, 120 + ((p * 10) >> 7) - (isRound ? (part(t, over, over + 40) * 25) >> 7 : 0));
+      }
+    }
+  });
+  for (let k = 0; isRound && k < list.length; k += 1) {
+    const start = 690 + k * (few ? 50 : 30);
+    if (t > start) burst(3, left + k * (wide + 1) + (wide >> 1), part(t, start, start + 240), k & 1 ? hot() : goal, k * 40);
+  }
+}
+
+/** A show that comes up while the days go. */
+const scene = (over: () => void) => ({
+  cells: drawDark,
+  over: () => {
+    come = part(t, 40, 130);
+    over();
+    come = ONE;
+    comeBack();
+  },
+});
+
 /** A show on a dark stage, and the days back from the middle out. */
 const show = (over: () => void) => ({
   cells: drawDark,
@@ -416,6 +677,12 @@ const DRAW: { cells?: CellDraw; over?: () => void }[] = [
   { cells: drawOnFire },
   { cells: drawLiftoffSky, over: drawLiftoff },
   show(drawCrown),
+  { cells: drawOneRipple },
+  { cells: drawFuse, over: drawFuseSparks },
+  scene(drawDisco),
+  { cells: drawArrival, over: drawStars },
+  { cells: drawDark, over: drawLifter },
+  scene(drawDayCounter),
 ];
 
 const shade = (color: Rgb, level: number): Rgb => [(color[0] * level) >> 8, (color[1] * level) >> 8, (color[2] * level) >> 8];
@@ -423,8 +690,9 @@ const shade = (color: Rgb, level: number): Rgb => [(color[0] * level) >> 8, (col
 /**
  * `from` is the board with today's light, `to` what shows afterwards; `today` is today's light. What
  * plays with the board's lights has the board's own colors; a rocket, a cup or fire has its own.
+ * `days` is how many are done, with today.
  */
-export function drawCheckinAnimation(id: number, colors: AnimationColors, today: { row: number; col: number }, from: Frame, to: Frame, elapsedMs: number): Frame {
+export function drawCheckinAnimation(id: number, colors: AnimationColors, today: { row: number; col: number }, from: Frame, to: Frame, elapsedMs: number, days = 0): Frame {
   const animation = CHECKIN_ANIMATIONS[id];
   out = newFrame();
   if (!animation || elapsedMs >= animation.ms) {
@@ -433,12 +701,14 @@ export function drawCheckinAnimation(id: number, colors: AnimationColors, today:
   }
   t = div(Math.floor(elapsedMs) * ONE, animation.ms);
   shades = [shade(colors.day, 72), shade(colors.day, 164), colors.day];
-  // A board can have its week's light off, or no weeks at all.
-  goal = isLit(colors.goal) ? colors.goal : colors.day;
+  // A board can have its week's light off, or so dark that a show in it is lost: gold beside white days, white beside others.
+  goal = high(high(colors.goal[0], colors.goal[1]), colors.goal[2]) >= 64 ? colors.goal : low(low(colors.day[0], colors.day[1]), colors.day[2]) >= 128 ? GOLD : WHITE;
   a = from;
   b = to;
   homeRow = today.row;
   homeCol = today.col;
+  count = days;
+  come = ONE;
   const { cells, over } = DRAW[id];
   if (cells) {
     for (let row = 0; row < ROWS; row += 1) {

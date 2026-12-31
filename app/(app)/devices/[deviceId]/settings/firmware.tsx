@@ -4,7 +4,7 @@ import { Text, View } from "react-native";
 
 import { BoardPhoto } from "@/components/board/board-photo";
 import { useRoutedDevice } from "@/components/devices/device-route-context";
-import { DeviceSettingsScaffold, SettingsDivider, SettingsGroup, SettingsSwitchRow } from "@/components/settings/device-settings-scaffold";
+import { DeviceSettingsScaffold, SETTINGS_PAGE_GAP, SettingsDivider, SettingsGroup, SettingsSwitchRow } from "@/components/settings/device-settings-scaffold";
 import { UpdateSteps, VersionPair } from "@/components/settings/firmware-status";
 import { Button } from "@/components/ui/button";
 import { GlassCard } from "@/components/ui/glass-card";
@@ -44,27 +44,29 @@ export default function DeviceFirmwareRoute() {
       title="Firmware"
     >
       {() => (
-        <View style={{ gap: 24 }}>
-          <View style={{ gap: 6 }}>
-            <Text accessibilityRole="header" style={{ color: theme.colors.textPrimary, fontSize: 24, lineHeight: 30, fontWeight: "600", letterSpacing: -0.65 }}>
-              {view.title}
-            </Text>
-            {/* Two lines are kept from the first step to the end, so the steps under it stay where they are. */}
-            {view.body ? (
-              <Text accessibilityLiveRegion="polite" style={{ minHeight: view.phase === "updating" || view.phase === "done" ? 44 : undefined, color: theme.colors.textSecondary, fontSize: 16, lineHeight: 22, letterSpacing: -0.2 }}>
-                {view.body}
+        <View style={{ gap: SETTINGS_PAGE_GAP }}>
+          <View style={{ gap: 24 }}>
+            <View style={{ gap: 6 }}>
+              <Text accessibilityRole="header" style={{ color: theme.colors.textPrimary, fontSize: 24, lineHeight: 30, fontWeight: "600", letterSpacing: -0.65 }}>
+                {view.title}
               </Text>
-            ) : null}
+              {/* Two lines are kept from the first step to the end, so the steps under it stay where they are. */}
+              {view.body ? (
+                <Text accessibilityLiveRegion="polite" style={{ minHeight: view.phase === "updating" || view.phase === "done" ? 44 : undefined, color: theme.colors.textSecondary, fontSize: 16, lineHeight: 22, letterSpacing: -0.2 }}>
+                  {view.body}
+                </Text>
+              ) : null}
+            </View>
+            <GlassCard style={{ gap: 20, paddingHorizontal: 18, paddingVertical: 18 }}>
+              <VersionPair installed={view.installed} next={view.next} />
+              {view.step !== null ? (
+                <>
+                  <SettingsDivider />
+                  <UpdateSteps failed={view.phase === "failed"} paused={view.isPaused} step={view.step} />
+                </>
+              ) : null}
+            </GlassCard>
           </View>
-          <GlassCard style={{ gap: 20, paddingHorizontal: 18, paddingVertical: 18 }}>
-            <VersionPair installed={view.installed} next={view.next} />
-            {view.step !== null ? (
-              <>
-                <SettingsDivider />
-                <UpdateSteps failed={view.phase === "failed"} paused={view.isPaused} step={view.step} />
-              </>
-            ) : null}
-          </GlassCard>
           {view.action ? <Button label={view.action} loading={isStartingUpdate} onPress={install} /> : null}
           {view.needsApp && process.env.EXPO_OS === "ios" ? <Button label="Open the App Store" onPress={openAppStore} /> : null}
           {automatic.enabled !== null && automaticNote ? (

@@ -693,6 +693,15 @@ export const WORKING = {
 } as const;
 
 export const SIGN_IN_TITLE = "Your account";
+/** Under the email: an account can be made here, before the app shows its own page about it. */
+export const SIGN_IN_TERMS = {
+  before: "By signing in you agree to the ",
+  between: " and the ",
+  privacy: "Privacy Policy",
+  privacyUrl: "https://justadd.one/privacy/",
+  terms: "Terms of Use",
+  termsUrl: "https://justadd.one/terms/",
+} as const;
 export const SIGN_IN_INTRO = "We send a code to your email. No account yet? This makes one. Use the same email in the app.";
 
 // The last screen of a board in an account: where to use it from now on.

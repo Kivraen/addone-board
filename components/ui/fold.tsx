@@ -1,8 +1,18 @@
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
-import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withTiming } from "react-native-reanimated";
+import Animated, { LinearTransition, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withTiming } from "react-native-reanimated";
 
-import { EASE_BOTH, EASE_OUT, MOTION, timing } from "@/lib/motion";
+import { EASE_BOTH, EASE_LAYOUT, EASE_OUT, MOTION, timing } from "@/lib/motion";
+
+/** How a row goes to its new place while another one is moved, in so many milliseconds. */
+function useSortGlide(glides = 0) {
+  const reduced = useReducedMotion();
+  return useMemo(() => (glides > 0 && !reduced ? LinearTransition.duration(glides).easing(EASE_LAYOUT) : undefined), [glides, reduced]);
+}
+
+/** What leaves is gone before its gap is. */
+const LEAVES_AFTER_MS = 40;
+const SURFACE_LEAVES_AFTER_MS = 80;
 
 type Phase = "closed" | "opening" | "open" | "closing";
 
@@ -10,12 +20,12 @@ type Phase = "closed" | "opening" | "open" | "closing";
  * Something that comes and goes between other things: what is below makes room for it and closes the gap again,
  * without a jump. Give it the content or null. What is there from the start is just there.
  */
-export function Fold({ calm = false, children, gap = 0, onClosed, starts }: { /** It comes by itself, not after a tap: slower, and it starts softly. */ calm?: boolean; children: ReactNode; /** The `gap` of the list it stands in: it goes with the content. */ gap?: number; onClosed?: () => void; /** It arrives with the page that is already open, so it opens. */ starts?: "closed" }) {
+export function Fold({ above = 0, bleed = 0, calm = false, children, gap = 0, glides = 0, onClosed, starts, waits = false }: { /** So much air at the top of its content is laid over what is above it, for something that stands out there. */ above?: number; /** So far its content reaches out at both sides, and isn't cut off there while it folds. */ bleed?: number; /** It comes by itself, not after a tap: slower, and it starts softly. */ calm?: boolean; children: ReactNode; /** The `gap` of the list it stands in: it goes with the content. */ gap?: number; /** In a list that is being sorted: it goes to its new place in so many milliseconds. Only then, or it would run after everything that folds above it. */ glides?: number; onClosed?: () => void; /** It arrives with the page that is already open, so it opens. */ starts?: "closed"; /** Another one leaves the list now: both begin together, so what is below goes one way only. */ waits?: boolean }) {
   const reduced = useReducedMotion();
   const lasts = calm ? MOTION.arrive : MOTION.move;
   const moves = timing(lasts, false, calm ? EASE_BOTH : EASE_OUT);
   const shown = children !== null && children !== undefined && children !== false;
-  const [phase, setPhase] = useState<Phase>(shown && starts !== "closed" ? "open" : shown ? "opening" : "closed");
+  const [phase, setPhase] = useState<Phase>(shown && (reduced || starts !== "closed") ? "open" : shown ? "opening" : "closed");
   // While it closes, what stood there last.
   const last = useRef<ReactNode>(children);
   useEffect(() => {
@@ -26,6 +36,8 @@ export function Fold({ calm = false, children, gap = 0, onClosed, starts }: { /*
 
   const measured = useRef(0);
   const at = useSharedValue(phase === "opening" ? 0 : 1);
+  /** A surface that leaves: the next one would else slide over it while it can still be seen. */
+  const seen = useSharedValue(1);
   /** Below 0: as high as its content. */
   const full = useSharedValue(-1);
   const closed = useRef(onClosed);
@@ -35,7 +47,7 @@ export function Fold({ calm = false, children, gap = 0, onClosed, starts }: { /*
 
   const open = (height: number) => {
     full.value = height;
-    at.value = withTiming(1, moves);
+    at.value = waits ? withDelay(LEAVES_AFTER_MS, withTiming(1, moves)) : withTiming(1, moves);
   };
   useLayoutEffect(() => {
     if (phase === "closed") {
@@ -53,23 +65,26 @@ export function Fold({ calm = false, children, gap = 0, onClosed, starts }: { /*
       return () => cancelAnimationFrame(frame);
     }
     if (phase === "opening") {
+      seen.value = 1;
       // Closing a moment ago: its height is known, and it won't be measured again.
       if (measured.current > 0) open(measured.current);
     } else {
       full.value = measured.current;
       // It is gone before the gap is.
-      at.value = withDelay(40, withTiming(0, moves));
+      if (bleed > 0) seen.value = withTiming(0, timing(MOTION.leave));
+      at.value = withDelay(bleed > 0 ? SURFACE_LEAVES_AFTER_MS : LEAVES_AFTER_MS, withTiming(0, moves));
     }
     const done = setTimeout(() => setPhase(phase === "opening" ? "open" : "closed"), lasts + 90);
     return () => clearTimeout(done);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase]);
 
-  const place = useAnimatedStyle(() => ({ height: full.value < 0 ? "auto" : full.value * at.value, marginTop: -gap * (1 - at.value) }), [gap]);
-  const content = useAnimatedStyle(() => ({ opacity: Math.max(0, at.value * 1.6 - 0.6) }));
+  const place = useAnimatedStyle(() => ({ height: full.value < 0 ? "auto" : full.value * at.value, marginTop: -gap * (1 - at.value) - above * (full.value < 0 ? 1 : at.value) }), [above, gap]);
+  const content = useAnimatedStyle(() => ({ opacity: Math.min(seen.value, Math.max(0, bleed > 0 ? at.value * 2.5 - 1.5 : at.value * 1.6 - 0.6)), transform: [{ scale: 0.96 + seen.value * 0.04 }] }), [bleed]);
+  const glide = useSortGlide(glides);
   if (phase === "closed") return null;
   return (
-    <Animated.View accessibilityElementsHidden={phase === "closing"} aria-hidden={phase === "closing" || undefined} importantForAccessibility={phase === "closing" ? "no-hide-descendants" : "auto"} {...(process.env.EXPO_OS === "web" && phase === "closing" ? { inert: true } : null)} pointerEvents={phase === "closing" ? "none" : "auto"} style={[phase === "open" ? null : { overflow: "hidden" }, place]}>
+    <Animated.View layout={glide} accessibilityElementsHidden={phase === "closing"} aria-hidden={phase === "closing" || undefined} importantForAccessibility={phase === "closing" ? "no-hide-descendants" : "auto"} {...(process.env.EXPO_OS === "web" && phase === "closing" ? { inert: true } : null)} pointerEvents={phase === "closing" ? "none" : "auto"} style={[phase === "open" ? null : { overflow: "hidden" }, bleed > 0 ? { marginHorizontal: -bleed, paddingHorizontal: bleed } : null, place]}>
       <View style={phase === "opening" ? { height: 0 } : null}>
         <Animated.View
           onLayout={(event) => {
@@ -88,31 +103,34 @@ export function Fold({ calm = false, children, gap = 0, onClosed, starts }: { /*
   );
 }
 
-/** A list under each other: who leaves it folds away, who joins it makes room. */
-export function FoldList<Item>({ gap = 0, items, keyOf, render }: { gap?: number; items: Item[]; keyOf: (item: Item) => string; render: (item: Item, index: number) => ReactNode }) {
-  const known = useRef<string[] | null>(null);
-  const [rows, setRows] = useState<{ item: Item; key: string; leaving?: boolean }[]>(() => items.map((item) => ({ item, key: keyOf(item) })));
+/**
+ * A list under each other: who leaves it folds away, who joins it makes room. `visit`: with another one the page was
+ * opened anew, and everybody just stands where they belong now.
+ */
+export function FoldList<Item>({ bleed, gap = 0, glides, items, keyOf, render, visit }: { bleed?: number; gap?: number; /** Another order of the same rows is a way they go, for a `HoldList`. */ glides?: number; items: Item[]; keyOf: (item: Item) => string; render: (item: Item, index: number) => ReactNode; visit?: number | string }) {
+  const [rows, setRows] = useState<{ item: Item; joins?: boolean; key: string; leaving?: boolean }[]>(() => items.map((item) => ({ item, key: keyOf(item) })));
   const [seen, setSeen] = useState(items);
+  const [seenVisit, setSeenVisit] = useState(visit);
   let all = rows;
-  if (seen !== items) {
+  if (seen !== items || seenVisit !== visit) {
+    const isNew = seenVisit !== visit;
     const here = new Set(items.map(keyOf));
-    all = items.map((item) => ({ item, key: keyOf(item) }));
+    const before = new Set(rows.map(({ key }) => key));
+    all = items.map((item) => ({ item, joins: !isNew && !before.has(keyOf(item)), key: keyOf(item) }));
     // Who left stays behind the one it stood behind.
-    rows.forEach((row, index) => {
+    if (!isNew) rows.forEach((row, index) => {
       if (here.has(row.key)) return;
-      const before = rows.slice(0, index).reverse().find((other) => all.some(({ key }) => key === other.key));
-      all.splice(before ? all.findIndex(({ key }) => key === before.key) + 1 : 0, 0, { ...row, leaving: true });
+      const above = rows.slice(0, index).reverse().find((other) => all.some(({ key }) => key === other.key));
+      all.splice(above ? all.findIndex(({ key }) => key === above.key) + 1 : 0, 0, { ...row, leaving: true });
     });
     setSeen(items);
+    setSeenVisit(visit);
     setRows(all);
   }
-  useEffect(() => {
-    known.current = all.map(({ key }) => key);
-  });
   return (
     <View style={{ gap }}>
-      {all.map(({ item, key, leaving }, index) => (
-        <Fold gap={index === 0 && all.length === 1 ? 0 : gap} key={key} onClosed={() => setRows((current) => current.filter((row) => row.key !== key || !row.leaving))} starts={known.current && !known.current.includes(key) ? "closed" : undefined}>
+      {all.map(({ item, joins, key, leaving }, index) => (
+        <Fold bleed={bleed} gap={index === 0 && all.length === 1 ? 0 : gap} glides={glides} key={key} onClosed={() => setRows((current) => current.filter((row) => row.key !== key || !row.leaving))} starts={joins ? "closed" : undefined} waits={all.some((row) => row.leaving)}>
           {leaving ? null : render(item, index)}
         </Fold>
       ))}

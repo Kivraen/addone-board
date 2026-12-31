@@ -60,6 +60,11 @@ inline bool restartForServer(uint32_t nowMs, uint32_t serverReachedAtMs, bool ha
 // home whose internet is gone it changes nothing, so after the first time it
 // is rare.
 constexpr uint32_t kSilentMs = 20UL * 60UL * 1000UL;
+// Sooner when the board asked and got nothing: a quiet board asks so rarely that
+// no answer in this time says nothing by itself. A live connection counts as an
+// answer, so by then its tries failed as well.
+constexpr uint32_t kFailingMs = 5UL * 60UL * 1000UL;
+constexpr uint8_t kFailingCalls = 3;
 constexpr uint32_t kSilentAgainMs = 60UL * 60UL * 1000UL;
 // While a new version is on trial, every time: it has half an hour to reach the
 // server, and joining again is what helped when the first join after an update
@@ -71,26 +76,30 @@ constexpr uint32_t kSilentLocalMs = 3UL * 60UL * 60UL * 1000UL;
 class SilentWifi {
 public:
   // `heardForMs`: how long ago the last answer came. True: leave the
-  // network; the reconnect policy joins it again.
-  bool rejoin(bool connected, bool hasAccount, bool onTrial, uint32_t nowMs, uint32_t heardForMs) {
+  // network; the reconnect policy joins it again. `failedCalls`: how many calls
+  // in a row got no answer.
+  bool rejoin(bool connected, bool hasAccount, bool onTrial, uint32_t nowMs, uint32_t heardForMs, uint8_t failedCalls) {
     if (!connected) {
       quietSinceMs_ = nowMs;
       return false;
     }
     if (heardForMs < nowMs - quietSinceMs_) {
       quietSinceMs_ = nowMs - heardForMs;
-      triedAlready_ = false;
+      triedAlready_ = triedEarly_ = false;
     }
-    const uint32_t wait = !hasAccount ? kSilentLocalMs : onTrial ? kSilentTrialMs : triedAlready_ ? kSilentAgainMs : kSilentMs;
+    const bool early = hasAccount && !onTrial && !triedAlready_ && !triedEarly_ && failedCalls >= kFailingCalls;
+    const uint32_t wait = !hasAccount ? kSilentLocalMs : onTrial ? kSilentTrialMs : triedAlready_ ? kSilentAgainMs
+                          : early     ? kFailingMs     : kSilentMs;
     if (nowMs - quietSinceMs_ < wait) return false;
     quietSinceMs_ = nowMs;
-    triedAlready_ = true;
+    (early ? triedEarly_ : triedAlready_) = true;
     return true;
   }
 
 private:
   uint32_t quietSinceMs_ = 0;
   bool triedAlready_ = false;
+  bool triedEarly_ = false;
 };
 
 // --- The server's key -------------------------------------------------------

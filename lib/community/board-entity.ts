@@ -148,7 +148,18 @@ export function keptUp(board: SharedBoard, now = new Date()): { days: string; we
 /** The synthetic membership id of a community board card; never sent to the server. */
 export const COMMUNITY_MEMBERSHIP_PREFIX = "community:";
 
+/** Each read gives the boards that didn't change as they were. So do these, and only the cards of the others are drawn again. */
+const followed = new WeakMap<FollowingBoard, SharedBoard | null>();
+
 export function followingBoardEntity(board: FollowingBoard): SharedBoard | null {
+  const known = followed.get(board);
+  if (known !== undefined) return known;
+  const entity = toFollowingEntity(board);
+  followed.set(board, entity);
+  return entity;
+}
+
+function toFollowingEntity(board: FollowingBoard): SharedBoard | null {
   const base = communityBoardEntity(board);
   if (!base) return null;
   const transition = CELEBRATION_TRANSITION_OPTIONS.find((option) => option.id === board.flashTransition)?.id;

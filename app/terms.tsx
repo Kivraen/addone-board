@@ -1,9 +1,7 @@
-import { View } from "react-native";
-
 import { LegalBodyCopy, LegalCard, LegalPage, LegalSectionTitle } from "@/components/app/legal-page";
-import { ADDONE_SUPPORT_EMAIL } from "@/constants/external-links";
 import { ADDONE_LEGAL_LAST_UPDATED_LABEL } from "@/constants/legal";
 
+// The same words as web/site/pages/terms.html (tests/legal-texts.test.mjs).
 export default function TermsRoute() {
   return (
     <LegalPage
@@ -11,244 +9,236 @@ export default function TermsRoute() {
       intro="These terms govern your use of the AddOne app, the AddOne board, the website, and related services."
       title="Terms of use"
       updated={ADDONE_LEGAL_LAST_UPDATED_LABEL}
-        >
+    >
       <LegalCard>
-        <LegalSectionTitle>Operator, eligibility, and account use</LegalSectionTitle>
-        <View style={{ gap: 10 }}>
-          <LegalBodyCopy>
-            AddOne is operated from Los Angeles, California. Unless a separate checkout, platform, or hardware flow says
-            otherwise, contact support@justadd.one for questions, complaints, or claims about the app and related
-            services.
-          </LegalBodyCopy>
-          <LegalBodyCopy>
-            AddOne is intended for adults 18 and older. By using AddOne, you represent that you are at least 18, can form
-            a binding agreement, and will use the product only for lawful personal or internal purposes.
-          </LegalBodyCopy>
-          <LegalBodyCopy>
-            You are responsible for the email address, sign-in flow, devices, network environment, and connected hardware
-            tied to your AddOne account, and for all activity that happens through that account. Keep your device access,
-            email access, and account details accurate and secure. If you believe someone accessed your account without
-            permission, contact AddOne support promptly.
-          </LegalBodyCopy>
-        </View>
+        <LegalSectionTitle>In plain words</LegalSectionTitle>
+        <LegalBodyCopy>
+          AddOne is a personal project, shared as it is. It was made by one person with a lot of help from AI. Some
+          parts are well tested, others are not, and there will be mistakes.
+        </LegalBodyCopy>
+        <LegalBodyCopy>
+          You build and use a board at your own risk. Nobody has certified the design as safe, so please check
+          everything yourself. There is no warranty, and as far as the law allows, AddOne is not responsible if
+          something does not work, breaks or hurts someone.
+        </LegalBodyCopy>
+        <LegalBodyCopy>
+          AddOne is free. We don’t sell boards, kits or parts.
+        </LegalBodyCopy>
+        <LegalBodyCopy>
+          You are welcome to change the firmware, the 3D model and everything else, and to make your own version. The
+          licenses that come with the files say how you can share it.
+        </LegalBodyCopy>
+        <LegalBodyCopy>
+          The rest of this page gives the details, mostly for the app and your account.
+        </LegalBodyCopy>
       </LegalCard>
 
       <LegalCard>
-        <LegalSectionTitle>Hardware dependency, user responsibilities, and separate sale terms</LegalSectionTitle>
-        <View style={{ gap: 10 }}>
-          <LegalBodyCopy>
-            AddOne is a companion product for the AddOne board. Many core features depend on compatible hardware, an
-            authenticated account, internet access, local-network setup conditions, third-party infrastructure, electrical
-            power, and current software support.
-          </LegalBodyCopy>
-          <LegalBodyCopy>
-            You are responsible for using supported devices, keeping your environment reasonably secure, following setup
-            instructions, maintaining access to the email address tied to the account, and not relying on AddOne for any
-            critical, hazardous, or high-risk use.
-          </LegalBodyCopy>
-          <LegalBodyCopy>
-            If AddOne offers hardware sales, preorder terms, shipping terms, return terms, or limited hardware warranty
-            terms, those commerce-specific terms may be provided separately at checkout or on the website and will control
-            over any conflict with these general app terms.
-          </LegalBodyCopy>
-        </View>
+        <LegalSectionTitle>Who runs AddOne, who can use it, and your account</LegalSectionTitle>
+        <LegalBodyCopy>
+          AddOne is run by one person in Los Angeles, California. For questions, complaints, or claims, contact
+          support@justadd.one.
+        </LegalBodyCopy>
+        <LegalBodyCopy>
+          AddOne is intended for adults 18 and older. By using AddOne, you represent that you are at least 18, can form
+          a binding agreement, and will use the product only for lawful personal or internal purposes.
+        </LegalBodyCopy>
+        <LegalBodyCopy>
+          You are responsible for the email address, sign-in flow, devices, network environment, and connected hardware
+          tied to your AddOne account, and for all activity that happens through that account. Keep your device access,
+          email access, and account details accurate and secure. If you believe someone accessed your account without
+          permission, contact AddOne support promptly.
+        </LegalBodyCopy>
       </LegalCard>
 
       <LegalCard>
-        <LegalSectionTitle>Email communication and preferences</LegalSectionTitle>
-        <View style={{ gap: 10 }}>
-          <LegalBodyCopy>
-            AddOne emails you what your account needs: sign-in codes, security messages, and answers about your account or
-            your requests. These are service messages, and you can’t turn them off.
-          </LegalBodyCopy>
-          <LegalBodyCopy>
-            All other emails are optional: board progress, habit tips, product news, first steps, and invitations to a
-            survey. For a new account they are off until you turn them on. An older account keeps the
-            choice it had. You can change it any time in Settings {` > `}General {` > `}Emails, or with the unsubscribe or
-            manage-preferences links in the emails, which Brevo sends for us. Those
-            preference links may remain valid long-term because they only manage optional AddOne email settings.
-          </LegalBodyCopy>
-          <LegalBodyCopy>
-            Brevo may record transactional email delivery, opens, and link clicks linked to the recipient address, account,
-            or email. AddOne does not currently subscribe to or store Brevo open/click webhook events in Supabase; AddOne
-            stores delivery and suppression events used for deliverability, unsubscribe, bounce, complaint, and operational
-            handling.
-          </LegalBodyCopy>
-          <LegalBodyCopy>
-            Replies to founder-led AddOne emails may be read and handled as support, product feedback, or account-related
-            correspondence. Do not include sensitive information that is not needed for the conversation.
-          </LegalBodyCopy>
-          <LegalBodyCopy>
-            Some AddOne emails may invite you to answer short optional feedback surveys. Survey responses may be handled as
-            product feedback and stored by AddOne and its form provider so the team can review and improve the app,
-            hardware, onboarding, and habit experience. Feedback links use a random token, survey stage, and source, and
-            expire after about 180 days.
-          </LegalBodyCopy>
-          <LegalBodyCopy>
-            AddOne may add or change email categories, feedback prompts, board-progress summaries, product updates, or
-            personalization as the product evolves. Optional emails remain subject to your preferences, and service or legal
-            notices may still be sent when needed to operate or protect the account.
-          </LegalBodyCopy>
-        </View>
+        <LegalSectionTitle>Boards, updates, and your responsibilities</LegalSectionTitle>
+        <LegalBodyCopy>
+          A board counts days on its own, without an account. The app, People, and updates over the internet need an
+          account, a working internet connection, the services of other companies, and current software. You can also
+          start one habit in the app without a board.
+        </LegalBodyCopy>
+        <LegalBodyCopy>
+          A board in an account can install our firmware updates by itself, from firmware 2.2.1 on. An update can change
+          how the board works. To decide each time yourself, turn off Automatic updates in the board’s settings, under
+          Firmware. If you changed the firmware yourself, the guide on GitHub says how to keep our updates from
+          replacing it.
+        </LegalBodyCopy>
+        <LegalBodyCopy>
+          You are responsible for using supported devices, keeping your environment reasonably secure, following setup
+          instructions, maintaining access to the email address tied to the account, and not relying on AddOne for any
+          critical, hazardous, or high-risk use.
+        </LegalBodyCopy>
+        <LegalBodyCopy>
+          Links to shops in our parts list are only there to help. What you buy there is between you and the shop. If
+          AddOne ever sells something, it will come with its own terms.
+        </LegalBodyCopy>
+      </LegalCard>
+
+      <LegalCard>
+        <LegalSectionTitle>Emails</LegalSectionTitle>
+        <LegalBodyCopy>
+          AddOne emails you what your account needs: sign-in codes, security messages, and answers about your account or
+          your requests. These are service messages, and you can’t turn them off.
+        </LegalBodyCopy>
+        <LegalBodyCopy>
+          All other emails are optional: board progress, habit tips, product news, first steps, and invitations to a
+          survey. For a new account they are off until you turn them on. An older account keeps the choice it had. We
+          aren’t sending any of these at the moment. You can change your choice any time in the app’s settings, under
+          Emails, or with the links in the emails.
+        </LegalBodyCopy>
+        <LegalBodyCopy>
+          The Privacy Policy says what we and Brevo, the service that sends these emails, store about them, and what
+          happens with answers to a survey.
+        </LegalBodyCopy>
       </LegalCard>
 
       <LegalCard>
         <LegalSectionTitle>Analytics</LegalSectionTitle>
-        <View style={{ gap: 10 }}>
-          <LegalBodyCopy>
-            Our website, the setup page and AddOne in a browser use Google Analytics to count visits and button presses,
-            so we can see what works and what doesn’t. We don’t send it your name, email, habit or anything you type. If
-            your browser’s time zone is outside the United States, it runs only if you say yes. You can change your
-            choice at any time on the Privacy page, which has the details, and AddOne works the same either way.
-          </LegalBodyCopy>
-        </View>
+        <LegalBodyCopy>
+          Our website, the setup page and AddOne in a browser use Google Analytics to count visits and button presses,
+          so we can see what works and what doesn’t. The iPhone app doesn’t use it. We don’t send it your name, email,
+          habit or anything you type. It runs, and sets cookies, only if you say yes. You can change your choice at any time on the Privacy page, which has the details, and AddOne works the
+          same either way.
+        </LegalBodyCopy>
       </LegalCard>
 
       <LegalCard>
         <LegalSectionTitle>License, profile content, and acceptable use</LegalSectionTitle>
-        <View style={{ gap: 10 }}>
-          <LegalBodyCopy>
-            AddOne grants you a limited, revocable, non-exclusive, non-transferable right to use the app and related
-            services for their intended personal or internal use. AddOne and its licensors keep all rights, title, and
-            interest in the app, firmware, service, branding, and related materials.
-          </LegalBodyCopy>
-          <LegalBodyCopy>
-            You keep ownership of the profile details, avatar images, nudges, feedback, and other content you submit, but you grant
-            AddOne a non-exclusive, worldwide, royalty-free license to host, store, reproduce, adapt, display, and share
-            that content as needed to operate the app, friends features, support flows, and related services.
-          </LegalBodyCopy>
-          <LegalBodyCopy>
-            Do not use AddOne to break the law, harm other people, bypass security, interfere with device operation,
-            copy or reverse engineer protected parts of the service except where law clearly allows it, or access another
-            user&apos;s account, board, or data without authorization.
-          </LegalBodyCopy>
-        </View>
+        <LegalBodyCopy>
+          AddOne grants you a limited, revocable, non-exclusive, non-transferable right to use the app and related
+          services for their intended personal or internal use. AddOne and its licensors keep all rights, title, and
+          interest in the app, firmware, service, branding, and related materials. Code, models and guides published on
+          GitHub follow the licenses there, and those win where they differ from this page.
+        </LegalBodyCopy>
+        <LegalBodyCopy>
+          You keep ownership of the profile details, avatar images, nudges, feedback, and other content you submit, but
+          you grant AddOne a non-exclusive, worldwide, royalty-free license to host, store, reproduce, adapt, display,
+          and share that content as needed to operate the app, People, support, and related services.
+        </LegalBodyCopy>
+        <LegalBodyCopy>
+          Do not use AddOne to break the law, harm other people, bypass security, interfere with device operation, copy
+          or reverse engineer protected parts of the service except where the law or the license of the files clearly
+          allows it, or access another user’s account, board, or data without authorization.
+        </LegalBodyCopy>
       </LegalCard>
 
       <LegalCard>
         <LegalSectionTitle>Zero tolerance for objectionable content and abuse</LegalSectionTitle>
-        <View style={{ gap: 10 }}>
-          <LegalBodyCopy>
-            AddOne has zero tolerance for objectionable content and abusive behavior in any part of the app that reaches
-            other users, including profile display name, username, avatar image, habit name shown to
-            other people, and the messages of nudges. Prohibited content includes, without limitation: sexual or pornographic material; harassment,
-            bullying, stalking, or targeted abuse; hate speech or content that attacks a person or group on the basis of
-            race, ethnicity, national origin, religion, disability, sex, gender identity, sexual orientation, age, or
-            serious disease; threats of violence or self-harm; promotion of illegal activity; impersonation; spam; and
-            any content that violates another person&apos;s rights.
-          </LegalBodyCopy>
-          <LegalBodyCopy>
-            Users may report objectionable content or abusive behavior from inside the app (tap Report on a
-            person&apos;s page, in your list of people or beside a nudge you got, or email {ADDONE_SUPPORT_EMAIL}). We look at reports as soon as we
-            can, usually within 24 hours. AddOne acts on verified reports by removing the offending content, removing the
-            viewer&apos;s access, suspending the offending account, or permanently terminating the offending account, at AddOne&apos;s sole
-            discretion. Accounts used to harass or abuse other users, or to publish prohibited content, will be removed
-            without refund. AddOne may, at any time and without notice, remove content or restrict account access where
-            necessary to protect users or comply with law.
-          </LegalBodyCopy>
-          <LegalBodyCopy>
-            You agree that the license you grant AddOne over your submitted content (profile fields, avatar, habit name, nudges)
-            includes the right to review, moderate, remove, and refuse to display that content if AddOne determines, in
-            its reasonable judgment, that the content is objectionable or violates these terms.
-          </LegalBodyCopy>
-        </View>
+        <LegalBodyCopy>
+          AddOne has zero tolerance for objectionable content and abusive behavior in any part of the app that reaches
+          other users, including profile display name, username, avatar image, habit name shown to other people, and the
+          messages of nudges. Prohibited content includes, without limitation: sexual or pornographic material;
+          harassment, bullying, stalking, or targeted abuse; hate speech or content that attacks a person or group on
+          the basis of race, ethnicity, national origin, religion, disability, sex, gender identity, sexual orientation,
+          age, or serious disease; threats of violence or self-harm; promotion of illegal activity; impersonation; spam;
+          and any content that violates another person’s rights.
+        </LegalBodyCopy>
+        <LegalBodyCopy>
+          Users may report objectionable content or abusive behavior from inside the app (tap Report on a person’s page,
+          in your list of people or beside a nudge you got, or email support@justadd.one). We look at reports as soon as
+          we can, usually within 24 hours. AddOne acts on verified reports by removing the offending content, removing
+          the viewer’s access, suspending the offending account, or permanently terminating the offending account, at
+          AddOne’s sole discretion. Accounts used to harass or abuse other users, or to publish prohibited content, will
+          be removed. AddOne may, at any time and without notice, remove content or restrict account access where
+          necessary to protect users or comply with law.
+        </LegalBodyCopy>
+        <LegalBodyCopy>
+          You agree that the license you grant AddOne over your submitted content (profile fields, avatar, habit name,
+          nudges) includes the right to review, moderate, remove, and refuse to display that content if AddOne
+          determines, in its reasonable judgment, that the content is objectionable or violates these terms.
+        </LegalBodyCopy>
       </LegalCard>
 
       <LegalCard>
         <LegalSectionTitle>Service changes, updates, and support boundaries</LegalSectionTitle>
-        <View style={{ gap: 10 }}>
-          <LegalBodyCopy>
-            AddOne may change features, firmware behavior, service integrations, pricing, or availability as the product
-            evolves. Some launch or beta features may be experimental, incomplete, changed later, or removed entirely.
-          </LegalBodyCopy>
-          <LegalBodyCopy>
-            We do not promise uninterrupted availability, error-free operation, permanent compatibility with every device,
-            or that the service will achieve any personal, commercial, athletic, productivity, or health-related result.
-          </LegalBodyCopy>
-          <LegalBodyCopy>
-            AddOne may require app, firmware, or backend updates in order to keep the service functioning. Support is
-            provided on a reasonable-efforts basis for launch. AddOne does not provide a guaranteed response time, service
-            level agreement, or emergency, health, or safety response channel.
-          </LegalBodyCopy>
-          <LegalBodyCopy>
-            AddOne is a personal project and may end one day. If we close it, we try to tell you at least 30 days before, by
-            email or in the app. Until then you can ask us for a copy of your data. Afterwards we delete the accounts and
-            their data. A board keeps counting days on its own; the app, People and updates stop.
-          </LegalBodyCopy>
-        </View>
+        <LegalBodyCopy>
+          AddOne may change features, firmware behavior, connected services, or availability at any time. Some features
+          may be experimental, incomplete, changed later, or removed entirely.
+        </LegalBodyCopy>
+        <LegalBodyCopy>
+          We do not promise uninterrupted availability, error-free operation, permanent compatibility with every device,
+          or that the service will achieve any personal, commercial, athletic, productivity, or health-related result.
+        </LegalBodyCopy>
+        <LegalBodyCopy>
+          AddOne may require app, firmware, or backend updates in order to keep the service functioning. We help as well
+          as we can. AddOne does not provide a guaranteed response time, service level agreement, or emergency, health,
+          or safety response channel.
+        </LegalBodyCopy>
+        <LegalBodyCopy>
+          AddOne is a personal project and may end one day. If we close it, we try to tell you at least 30 days before,
+          by email or in the app. Until then you can ask us for a copy of your data. Afterwards we delete the accounts
+          and their data. A board keeps counting days on its own; the app, People and updates stop. The files stay on
+          GitHub.
+        </LegalBodyCopy>
       </LegalCard>
 
       <LegalCard>
         <LegalSectionTitle>Disclaimers</LegalSectionTitle>
-        <View style={{ gap: 10 }}>
-          <LegalBodyCopy>
-            AddOne is an experiment and a personal project. You build and use a board at your own risk, and you should
-            check everything yourself. To the maximum extent allowed by law, AddOne is provided &quot;as is&quot; and
-            &quot;as available&quot;, without
-            warranties of merchantability, fitness for a particular purpose, title, non-infringement, or uninterrupted
-            performance.
-          </LegalBodyCopy>
-          <LegalBodyCopy>
-            AddOne is not a medical device, emergency service, monitoring system, or life-safety system. Do not rely on it
-            where failure, delay, inaccurate state, or data loss could cause harm, injury, or property damage.
-          </LegalBodyCopy>
-        </View>
+        <LegalBodyCopy>
+          AddOne is an experiment and a personal project. You build, change, and use a board at your own risk, and you
+          should check everything yourself.
+        </LegalBodyCopy>
+        <LegalBodyCopy>
+          To the maximum extent allowed by law, AddOne is provided “as is” and “as available”, without warranties of
+          merchantability, fitness for a particular purpose, title, non-infringement, or uninterrupted performance.
+        </LegalBodyCopy>
+        <LegalBodyCopy>
+          AddOne is not a medical device, emergency service, monitoring system, or life-safety system. Do not rely on it
+          where failure, delay, inaccurate state, or data loss could cause harm, injury, or property damage.
+        </LegalBodyCopy>
       </LegalCard>
 
       <LegalCard>
         <LegalSectionTitle>Liability limits, indemnity, suspension, and termination</LegalSectionTitle>
-        <View style={{ gap: 10 }}>
-          <LegalBodyCopy>
-            To the maximum extent allowed by law, AddOne and its operators are not liable for indirect, incidental,
-            special, consequential, exemplary, or punitive damages, or for lost data, lost profits, lost business, or
-            device, network, or service downtime.
-          </LegalBodyCopy>
-          <LegalBodyCopy>
-            To the maximum extent allowed by law, AddOne&apos;s total liability arising out of or related to the app and
-            related services will not exceed the greater of the amount you paid directly to AddOne for the product or
-            service giving rise to the claim during the 12 months before the event giving rise to the claim, or US$100.
-          </LegalBodyCopy>
-          <LegalBodyCopy>
-            You agree to indemnify and hold harmless AddOne and its operators from third-party claims, losses, damages,
-            liabilities, and expenses arising from your unlawful use of the service, your breach of these terms, or your
-            content or conduct in the app or related services.
-          </LegalBodyCopy>
-          <LegalBodyCopy>
-            AddOne may suspend or restrict access if necessary for security, abuse prevention, maintenance, legal
-            compliance, unpaid commerce obligations, or protection of the service and other users.
-          </LegalBodyCopy>
-          <LegalBodyCopy>
-            You can start account deletion from Profile {` > `}Delete account in the app. If you cannot sign
-            in, contact support@justadd.one from the email address tied to your AddOne account.
-          </LegalBodyCopy>
-          <LegalBodyCopy>
-            AddOne may also terminate your access if you materially breach these terms or use the service in a way that
-            creates legal, security, or operational risk. Sections that by their nature should survive termination,
-            including ownership, content license, disclaimers, liability limits, indemnity, and governing law, will
-            survive.
-          </LegalBodyCopy>
-        </View>
+        <LegalBodyCopy>
+          To the maximum extent allowed by law, AddOne and its operators are not liable for indirect, incidental,
+          special, consequential, exemplary, or punitive damages, or for lost data, lost profits, lost business, or
+          device, network, or service downtime.
+        </LegalBodyCopy>
+        <LegalBodyCopy>
+          To the maximum extent allowed by law, AddOne’s total liability arising out of or related to the app and
+          related services will not exceed the greater of the amount you paid directly to AddOne for the product or
+          service giving rise to the claim during the 12 months before the event giving rise to the claim, or US$100.
+        </LegalBodyCopy>
+        <LegalBodyCopy>
+          You agree to indemnify and hold harmless AddOne and its operators from third-party claims, losses, damages,
+          liabilities, and expenses arising from your unlawful use of the service, your breach of these terms, or your
+          content or conduct in the app or related services.
+        </LegalBodyCopy>
+        <LegalBodyCopy>
+          AddOne may suspend or restrict access if necessary for security, abuse prevention, maintenance, legal
+          compliance, or protection of the service and other users.
+        </LegalBodyCopy>
+        <LegalBodyCopy>
+          To delete your account, open Profile in the app and choose Delete account. If you can’t sign in, contact
+          support@justadd.one from the email address on your account.
+        </LegalBodyCopy>
+        <LegalBodyCopy>
+          AddOne may also terminate your access if you materially breach these terms or use the service in a way that
+          creates legal, security, or operational risk. Sections that by their nature should survive termination,
+          including ownership, content license, disclaimers, liability limits, indemnity, and governing law, will
+          survive.
+        </LegalBodyCopy>
       </LegalCard>
 
       <LegalCard>
         <LegalSectionTitle>Governing law, venue, export, and updates</LegalSectionTitle>
-        <View style={{ gap: 10 }}>
-          <LegalBodyCopy>
-            These terms are governed by the laws of the State of California, without regard to conflict-of-law rules.
-            Unless applicable law requires otherwise, disputes arising from these terms or your use of AddOne must be
-            brought in the state or federal courts located in Los Angeles County, California, and you consent to that
-            forum.
-          </LegalBodyCopy>
-          <LegalBodyCopy>
-            You may not use AddOne if you are located in a country or region subject to a U.S. embargo or if you are on a
-            U.S. government list of prohibited or restricted parties.
-          </LegalBodyCopy>
-          <LegalBodyCopy>
-            We may update these terms as the product evolves. Continued use after a terms update means you accept the
-            revised terms. Where appropriate, AddOne may require you to review and reaccept the updated terms before you
-            continue using the service.
-          </LegalBodyCopy>
-        </View>
+        <LegalBodyCopy>
+          These terms are governed by the laws of the State of California, without regard to conflict-of-law rules.
+          Unless applicable law requires otherwise, disputes arising from these terms or your use of AddOne must be
+          brought in the state or federal courts located in Los Angeles County, California, and you consent to that
+          forum.
+        </LegalBodyCopy>
+        <LegalBodyCopy>
+          You may not use AddOne if you are located in a country or region subject to a U.S. embargo or if you are on a
+          U.S. government list of prohibited or restricted parties.
+        </LegalBodyCopy>
+        <LegalBodyCopy>
+          We may update these terms as the product evolves. Continued use after a terms update means you accept the
+          revised terms. Where appropriate, AddOne may require you to review and reaccept the updated terms before you
+          continue using the service.
+        </LegalBodyCopy>
       </LegalCard>
     </LegalPage>
   );

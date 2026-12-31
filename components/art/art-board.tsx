@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { BoardLights } from "@/components/board/board-lights";
+import { useInSight } from "@/hooks/use-in-sight";
 import { useArtScene } from "@/hooks/use-board-art";
 import { pieceFrame, stillOf } from "@/lib/board-art/after-checkin";
 import { CHECKIN_ANIMATIONS, drawCheckinAnimation } from "@/lib/board-art/checkin-animation";
@@ -17,7 +18,7 @@ export function PieceBoard({ moving = true, piece, reflection }: { moving?: bool
 export function AnimationBoard({ device, id, moving }: { device: AddOneDevice; id: number; moving: boolean }) {
   const scene = useArtScene(device);
   const { ms } = CHECKIN_ANIMATIONS[id];
-  const draw = useCallback((now: number) => drawCheckinAnimation(id, scene.colors, scene.today, scene.after, scene.after, now % (ms + 1200)), [id, ms, scene]);
+  const draw = useCallback((now: number) => drawCheckinAnimation(id, scene.colors, scene.today, scene.after, scene.after, now % (ms + 1200), scene.daysLit), [id, ms, scene]);
   return <BoardLights draw={draw} moving={moving} still={Math.round(ms * 0.42)} />;
 }
 
@@ -25,12 +26,14 @@ export function AnimationBoard({ device, id, moving }: { device: AddOneDevice; i
 export function useElapsed<T>(subject: unknown, read: (elapsed: number) => T): { startedAt: number; value: T } {
   const [start, setStart] = useState({ at: Date.now(), subject });
   if (start.subject !== subject) setStart({ at: Date.now(), subject });
+  const isInSight = useInSight();
   const [value, setValue] = useState(() => read(0));
   useEffect(() => {
+    if (!isInSight) return;
     const look = () => setValue(read(Date.now() - start.at));
     look();
     const timer = setInterval(look, 150);
     return () => clearInterval(timer);
-  }, [read, start.at]);
+  }, [isInSight, read, start.at]);
   return { startedAt: start.at, value };
 }

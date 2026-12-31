@@ -14,7 +14,12 @@ export function homeText(value: string, available: number, scale: number, title:
     lineHeight: Math.ceil(size * (title ? 1.13 : 1.34)),
   });
   // Let accessibility text reflow freely instead of shrinking it back down.
-  if (!value || !measure || scale > 1.2) return result(wrapped);
+  if (!value || !measure) return result(wrapped);
+  if (scale > 1.2) {
+    // Only so far that the longest word stays whole.
+    const longest = Math.max(...measure(value.split(/\s+/), wrapped * scale, spacing(wrapped), title));
+    return result(longest > width ? Math.max(Math.ceil(floor / scale), Math.floor((wrapped * width) / longest)) : wrapped);
+  }
 
   const widths = (lines: string[], size: number) => measure(lines, size * scale, spacing(size), title);
   const [natural] = widths([value], large);

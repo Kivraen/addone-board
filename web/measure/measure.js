@@ -3,9 +3,8 @@
 //
 // What it may send: which page or screen (its pattern, never its address), which button (its words as they
 // stand in our own code), which step. Never what a person typed, a name, a habit, a board or an account.
-// Nothing goes to Google before a person may be counted: in the United States from the start, unless the
-// browser asks not to be tracked (Global Privacy Control, which also wins over an earlier "Yes"); everywhere
-// else only after "Yes".
+// Nothing goes to Google, and no cookie of Google's is set, before a person says "Yes", wherever they are.
+// A browser that asks not to be tracked (Global Privacy Control) wins over an earlier "Yes".
 (() => {
   const CONFIG = /*CONFIG*/ null;
   const { id, area, labels, heads, home } = CONFIG;
@@ -13,19 +12,11 @@
   if (!Array.isArray(queue)) return;
 
   const COOKIE = "addone_measure";
-  const US = /^(US\/|Pacific\/Honolulu$|America\/(New_York|Detroit|Chicago|Denver|Boise|Phoenix|Los_Angeles|Anchorage|Juneau|Sitka|Metlakatla|Yakutat|Nome|Adak|Menominee|Kentucky\/|Indiana\/|Indianapolis$|Louisville$|Fort_Wayne$|North_Dakota\/))/;
   // justadd.one and app.justadd.one share the answer, so nobody is asked twice.
   const domain = location.hostname === home || location.hostname.endsWith(`.${home}`) ? `; domain=.${home}` : "";
   const answer = () => new RegExp(`(?:^|; )${COOKIE}=(yes|no)`).exec(document.cookie)?.[1] ?? null;
-  const zone = (() => {
-    try {
-      return Intl.DateTimeFormat().resolvedOptions().timeZone ?? "";
-    } catch {
-      return "";
-    }
-  })();
   const refused = () => navigator.globalPrivacyControl === true;
-  const mayCount = () => !refused() && (answer() === "yes" || (answer() === null && US.test(zone)));
+  const mayCount = () => !refused() && answer() === "yes";
 
   let on = false;
   let screen = null;
@@ -120,14 +111,7 @@
     for (const [name, params] of all) hit(name, params);
   }
 
-  function stop() {
-    on = false;
-    waiting = [];
-    visitor = null;
-    session = null;
-    since = null;
-    viewed = 0;
-    total = 0;
+  function forget() {
     // A browser that refuses to delete a cookie must not keep a "No" from being saved.
     try {
       for (const name of document.cookie.split("; ").map((part) => part.split("=")[0])) {
@@ -139,6 +123,17 @@
     } catch (error) {
       console.warn("Google's cookies were not deleted:", error);
     }
+  }
+
+  function stop() {
+    on = false;
+    waiting = [];
+    visitor = null;
+    session = null;
+    since = null;
+    viewed = 0;
+    total = 0;
+    forget();
   }
 
   // The answer may have been given in another tab: look again before every event, and when this tab comes back into view.
@@ -198,7 +193,7 @@
     (event) => {
       const element = event.target instanceof Element ? event.target.closest(PRESSABLE) : null;
       if (!element || element.closest("[data-measure-bar]")) return;
-      if (element.closest("[data-measure-choice]")) return ask();
+      if (element.closest("[data-measure-choice]")) return ask(true);
       const params = { kind: element.getAttribute("role") ?? element.tagName.toLowerCase(), label: label(element) };
       const section = element.closest("section[id],[id].part,main > [id]")?.id ?? (element.closest("header") ? "header" : element.closest("footer") ? "footer" : "");
       if (!labels && section) params.section = section;
@@ -228,12 +223,17 @@
     document.cookie = `${COOKIE}=${yes ? "yes" : "no"}; path=/; max-age=15552000; SameSite=Lax${location.protocol === "https:" ? "; Secure" : ""}${domain}`;
     if (yes) start();
   }
-  function ask() {
-    if (bar) return;
+  // `wanted`: the person asked for the question, so it also shows where the home page keeps it out of the way.
+  function ask(wanted = false) {
+    if (bar) {
+      if (wanted) bar.dataset.measureAsked = "";
+      return;
+    }
     bar = document.createElement("div");
     bar.dataset.measureBar = "";
+    if (wanted) bar.dataset.measureAsked = "";
     bar.setAttribute("role", "region");
-    bar.setAttribute("aria-label", "Analytics choice");
+    bar.setAttribute("aria-label", "Cookie choice");
     // Under an open sheet, which lies at 9999: on a phone the bar would cover the sheet's buttons.
     style(bar, {
       alignItems: "center", background: "#1C1D20", border: "1px solid #ffffff26", borderRadius: "20px", bottom: "max(8px, env(safe-area-inset-bottom))", boxShadow: "0 18px 48px #0008",
@@ -243,7 +243,7 @@
     const text = document.createElement("p");
     text.textContent = refused()
       ? "Your browser asks sites not to track you (Global Privacy Control), so AddOne does not count your visits. "
-      : "May AddOne count visits and button presses with Google Analytics? No ads, and never what you type. ";
+      : "May AddOne use cookies to count visits and button presses with Google Analytics? No ads, and never what you type. ";
     style(text, { color: "inherit", flex: "3 1 300px", margin: "0" });
     const more = document.createElement("a");
     more.href = `https://${home}/privacy/`;
@@ -286,7 +286,11 @@
 
   if (mayCount()) start();
   else if (refused()) stop();
-  else if (answer() === null) ask();
+  else if (answer() === null) {
+    // Cookies from before we asked everyone, or from a "Yes" that has run out.
+    forget();
+    ask();
+  }
 
   // Which sections of the home page people reach, once each.
   if (area === "site" && "IntersectionObserver" in window) {

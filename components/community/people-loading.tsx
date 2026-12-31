@@ -11,7 +11,7 @@ import { getMergedPalette } from "@/lib/board";
 import { withAlpha } from "@/lib/color";
 import type { PixelCellState } from "@/types/addone";
 
-import { BoardGrid } from "./board-grid";
+import { BoardGrid, SmallGrid } from "./board-grid";
 import { Body } from "./community-ui";
 import { CARD, CARD_AIR } from "./people-cards";
 
@@ -89,6 +89,28 @@ function FriendCardLoading({ note }: { note?: string | null }) {
   );
 }
 
+/** `SmallFriendCard` to come. */
+function SmallCardLoading() {
+  return (
+    <View style={[CARD, { borderRadius: 24 }]}>
+      <View style={{ height: 40, flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginHorizontal: 12, marginTop: 12 }}>
+        <Circle size={34} />
+        <Circle size={40} />
+      </View>
+      <View style={{ marginHorizontal: 8, paddingTop: 10 }}>
+        <Board />
+      </View>
+      <View style={{ gap: 1, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 14 }}>
+        <TextBar bar={11} line={21} width={84} />
+        <TextBar bar={9} line={19} width={68} />
+        <View style={{ paddingTop: 5 }}>
+          <TextBar bar={8} line={17} width={44} />
+        </View>
+      </View>
+    </View>
+  );
+}
+
 /** `MeetCard` to come. */
 function MeetCardLoading({ note }: { note?: string | null }) {
   return (
@@ -140,10 +162,19 @@ export function EveryoneLoading() {
 }
 
 /** Following while it loads. */
-export function FollowingLoading() {
+export function FollowingLoading({ isSmall = false }: { isSmall?: boolean }) {
   return (
     <Loading>
-      {(note) => (
+      {(note) => isSmall ? (
+        <View style={{ gap: 14 }}>
+          <SmallGrid>
+            {[0, 1, 2, 3].map((index) => (
+              <SmallCardLoading key={index} />
+            ))}
+          </SmallGrid>
+          {note ? <Body center>{note}</Body> : null}
+        </View>
+      ) : (
         <BoardGrid>
           <FriendCardLoading note={note} />
           <FriendCardLoading />

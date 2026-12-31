@@ -13,7 +13,7 @@ for (const name of ["friend-color", "cheers"]) {
   const { outputText } = ts.transpileModule(await readFile(path.resolve(`lib/${name}.ts`), "utf8"), { compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 } });
   await writeFile(path.join(dir, `${name}.mjs`), outputText.replace('"@/lib/friend-color"', '"./friend-color.mjs"'));
 }
-const { cheerReason, cheersByTime, cheersOnBoard, cheersToday, hasCheered,  readCheers, timesCheered, whomToCheer, withoutSent, withSent } = await import(pathToFileURL(path.join(dir, "cheers.mjs")).href);
+const { cheerReason, cheersByTime, cheersOnBoard, cheersToday, hasCheered, readCheers, timesCheered, withoutSent, withSent } = await import(pathToFileURL(path.join(dir, "cheers.mjs")).href);
 test.after(() => rm(dir, { force: true, recursive: true }));
 
 const NOW = new Date(2026, 11, 27, 12).getTime();
@@ -28,6 +28,14 @@ test("the server's answer is read, and anything else is no cheers", () => {
   for (const data of [null, undefined, "x", { received: "x", sent: [null] }]) assert.deepEqual(readCheers(data), { available: false, mostADay: 1, received: [], sent: [] });
 });
 
+test("how fast cheers come back: from the server, and a minute's from one that doesn't tell", () => {
+  const sent = [{ back_in: 150, day: "2026-12-27", missing: 2.5, user_id: "u1" }, { back_in: 0, day: "2026-12-27", missing: 0, user_id: "u2" }];
+  const cheers = readCheers({ available: true, back_every: 300, sent });
+  assert.deepEqual([cheers.backEvery, cheers.sent[0].backIn, "backIn" in cheers.sent[1]], [300_000, 750_000, false]);
+  const before = readCheers({ available: true, sent: [{ back_in: 150, day: "2026-12-27", user_id: "u1" }] });
+  assert.deepEqual(["backEvery" in before, before.sent[0].backIn], [false, 150_000]);
+});
+
 test("the number on Home counts everybody who cheered today once, and starts at nothing at midnight", () => {
   // It is noon: 13 hours ago was yesterday.
   const { received } = readCheers({ received: [row("1", "Mia", 1), row("2", "Noah", 2), row("3", "Mia", 3), row("4", "Ines", 13)] });
@@ -39,17 +47,6 @@ test("a board shows its own cheers and those for the person", () => {
   const received = [{ id: "1", boardId: "a" }, { id: "2", boardId: "b" }, { id: "3", boardId: null }];
   assert.deepEqual(cheersOnBoard(received, "a").map((cheer) => cheer.id), ["1", "3"]);
   assert.deepEqual(cheersOnBoard(received, null).map((cheer) => cheer.id), ["3"]);
-});
-
-test("Home names whom to cheer, each person once", () => {
-  const names = (...list) => whomToCheer(list.map(([name, userId = name]) => ({ name, userId })));
-  assert.equal(names(), "");
-  assert.equal(names(["Mia Berg"]), "Mia");
-  assert.equal(names(["Mia Berg"], ["Noah"]), "Mia and Noah");
-  assert.equal(names(["Mia"], ["Noah"], ["Ines"]), "Mia and 2 others");
-  // Two boards of one person, and two people with one first name.
-  assert.equal(names(["Mia", "1"], ["Mia", "1"]), "Mia");
-  assert.equal(names(["Mia Berg", "1"], ["Mia Lind", "2"]), "Mia Berg and Mia Lind");
 });
 
 test("the page goes by calendar day and says what was cheered", () => {
@@ -128,16 +125,4 @@ test("the buttons on a person's card and page are for the board they stand on", 
       assert.match(button, new RegExp(`hasCheered\\([^)]*, ${board.replace(".", "\\.")}\\)`), `${file}: "Cheered" is about the same board`);
     }
   }
-});
-
-test("a week is cheered apart from the days in it", () => {
-  const week = { week: "2026-12-28" };
-  // Reached on Tuesday and cheered then; and a plain check-in on that Monday.
-  const cheers = readCheers({ a_day: null, available: true, sent: [{ board_id: "gym", day: "2026-12-29", times: 2, user_id: "Mia", week: true }, { board_id: "gym", day: "2026-12-28", times: 1, user_id: "Noah", week: false }] });
-  assert.deepEqual([timesCheered(cheers, "Mia", week, "gym"), timesCheered(cheers, "Mia", "2026-12-29", "gym"), hasCheered(cheers, "Mia", "2026-12-31", "gym")], [2, 2, false]);
-  assert.equal(hasCheered(cheers, "Noah", week, "gym"), false);
-  // One more tap: with what the server told, not beside it.
-  const more = withSent(cheers, [{ boardId: "gym", day: "", times: 1, userId: "Mia", ...week }]);
-  assert.deepEqual([more.sent.length, timesCheered(more, "Mia", week, "gym")], [2, 3]);
-  assert.deepEqual(withoutSent(more, cheers, [{ boardId: "gym", day: "", times: 1, userId: "Mia", ...week }]).sent, cheers.sent);
 });

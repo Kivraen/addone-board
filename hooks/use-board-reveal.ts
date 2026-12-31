@@ -8,7 +8,7 @@ import { useFriends } from "@/hooks/use-friends";
 import { getCelebrationPreviewPlaybackMs } from "@/lib/celebration-transitions";
 import { classifyCommunityError } from "@/lib/community/rules";
 import { sanitizeCustomPalette } from "@/lib/device-settings";
-import { showToast } from "@/lib/dialog";
+import { hush, sayProblem } from "@/lib/said";
 import { triggerPrimaryActionFailureHaptic, triggerPrimaryActionSuccessHaptic } from "@/lib/haptics";
 import type { CelebrationTransitionSpeed, CelebrationTransitionStyle, SharedBoard } from "@/types/addone";
 
@@ -21,6 +21,9 @@ export interface BoardRevealPatch {
   transition?: CelebrationTransitionStyle;
   transitionSpeed?: CelebrationTransitionSpeed;
 }
+
+/** Where it is said what became of a change: at its own row. */
+export const revealPlace = (board: SharedBoard, of: keyof BoardRevealPatch, transition?: CelebrationTransitionStyle) => `reveal ${board.id} ${of} ${transition ?? ""}`;
 
 export function useBoardReveal() {
   const { activeDevice } = useDevices();
@@ -40,6 +43,8 @@ export function useBoardReveal() {
 
   const save = useCallback(
     async (board: SharedBoard, patch: BoardRevealPatch) => {
+      const place = revealPlace(board, (Object.keys(patch)[0] as keyof BoardRevealPatch) ?? "enabled", patch.transition);
+      hush(place);
       try {
         await setSharedBoardCelebrationEnabled({ ...patch, deviceId: board.id, membershipId: board.viewerMembershipId });
         triggerPrimaryActionSuccessHaptic();
@@ -48,7 +53,7 @@ export function useBoardReveal() {
         triggerPrimaryActionFailureHaptic();
         const failure = classifyCommunityError(error);
         // set_follow_flash allows 60 changes an hour.
-        showToast(failure.kind === "rate_limited" ? "You changed this too often. Try again in an hour." : failure.title, "error");
+        sayProblem(place, failure.kind === "rate_limited" ? "You changed this too often. Try again in an hour." : failure.title);
         return false;
       }
     },
@@ -84,7 +89,7 @@ export function useBoardReveal() {
       });
     } catch {
       triggerPrimaryActionFailureHaptic();
-      showToast("Saved, but your board didn’t play it. Check that it’s online.", "error");
+      sayProblem(revealPlace(board, "transition", transition), "Saved, but your board didn’t play it. Check that it’s online.");
     }
   }
 

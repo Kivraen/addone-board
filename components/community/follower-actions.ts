@@ -5,8 +5,12 @@ import { useCommunityActions } from "@/hooks/use-community";
 import { useDevices } from "@/hooks/use-devices";
 import { openReportFor } from "@/lib/community/report-target";
 import { BLOCK_COPY, classifyCommunityError, nameWithHandle, removeFollowerCopy } from "@/lib/community/rules";
-import { askFirst, showMenu, showToast } from "@/lib/dialog";
+import { askFirst, showMenu } from "@/lib/dialog";
 import { triggerNavigationHaptic, triggerPrimaryActionFailureHaptic, triggerPrimaryActionSuccessHaptic } from "@/lib/haptics";
+import { sayProblem } from "@/lib/said";
+
+/** Where it is said what became of it. */
+export const followerPlace = (userId: string) => `follower ${userId}`;
 
 export interface ActedOn {
   displayName: string;
@@ -29,7 +33,7 @@ export function useFollowerActions() {
       triggerPrimaryActionSuccessHaptic();
     } catch (error) {
       triggerPrimaryActionFailureHaptic();
-      showToast(classifyCommunityError(error).title, "error");
+      sayProblem(followerPlace(userId), classifyCommunityError(error).title);
     } finally {
       setBusy(null);
     }
@@ -43,7 +47,7 @@ export function useFollowerActions() {
 
   async function blockPerson(person: ActedOn) {
     if (await askFirst({ title: `Block ${nameWithHandle(person.displayName, person.handle)}?`, body: BLOCK_COPY, confirm: "Block", destructive: true })) {
-      await run(person.userId, () => block.mutateAsync(person.userId));
+      await run(person.userId, () => block.mutateAsync({ userId: person.userId }));
     }
   }
 

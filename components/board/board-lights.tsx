@@ -3,6 +3,7 @@ import { View } from "react-native";
 import Svg, { G, Path } from "react-native-svg";
 
 import { BoardPhoto } from "@/components/board/board-photo";
+import { useInSight } from "@/hooks/use-in-sight";
 import { DARK_CELLS, DARK_PALETTE } from "@/lib/board-art/dark-board";
 import type { Frame } from "@/lib/board-art/draw";
 import { BOARD_PHOTO_HEIGHT, BOARD_PHOTO_WIDTH, lightShape } from "@/lib/board-photo";
@@ -13,7 +14,7 @@ export interface BoardLightsProps {
   draw: (now: number) => Frame;
   /** Off: one still picture. */
   moving?: boolean;
-  /** The moment of the still picture. */
+  /** The moment of the still picture. Without it the picture it stopped at stays. */
   still?: number;
   reflection?: boolean;
 }
@@ -38,16 +39,20 @@ function groupLights(frame: Frame) {
 }
 
 /** Only the lights, the size of the board's photo, to lay over a board. */
-export function Lights({ draw, moving = true, still = 0 }: Omit<BoardLightsProps, "reflection">) {
-  const [now, setNow] = useState(() => (moving ? Date.now() : still));
+export function Lights({ draw, moving = true, still }: Omit<BoardLightsProps, "reflection">) {
+  const isInSight = useInSight();
+  const [now, setNow] = useState(() => (moving ? Date.now() : (still ?? Date.now())));
   useEffect(() => {
     if (!moving) {
-      setNow(still);
+      if (still !== undefined) setNow(still);
       return;
     }
+    // Under another page it rests with its last picture.
+    if (!isInSight) return;
+    setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 1000 / FPS);
     return () => clearInterval(timer);
-  }, [moving, still]);
+  }, [isInSight, moving, still]);
   const groups = useMemo(() => groupLights(draw(now)), [draw, now]);
   return (
     <View pointerEvents="none" style={{ aspectRatio: BOARD_PHOTO_WIDTH / BOARD_PHOTO_HEIGHT, width: "100%" }}>

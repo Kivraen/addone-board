@@ -9,15 +9,11 @@ namespace {
 
 using namespace BoardDraw;
 
-// Three lights wide, five high; 15 bits, the first light is the highest.
-const uint16_t kDigits[10] = {0x7b6f, 0x2c97, 0x73e7, 0x72cf, 0x5bc9, 0x79cf, 0x79ef, 0x7292, 0x7bef, 0x7bcf};
 
 constexpr uint32_t kFirstRestMs = 2000;
 constexpr uint8_t kStars = 64;
 constexpr uint8_t kStory = 128;
 constexpr int kDayMinutes = 1440;
-
-bool digitLit(int digit, int row, int col) { return (kDigits[digit] >> (14 - row * 3 - col)) & 1; }
 
 void begin(uint8_t* out) {
   canvas = out;
@@ -104,16 +100,16 @@ void drawClock(int hour, int minute, const uint8_t* color, uint8_t* out) {
 
 void drawNumber(int number, uint32_t ms, const uint8_t* color, uint8_t* out) {
   begin(out);
-  number = low(999, high(0, number));
-  const int count = number > 99 ? 3 : number > 9 ? 2 : 1;
-  const int left = (kDrawCols + 1 - count * 7) / 2;
+  int list[kMaxDigits];
+  int wide = 0;
+  int left = 0;
+  const int count = digits(number, list, wide, left);
   const int shine = static_cast<int>((ms / 160) % 250);
-  for (int i = count - 1; i >= 0; --i, number /= 10) {
+  for (int i = 0; i < count; ++i) {
     for (int row = 0; row < 7; ++row) {
-      for (int col = 0; col < 6; ++col) {
-        // Twice as wide, and the second and fourth line twice as high.
-        if (!digitLit(number % 10, (row * 5 + 3) / 7, col >> 1)) continue;
-        const int x = left + i * 7 + col;
+      for (int col = 0; col < wide; ++col) {
+        if (!digitAt(list[i], wide, row, col)) continue;
+        const int x = left + i * (wide + 1) + col;
         // A soft shade crosses now and then.
         put(row, x, color, 256 - high(0, 144 - size(shine - x - row) * 58));
       }

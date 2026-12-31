@@ -121,7 +121,7 @@ done
 for name in after_checkin_host_tests board_art_vectors; do
   "$CXX" -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
     -I"$FIRMWARE_DIR/src" \
-    "$FIRMWARE_DIR/src/board_draw.cpp" "$FIRMWARE_DIR/src/board_art.cpp" "$FIRMWARE_DIR/src/checkin_animation.cpp" "$FIRMWARE_DIR/src/nudge.cpp" \
+    "$FIRMWARE_DIR/src/board_draw.cpp" "$FIRMWARE_DIR/src/board_art.cpp" "$FIRMWARE_DIR/src/checkin_animation.cpp" "$FIRMWARE_DIR/src/nudge.cpp" "$FIRMWARE_DIR/src/day_log.cpp" \
     "$FIRMWARE_DIR/test/host/$name.cpp" -o "$OUT_DIR/$name"
 done
 

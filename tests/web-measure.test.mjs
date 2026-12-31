@@ -11,8 +11,8 @@ import { setupCsp } from "../web/setup/config.mjs";
 const ID = "G-TEST123456";
 const words = labelsIn(sourcesUnder(["app", "components", "hooks", "lib"].map((name) => new URL(`../${name}`, import.meta.url).pathname)));
 
-// A page as small as the script needs, with the time zone and cookies of one visitor.
-function visit({ area = "app", cookie = "", gpc = false, path = "/", zone = "America/Los_Angeles" } = {}) {
+// A page as small as the script needs, with the time zone and cookies of one visitor, who said "Yes" before unless a test says otherwise.
+function visit({ area = "app", cookie = "addone_measure=yes", gpc = false, path = "/", zone = "America/Los_Angeles" } = {}) {
   const state = { blocked: false, now: 0, refuseCookies: false, refuseDeleting: false };
   const clicks = [];
   const returns = [];
@@ -93,8 +93,8 @@ test("with one, the policy allows hits to Google Analytics, but no script or pic
   assert.throws(() => allowMeasuring("default-src 'self'"), /has no connect-src/);
 });
 
-test("outside the United States nothing loads before Yes, and what waited is sent after it", () => {
-  const page = visit({ zone: "Europe/Berlin" });
+test("nothing is sent and no cookie is set before Yes, and what waited is sent after it", () => {
+  const page = visit({ cookie: "" });
   page.window.addoneMeasure.push(["screen", "/home"]);
   page.press("Check in");
   assert.deepEqual([page.sent().length, page.cookies.size, page.asked.length], [0, 0, 1]);
@@ -105,7 +105,7 @@ test("outside the United States nothing loads before Yes, and what waited is sen
 });
 
 test("No keeps it off, takes Google's cookies away and isn't asked again", () => {
-  const page = visit({ zone: "Europe/Berlin" });
+  const page = visit({ cookie: "" });
   page.cookies.set("_ga", "1");
   page.cookies.set("_ga_TEST123456", "1");
   page.answer("No");
@@ -116,15 +116,24 @@ test("No keeps it off, takes Google's cookies away and isn't asked again", () =>
   assert.deepEqual([next.asked.length, next.sent().length], [0, 0]);
 });
 
-test("in the United States it runs at once, except with Global Privacy Control", () => {
+test("everyone is asked, in the United States too, except with Global Privacy Control", () => {
   const pressed = (options) => {
-    const page = visit(options);
+    const page = visit({ cookie: "", ...options });
     page.press("Check in");
     return [events(page, "press").length, page.asked.length, page.cookies.size];
   };
-  assert.deepEqual(pressed(), [1, 0, 2]);
+  for (const zone of ["America/Los_Angeles", "America/Sao_Paulo", "Europe/Berlin", "Asia/Tokyo", ""]) assert.deepEqual(pressed({ zone }), [0, 1, 0], zone);
   assert.deepEqual(pressed({ gpc: true }), [0, 0, 0]);
-  for (const zone of ["America/Sao_Paulo", "America/Toronto", "Asia/Tokyo", ""]) assert.deepEqual(pressed({ zone }), [0, 1, 0], zone);
+  const page = visit({ cookie: "" });
+  assert.match(page.asked[0].children[0].textContent, /cookies .*Google Analytics/);
+  assert.deepEqual(Array.from(page.asked[0].children[1].children, (button) => button.textContent), ["No", "Yes"]);
+});
+
+test("Google's cookies from before the question are gone while it is open, and the first page still counts after Yes", () => {
+  const page = visit({ area: "site", cookie: "_ga=GA1.1.1.1" });
+  assert.deepEqual([page.asked.length, page.cookies.size, page.sent().length], [1, 0, 0]);
+  page.answer("Yes");
+  assert.equal(events(page, "page_view").length, 1);
 });
 
 test("a No in another tab stops this one, and Global Privacy Control wins over an earlier Yes", () => {
@@ -273,7 +282,7 @@ test("a button that shows a name never sends it, even when the name is one of ou
 });
 
 test("only the time while counting is on counts as time in view", () => {
-  const page = visit({ zone: "Europe/Berlin" });
+  const page = visit({ cookie: "" });
   page.press("Check in");
   page.state.now = 20_000;
   page.answer("Yes");

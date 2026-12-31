@@ -1,5 +1,6 @@
 import { useRouter } from "expo-router";
 import { useState } from "react";
+import { View } from "react-native";
 
 import { BoardPhoto } from "@/components/board/board-photo";
 import { Body, CommunityScreen } from "@/components/community/community-ui";
@@ -73,8 +74,10 @@ export default function StartHabitRoute() {
         }}
         target={target}
       />
-      <Button disabled={!canStart} label="Start" loading={busy} onPress={() => void start()} />
-      <Body tone="quiet">When you have a board, the habit moves onto it with all its days.</Body>
+      <View style={{ gap: 16 }}>
+        <Button disabled={!canStart} label="Start" loading={busy} onPress={() => void start()} />
+        <Body center tone="quiet">When you have a board, the habit moves onto it with all its days.</Body>
+      </View>
     </CommunityScreen>
   );
 }

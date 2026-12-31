@@ -20,6 +20,8 @@ export const theme = {
     statusErrorMuted: "#FF9589",
     /** Something waits for the person, and nothing is lost: a board that is offline. */
     statusWarning: "#FF9F45",
+    /** Something new waits: Update on Home. Not a colour of the board or of a warning. */
+    news: "#3DDBC1",
     overlayScrim: "rgba(0,0,0,0.48)",
     overlayHighlight: "rgba(255,255,255,0.04)",
   },
@@ -44,6 +46,13 @@ export const theme = {
   layout: {
     pagePadding: 24,
     sectionGap: 22,
+    /** From the large title to what comes first, and on a computer from the bar that holds it. */
+    underTitle: 24,
+    underWideTitle: 36,
+    /** Between groups on a page. */
+    groupGap: 32,
+    /** From a page's side to the words on a surface, and to the label above and the note below it. */
+    surfaceInset: 18,
     scrollTop: 18,
     scrollBottom: 32,
     tabScrollBottom: 128,

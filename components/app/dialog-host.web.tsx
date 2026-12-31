@@ -9,7 +9,6 @@ import { withAlpha } from "@/lib/color";
 import { returnFocus } from "@/lib/web-focus.web";
 import { type DialogRequest, dismissButton, settleDialog, useDialogStore } from "@/lib/dialog";
 
-import { ToastHost } from "./toast-host";
 
 const OPEN_MS = 260;
 const CLOSE_MS = 160;
@@ -99,10 +98,5 @@ export function DialogHost() {
     const timer = setTimeout(() => returnFocus(pressed), 50);
     return () => clearTimeout(timer);
   }, [asking]);
-  return (
-    <>
-      {request ? <Overlay key={request.id} request={request} /> : null}
-      <ToastHost />
-    </>
-  );
+  return request ? <Overlay key={request.id} request={request} /> : null;
 }

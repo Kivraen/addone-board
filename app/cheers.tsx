@@ -11,10 +11,12 @@ import { Avatar, Body, Button, CommunityScreen, Notice, SectionLabel } from "@/c
 import { NudgeRow } from "@/components/nudges/nudge-row";
 import { NudgeSymbol } from "@/components/nudges/nudge-symbol";
 import { Press } from "@/components/ui/press";
+import { Swap } from "@/components/ui/swap";
 import { theme } from "@/constants/theme";
 import { useAuth } from "@/hooks/use-auth";
 import { useCheers } from "@/hooks/use-cheers";
 import { useDevices } from "@/hooks/use-devices";
+import { useTold } from "@/hooks/use-nudge-told";
 import { useNudgeHistory, useNudges } from "@/hooks/use-nudges";
 import type { CheersOfPerson } from "@/lib/cheers";
 import { personRoute } from "@/lib/community/links";
@@ -27,11 +29,14 @@ import { failures } from "@/lib/observability";
 function CheerRow({ back, cheer, habit, onCheered }: { /** Offer a cheer in return. */ back: boolean; cheer: CheersOfPerson; /** Which of mine it was for, when I have several. */ habit?: string; onCheered: (cheered: boolean) => void }) {
   const router = useRouter();
   const { reason } = cheer;
+  // Only a problem: that it went out, the button says.
+  const told = useTold();
+  const problem = back && told?.of === cheer.userId && typeof told.cheer === "object" && told.cheer?.isError ? told.cheer.text : null;
   // With large text, or on the narrowest phones, the button goes below.
   const { width } = useWindowDimensions();
   const stacked = useStacked() || (back && width < 350);
   return (
-    <View style={{ minHeight: 72, flexDirection: stacked ? "column" : "row", alignItems: stacked ? "stretch" : "center", gap: 8, paddingVertical: stacked ? 8 : 5 }}>
+    <View style={{ minHeight: 72, flexDirection: stacked ? "column" : "row", alignItems: stacked ? "stretch" : "center", gap: 8, paddingVertical: 10 }}>
       <Press
         {...HOLDS_A_NAME}
         accessibilityHint={cheer.handle ? "Opens their page" : undefined}
@@ -45,7 +50,9 @@ function CheerRow({ back, cheer, habit, onCheered }: { /** Offer a cheer in retu
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text numberOfLines={1} style={{ color: theme.colors.textPrimary, fontSize: 17, lineHeight: 22, fontWeight: "600", letterSpacing: -0.4 }}>{cheer.name}</Text>
           <SentLine habit={habit} symbol={<CheerSymbol on size={13} />}>
-            <Text style={SENT_TEXT}>{reason}</Text>
+            <Swap id={problem ?? "reason"} isWide>
+              <Text style={problem ? [SENT_TEXT, { color: theme.colors.statusErrorMuted }] : SENT_TEXT}>{problem ?? reason}</Text>
+            </Swap>
           </SentLine>
         </View>
       </Press>

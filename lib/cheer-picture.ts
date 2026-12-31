@@ -255,7 +255,7 @@ type Cheer = Pick<ReceivedCheer, "at" | "color" | "day" | "id" | "times" | "user
 /** A cheer for one of my boards plays only there. */
 export const isForBoard = (cheer: Pick<ReceivedCheer, "boardId">, boardId: string | null) => !cheer.boardId || cheer.boardId === boardId;
 
-/** The cheers whose day is lit on this board, with its light: they can play. A week first, the plus lands in its light. */
+/** The cheers whose day is lit on this board, with its light: they can play. A week first. */
 export function landingCheers(cheers: Cheer[], cells: PixelCellState[][], cellOf: (day: string) => { col: number; row: number } | null) {
   return cheers
     .flatMap((cheer) => {
@@ -278,7 +278,8 @@ export function cheerScene(landing: ReturnType<typeof landingCheers>, cells: Pix
   return {
     board: boardDigits(cells),
     friends: comets.map((index) => (isAutomatic ? FRIENDS.indexOf(people[index].color) : index % 4)),
-    kind: people.length <= 4 && landing[0].week ? "plus" : "comet",
+    // A completed week, too. The plus is no longer played; the database can still draw it.
+    kind: "comet",
     lights: comets.map((index) => people[index].light),
     seed,
     tints: isAutomatic ? FRIENDS : [...people.slice(0, 4).map((cheer) => cheer.color), ...FRIENDS.slice(people.length)],

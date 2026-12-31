@@ -26,7 +26,7 @@ type Cell = { col: number; row: number };
 
 const placeOf = ({ col, row }: Cell) => {
   const { x, y } = lightCentre(row, col);
-  return { position: "absolute", left: share(x - LIGHT / 2, BOARD_PHOTO_WIDTH), top: share(y - LIGHT / 2, BOARD_PHOTO_HEIGHT), width: share(LIGHT, BOARD_PHOTO_WIDTH), aspectRatio: 1, borderRadius: 2.5 } as const;
+  return { position: "absolute", left: share(x - LIGHT / 2, BOARD_PHOTO_WIDTH), top: share(y - LIGHT / 2, BOARD_PHOTO_HEIGHT), width: share(LIGHT, BOARD_PHOTO_WIDTH), aspectRatio: 1, borderRadius: "20%" } as const;
 };
 
 const NONE: BoardLight = { colors: [], is: "stopped" };

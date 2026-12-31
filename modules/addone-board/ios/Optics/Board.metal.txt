@@ -47,20 +47,22 @@ float2 photo(float3 p) {
 }
 
 // Words 0...20 contain the day bits and the two independent result flags.
-// The same bits again from 9 up light only the table: the picture over the
-// board covers its lights, and the table keeps theirs.
+// The same bits again from 9 up light only the table: a picture takes the
+// place of the board's lights, and the table keeps theirs.
 // Resolve the palette from the live board, including intentionally black LEDs.
 float3 tint(uint rgb) {
     return float3((rgb>>16)&255u,(rgb>>8)&255u,rgb&255u)/255.0;
 }
-float3 led(int col,int row,constant uint *weeks) {
+// A picture (a celebration, art) has a color of its own for each light, row by row. The word after them says whether there is one.
+float3 led(int col,int row,constant uint *weeks,constant uint *picture) {
     if(col<0 || col>=21 || row<0 || row>7) return 0;
+    if(picture[168]!=0) return tint(picture[row*21+col]);
     uint w=weeks[col];
     if(row==7) return (w&128u) ? tint(weeks[22]) : (w&256u) ? tint(weeks[23]) : float3(0);
     return (w & (1u<<row)) ? tint(weeks[21]) : float3(0);
 }
 
-float3 panel(float3 p, float3 eye, constant uint *weeks, float pulse) {
+float3 panel(float3 p, float3 eye, constant uint *weeks, constant uint *picture, float pulse) {
     // Refract the ray through the 3 mm acrylic to reach the diffuser plane.
     float3 ray=refract(normalize(p-eye),float3(0,-1,0),1.49);
     float3 point=p+ray*((-.263-p.y)/ray.y);
@@ -72,12 +74,12 @@ float3 panel(float3 p, float3 eye, constant uint *weeks, float pulse) {
     float sdf=length(max(q,0.0))+min(max(q.x,q.y),0.0)-.10;
     float edge=max(fwidth(sdf),.005);
     float coverage=1-smoothstep(-edge*.55,edge*.55,sdf);
-    float3 color=led(cell.x,cell.y,weeks);
+    float3 color=led(cell.x,cell.y,weeks,picture);
     float3 halo=0;
     for(int i=-1;i<=1;i++) {
         for(int j=-1;j<=1;j++) {
             float2 delta=local-float2(i,j);
-            halo+=led(cell.x+i,cell.y+j,weeks)*(.22*exp(-5.7*dot(delta,delta)));
+            halo+=led(cell.x+i,cell.y+j,weeks,picture)*(.22*exp(-5.7*dot(delta,delta)));
         }
     }
     if(cell.x<0 || cell.x>=21 || cell.y<0 || cell.y>7) return halo;
@@ -113,6 +115,7 @@ float3 spill(int col,constant uint *weeks) {
 fragment float4 illuminate(Surface in [[stage_in]],constant float4 &state [[buffer(0)]],
                            constant uint *weeks [[buffer(1)]],
                            constant float4 &body [[buffer(2)]],
+                           constant uint *picture [[buffer(3)]],
                            texture2d<float> shell [[texture(0)]],texture2d<float> setPlate [[texture(1)]],
                            texture2d<float> weekly [[texture(2)]],texture2d<float> daily [[texture(3)]]) {
     float3 p=in.point;
@@ -138,7 +141,7 @@ fragment float4 illuminate(Surface in [[stage_in]],constant float4 &state [[buff
             float band = p.x-.48*p.z+.42+.99*state.x-.34*state.y;
             highlight+=.10*length(state.xy)*exp(-9.0*band*band);
             rgb+=highlight*float3(.96,.987,1.0);
-            rgb+=state.z*panel(p,eye,weeks,state.w);
+            rgb+=state.z*panel(p,eye,weeks,picture,state.w);
         }
         if(in.part==2) {
             float x=p.x-.85;

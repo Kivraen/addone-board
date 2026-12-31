@@ -2,16 +2,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { useAuth } from "@/hooks/use-auth";
-import { useDevices } from "@/hooks/use-devices";
+import { useMyBoards } from "@/hooks/use-my-boards";
 import { useMyNudgeColor } from "@/hooks/use-my-color";
 import { addOneQueryKeys } from "@/lib/addone-query-keys";
-import { buildBoardCells, isDayDoneOn, isSimpleBoard } from "@/lib/board";
 import { demoNudgeHistory, demoNudges } from "@/lib/community/demo-nudges";
 import type { ReportReason } from "@/lib/community/types";
 import { arrivesBy, cleanNudge, isOnItsWay, NO_NUDGES, type Nudges, type OpenNudge, type PastNudge, readNudgeHistory, readNudges } from "@/lib/nudges";
 import { optimisticSave } from "@/lib/optimistic-save";
 import { getSupabaseClient } from "@/lib/supabase";
-import type { AddOneDevice } from "@/types/addone";
 
 function client() {
   const supabase = getSupabaseClient();
@@ -22,27 +20,19 @@ function client() {
 /** `sent`; or why not: `words`: the filter refused it; `closed`: today is done meanwhile, or they don't take nudges; `first`: I haven't done mine. */
 export type NudgeAnswer = "sent" | "first" | "words" | "closed";
 
-/** Only who did theirs can nudge: one of my boards is done today, or its week is complete. */
-function didMine(device: AddOneDevice) {
-  // By its date: a board without a weekly goal has its days in other places.
-  if (isDayDoneOn(device, device.logicalToday)) return true;
-  if (isSimpleBoard(device) || device.weeklyTarget <= 0) return false;
-  return buildBoardCells(device).slice(0, 7).filter((row) => row[device.today.weekIndex] === "done").length >= device.weeklyTarget;
-}
-
 /** Who can be nudged today, and who nudged me. Nothing at all while the server has nudges switched off. */
 export function useNudges() {
   const queryClient = useQueryClient();
   const { mode, status, user } = useAuth();
-  const { devices } = useDevices();
+  const mine = useMyBoards();
   const isDemo = mode === "demo";
   const myColor = useMyNudgeColor();
   const key = addOneQueryKeys.nudges(isDemo ? "demo" : user?.id);
 
   const query = useQuery({
-    enabled: isDemo ? devices.length > 0 : mode === "cloud" && status === "signedIn" && Boolean(user),
+    enabled: isDemo ? mine.count > 0 : mode === "cloud" && status === "signedIn" && Boolean(user),
     queryFn: async (): Promise<Nudges> => {
-      if (isDemo) return queryClient.getQueryData<Nudges>(key) ?? demoNudges(devices.find((device) => !didMine(device))?.boardId ?? null);
+      if (isDemo) return queryClient.getQueryData<Nudges>(key) ?? demoNudges(mine.openBoardId);
       const { data, error } = await client().rpc("get_nudges");
       // The server doesn't have them yet.
       if (error?.code === "PGRST202") return NO_NUDGES;
@@ -122,7 +112,7 @@ export function useNudges() {
   });
 
   // My own boards know it before the server does.
-  const canNudge = devices.length > 0 ? devices.some(didMine) : (query.data?.mine ?? true);
+  const canNudge = mine.count > 0 ? mine.didOne : (query.data?.mine ?? true);
 
   return { allow: allow.mutateAsync, canNudge, hideWords: hideWords.mutateAsync, isLoading: query.isLoading, nudges: query.data ?? NO_NUDGES, refresh: query.refetch, report: report.mutateAsync, send: send.mutateAsync };
 }

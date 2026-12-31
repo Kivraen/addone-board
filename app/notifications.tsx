@@ -8,15 +8,16 @@ import { SettingsGroup, SettingsSwitchRow } from "@/components/settings/device-s
 import { Button } from "@/components/ui/button";
 import { GlassCard } from "@/components/ui/glass-card";
 import { Icon } from "@/components/ui/icon";
+import { Said } from "@/components/ui/said";
 import { theme } from "@/constants/theme";
 import { useAuth } from "@/hooks/use-auth";
 import { useCheers } from "@/hooks/use-cheers";
 import { type NotificationChoices, useNotificationChoices } from "@/hooks/use-notifications";
 import { useNudges } from "@/hooks/use-nudges";
 import { plainProblem } from "@/lib/device-command-messages";
-import { showToast } from "@/lib/dialog";
 import { askNotificationPermission, hasNotifications, notificationPermission, type Permission, registerThisPhone } from "@/lib/notifications";
 import { failures } from "@/lib/observability";
+import { hush, NOT_SAVED, sayProblem } from "@/lib/said";
 
 /** iOS has answered late, right after the phone started: the page doesn't wait for it any longer than this. */
 const ANSWER_WITHIN_MS = 3_000;
@@ -58,7 +59,7 @@ export default function NotificationsRoute() {
       if (answer === "allowed") await registerThisPhone();
     } catch (problem) {
       failures.note(problem, "notifications");
-      showToast("Notifications could not be turned on. Try again.", "error");
+      sayProblem("notifications", "Notifications could not be turned on. Try again.");
     } finally {
       setAsking(false);
     }
@@ -66,8 +67,10 @@ export default function NotificationsRoute() {
 
   function change(patch: Partial<NotificationChoices>) {
     if (!choices) return;
+    const place = `notify ${Object.keys(patch)[0]}`;
+    hush(place);
     const { checkins, cheer, followers, nudge, people, restart, week } = { ...choices, ...patch };
-    save({ checkins, cheer, followers, nudge, people, restart, week }).catch(() => showToast("This could not be saved. Check your connection.", "error"));
+    save({ checkins, cheer, followers, nudge, people, restart, week }).catch(() => sayProblem(place, NOT_SAVED));
   }
 
   // Until iOS answers, nothing is said about it, and the choices can be made: they are kept in the account.
@@ -94,11 +97,14 @@ export default function NotificationsRoute() {
               )}
             </GlassCard>
           )}
+          {/* Not in the card: that is gone once iOS allows them, and this phone can still fail to register. */}
+          <Said center gap={32} of="notifications" />
           <SettingsGroup footer={`At most two a week, plus new followers${cheers.available ? " and one a day when somebody cheers you" : ""}${nudges.available ? ". Nudges come when a friend sends one" : ""}.`}>
             <SettingsSwitchRow
               detail="Sunday evening, when one press still completes it."
               disabled={!allowed}
               onChange={(week) => change({ week })}
+              said="notify week"
               title="Your week"
               value={choices.week}
             />
@@ -106,6 +112,7 @@ export default function NotificationsRoute() {
               detail="Sunday morning, when they completed the week."
               disabled={!allowed}
               onChange={(people) => change({ people })}
+              said="notify people"
               title="People you follow"
               value={choices.people}
             />
@@ -113,6 +120,7 @@ export default function NotificationsRoute() {
               detail="When somebody starts to follow you, at most once an hour."
               disabled={!allowed}
               onChange={(followers) => change({ followers })}
+              said="notify followers"
               title="New followers"
               value={choices.followers}
             />
@@ -121,6 +129,7 @@ export default function NotificationsRoute() {
                 detail="When somebody cheers you, once a day."
                 disabled={!allowed}
                 onChange={(cheer) => change({ cheer })}
+                said="notify cheer"
                 title="Cheers"
                 value={choices.cheer}
               />
@@ -130,6 +139,7 @@ export default function NotificationsRoute() {
                 detail="When a friend nudges you, and when somebody you nudged checks in."
                 disabled={!allowed}
                 onChange={(nudge) => change({ nudge })}
+                said="notify nudge"
                 title="Nudges"
                 value={choices.nudge}
               />
@@ -138,6 +148,7 @@ export default function NotificationsRoute() {
               detail="One Monday morning, after two weeks without a day."
               disabled={!allowed}
               onChange={(restart) => change({ restart })}
+              said="notify restart"
               title="A fresh start"
               value={choices.restart}
             />
@@ -147,6 +158,7 @@ export default function NotificationsRoute() {
               detail="Each day that people you follow check in."
               disabled={!allowed}
               onChange={(checkins) => change({ checkins })}
+              said="notify checkins"
               title="Check-ins"
               value={choices.checkins}
             />

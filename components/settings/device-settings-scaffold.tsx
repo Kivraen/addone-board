@@ -8,6 +8,7 @@ import { Appear } from "@/components/ui/appear";
 import { GlassCard } from "@/components/ui/glass-card";
 import { Icon } from "@/components/ui/icon";
 import { Press } from "@/components/ui/press";
+import { Said } from "@/components/ui/said";
 import { Toggle } from "@/components/ui/toggle";
 import { theme } from "@/constants/theme";
 import { useDeviceSettingsDraft } from "@/hooks/use-device-settings-draft";
@@ -23,9 +24,9 @@ import { AddOneDevice } from "@/types/addone";
 
 // iPhone and browsers have the shared bar; Android uses the stack header.
 const hasPageHeader = process.env.EXPO_OS !== "android";
-const GROUP_PADDING = 18;
+const GROUP_PADDING = theme.layout.surfaceInset;
 
-export const SETTINGS_PAGE_GAP = 32;
+export const SETTINGS_PAGE_GAP = theme.layout.groupGap;
 export const SETTINGS_SURFACE_GAP = 18;
 export const SETTINGS_HEADER_GAP = 6;
 export const SETTINGS_FIELD_GAP = 10;
@@ -116,6 +117,7 @@ export function SettingsGroup({ children, footer, title }: { children: ReactNode
 }
 
 export function SettingsRow({
+  accessibilityLabel,
   busy = false,
   destructive = false,
   detail,
@@ -123,10 +125,13 @@ export function SettingsRow({
   leading,
   onPress,
   plain = false,
+  said,
   title,
   trailing,
   value,
 }: {
+  /** Where what stands on the right is no text. */
+  accessibilityLabel?: string;
   busy?: boolean;
   destructive?: boolean;
   /** A line under the title, only when the title does not say enough. */
@@ -138,6 +143,8 @@ export function SettingsRow({
   onPress?: () => void;
   /** Acts on the spot, so it has no arrow. */
   plain?: boolean;
+  /** The place where `say` puts what became of a tap on it. */
+  said?: string;
   title: string;
   trailing?: ReactNode;
   /** What it is set to now, on the right. */
@@ -152,6 +159,7 @@ export function SettingsRow({
       <View style={{ flexGrow: 1, flexShrink: detail || !value || keepsValue ? 1 : 0, gap: 2, maxWidth: "100%" }}>
         <Text style={{ color: destructive ? theme.colors.statusErrorMuted : theme.colors.textPrimary, fontSize: 17, lineHeight: 22, letterSpacing: -0.35 }}>{title}</Text>
         {detail ? <SettingsNote>{detail}</SettingsNote> : null}
+        {said ? <Said gap={2} of={said} /> : null}
       </View>
       {value || trailing || busy || opens ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: value && !keepsValue ? 1 : 0, maxWidth: "62%" }}>
@@ -172,14 +180,14 @@ export function SettingsRow({
   );
   if (!onPress) return body;
   return (
-    <Press {...(holdsName ? HOLDS_A_NAME : null)} accessibilityRole="button" onPress={onPress}>
+    <Press {...(holdsName ? HOLDS_A_NAME : null)} accessibilityLabel={accessibilityLabel} accessibilityRole="button" onPress={onPress}>
       {body}
     </Press>
   );
 }
 
-export function SettingsSwitchRow({ detail, disabled, onChange, title, value }: { detail?: string; disabled?: boolean; onChange: (value: boolean) => void; title: string; value: boolean }) {
-  return <SettingsRow detail={detail} title={title} trailing={<Toggle disabled={disabled} label={title} onChange={onChange} value={value} />} />;
+export function SettingsSwitchRow({ accessibilityLabel, detail, disabled, onChange, said, title, value }: { /** Where the title alone doesn't say of what. */ accessibilityLabel?: string; detail?: string; disabled?: boolean; onChange: (value: boolean) => void; /** As in `SettingsRow`. */ said?: string; title: string; value: boolean }) {
+  return <SettingsRow detail={detail} said={said} title={title} trailing={<Toggle disabled={disabled} label={accessibilityLabel ?? title} onChange={onChange} value={value} />} />;
 }
 
 /** One of a few: the check mark on the left shows which. */
@@ -320,7 +328,7 @@ export function DeviceSettingsScaffold({
           {...(wide ? WIDE_PAGE : null)}
           safeAreaEdges={["top", "left", "right", "bottom"]}
         >
-          {wide ? <View style={{ paddingTop: 20 }}>{content}</View> : content}
+          {content}
         </ScreenScrollView>
       </>
     );

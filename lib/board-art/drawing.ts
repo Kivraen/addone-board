@@ -6,9 +6,9 @@ import { decodePiece } from "./pictures";
 export interface Drawing {
   id: string;
   name: string;
-  /** Row by row, one hex digit a light: its place in DRAWING_COLORS. */
+  /** Row by row, one hex digit a light: its place among the drawing's colors. */
   lights: string;
-  /** Its own 16 colors, if somebody adjusted any. */
+  /** Its 16 colors, if any is not the standard one. */
   colors?: readonly string[];
   /** Read back from a board, not drawn or changed in this app. */
   fromBoard?: true;
@@ -24,12 +24,37 @@ export const DRAWING_COLOR_NAMES = [
   "Purple", "Violet", "Blue", "Light blue", "Turquoise", "Green", "Dark green", "Brown",
 ] as const;
 
-/** Changes one color for every light drawn in it. The first one always stays off. */
-export function adjustColor(colors: readonly string[], index: number, hex: string): readonly string[] {
-  const wanted = hex.toUpperCase();
-  if (index === 0 || colors[index] === wanted || !/^#[0-9A-F]{6}$/.test(wanted)) return colors;
-  return colors.map((color, at) => (at === index ? wanted : color));
+/** How many own colors are kept to pick from, the newest first. */
+export const OWN_COLORS = 7;
+/** The colors somebody made, without the standard ones and without doubles. */
+export function ownColors(...from: (readonly string[] | undefined)[]): string[] {
+  const standard = new Set<string>(DRAWING_COLORS);
+  return [...new Set(from.flatMap((colors) => colors ?? []))].filter((color) => !standard.has(color)).slice(0, OWN_COLORS);
 }
+
+/** Changes one color for every light drawn in it. */
+export const swapColor = (colors: readonly string[], from: string, to: string): readonly string[] => colors.map((color, at) => (at > 0 && color === from ? to : color));
+
+/** Lights of one color share its first place, also after another color was made into it: Fill sees one area, and the other place is free again. */
+export const joinColors = (lights: string, colors: readonly string[]) => [...lights].map((light) => colors.indexOf(colors[Number.parseInt(light, 16)]).toString(16)).join("");
+
+/**
+ * The place of a color among the 16 a board's picture has room for. A color that has none yet takes one
+ * that no light uses. Null when all 15 are in use.
+ */
+export function placeColor(colors: readonly string[], lights: string, color: string): { colors: readonly string[]; index: number } | null {
+  const found = colors.indexOf(color);
+  if (found >= 0) return { colors, index: found };
+  const used = new Set(lights);
+  const free = colors.map((_, at) => at).filter((at) => at > 0 && !used.has(at.toString(16)));
+  const home = free.find((at) => DRAWING_COLORS[at] === color);
+  const index = home ?? free[free.length - 1];
+  return index === undefined ? null : { colors: colors.map((one, at) => (at === index ? color : one)), index };
+}
+
+/** Whether two drawings look the same, wherever their colors are kept. */
+export const looksSame = (one: { colors: readonly string[]; lights: string }, other: { colors: readonly string[]; lights: string }) =>
+  [...one.lights].every((light, at) => one.colors[Number.parseInt(light, 16)] === other.colors[Number.parseInt(other.lights[at], 16)]);
 export const sameColors = (one: readonly string[], other: readonly string[]) => one.every((color, at) => color === other[at]);
 
 const COLS = 21;

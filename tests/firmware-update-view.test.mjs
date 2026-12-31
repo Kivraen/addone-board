@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { automaticUpdatesNote, firmwareView, UPDATE_STEPS } from "../lib/firmware-update-view.ts";
+import { automaticUpdatesNote, canInstallNow, firmwareView, UPDATE_STEPS } from "../lib/firmware-update-view.ts";
 
 const NOW = Date.parse("2026-12-27T12:00:00Z");
 const ago = (minutes) => new Date(NOW - minutes * 60_000).toISOString();
@@ -15,6 +15,17 @@ test("a waiting update can be installed, unless something is in the way", () => 
   assert.deepEqual([ready.phase, ready.installed, ready.next, ready.action], ["ready", "2.2.1", "2.2.2", "Install"]);
   const locked = view(offered, { locked: "The board is offline." });
   assert.deepEqual([locked.phase, locked.action, locked.body], ["ready", null, "The board is offline."]);
+});
+
+test("Home's Update button is there only while a tap on Install would work", () => {
+  const can = (changes, rest = {}) => canInstallNow({ installed: "2.2.1", isLive: true, now: NOW, summary: changes && summary(changes), ...rest });
+  assert.equal(can(offered), true);
+  assert.equal(can({ ...offered, currentState: "failed_download" }), true);
+  assert.equal(can(null), false);
+  assert.equal(can({}), false);
+  assert.equal(can(offered, { locked: "The board is offline." }), false);
+  assert.equal(can({ availabilityReason: "in_progress_recheck", currentState: "downloading", lastReportedAt: ago(1) }), false);
+  assert.equal(can(offered, { installed: "2.2.2" }), false, "it installed the update by itself since the last look");
 });
 
 test("after a failed check nothing can be installed, and a running update stays on screen", () => {

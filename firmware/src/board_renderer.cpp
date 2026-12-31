@@ -3,6 +3,7 @@
 #include <ArduinoJson.h>
 #include <stdlib.h>
 
+#include "board_draw.h"
 #include "config.h"
 #include "led_reboot_guard.h"
 
@@ -163,41 +164,40 @@ void BoardRenderer::clearFrame_(BoardFrame& frame) {
 }
 
 void BoardRenderer::begin() {
-  FastLED.addLeds<NEOPIXEL, Config::kLedPin>(leds_, kTotalLeds);
-  FastLED.setDither(BINARY_DITHER);
+  FastLED.addLeds<NEOPIXEL, Config::kLedPin>(shown_, kTotalLeds);
+  FastLED.setDither(DISABLE_DITHER);
   FastLED.setMaxPowerInVoltsAndMilliamps(static_cast<uint8_t>(Config::kLedVoltageMv / 1000),
                                          Config::kLedCurrentLimitMa);
-  FastLED.setBrightness(min<uint8_t>(Config::kDefaultBrightness, Config::kSafeMaxBrightness));
-  clear_();
+  FastLED.setBrightness(255);  // show_() has already worked it in
   FastLED.show();
 }
 
-void BoardRenderer::show_() {
-  if (!LedRebootGuard::isDark()) FastLED.show();
+void BoardRenderer::show_(uint8_t brightness) {
+  if (LedRebootGuard::isDark()) return;
+  for (uint16_t i = 0; i < kTotalLeds; ++i) BoardDraw::led(leds_[i].raw, brightness, shown_[i].raw);
+  FastLED.show();
 }
 
 void BoardRenderer::playStartupAnimation(uint8_t brightness) {
   clear_();
-  FastLED.setBrightness(brightness);
-  show_();
+  show_(brightness);
 
   for (uint8_t index = 0; index < 4; ++index) {
     const RecoveryPixel& pixel = kStartupCheckPixels[index];
     setPixel_(pixel.row, pixel.col, kStartupCheckColors[index]);
-    show_();
+    show_(brightness);
     delay(kStartupPixelDelayMs);
   }
 
   delay(kStartupHoldMs);
 
   for (int level = static_cast<int>(brightness); level >= 0; level -= kStartupFadeStep) {
-    FastLED.setBrightness(static_cast<uint8_t>(level));
-    show_();
+    show_(static_cast<uint8_t>(level));
     delay(kStartupFadeDelayMs);
   }
 
   clear_();
-  show_();
+  show_(0);
 }
 
 void BoardRenderer::clear_() {
@@ -324,8 +324,7 @@ void BoardRenderer::renderResetHoldState(ResetHoldVisualStage stage, uint8_t bri
     setPixel_(centerRow, centerCol, pulseColor(kRecoveryCenterColor, 132, 255));
   }
 
-  FastLED.setBrightness(brightness);
-  show_();
+  show_(brightness);
 }
 
 void BoardRenderer::renderQaPattern(QaLedPattern pattern, uint8_t brightness, unsigned long elapsedMs) {
@@ -358,8 +357,7 @@ void BoardRenderer::renderQaPattern(QaLedPattern pattern, uint8_t brightness, un
       break;
   }
 
-  FastLED.setBrightness(brightness);
-  show_();
+  show_(brightness);
 }
 
 void BoardRenderer::paintLayout_(const uint8_t cells[BoardLayout::kRows][BoardLayout::kCols],
@@ -525,8 +523,7 @@ void BoardRenderer::renderFrame(const BoardFrame& frame, uint8_t brightness) {
     }
   }
 
-  FastLED.setBrightness(brightness);
-  show_();
+  show_(brightness);
 }
 
 void BoardRenderer::render(const HabitTracker& tracker, const DeviceSettingsState& settings, const tm* localNow, uint8_t brightness) {
@@ -598,8 +595,7 @@ void BoardRenderer::renderRecoveryState(RecoveryVisualStage stage, uint8_t brigh
 
   setPixel_(centerRow, centerCol, centerColor);
 
-  FastLED.setBrightness(brightness);
-  show_();
+  show_(brightness);
 }
 
 void BoardRenderer::renderPairingState(PairingCore::Display display,
@@ -656,8 +652,7 @@ void BoardRenderer::renderPairingState(PairingCore::Display display,
     default:
       break;
   }
-  FastLED.setBrightness(brightness);
-  show_();
+  show_(brightness);
 }
 
 void BoardRenderer::renderOnboardingHoldState(bool wifiConnected, uint8_t brightness) {
@@ -667,8 +662,7 @@ void BoardRenderer::renderOnboardingHoldState(bool wifiConnected, uint8_t bright
     setPixel_(pixel.row, pixel.col, kOnboardingLogoColor);
   }
 
-  FastLED.setBrightness(brightness);
-  show_();
+  show_(brightness);
 }
 
 void BoardRenderer::renderTimeErrorState(bool apRunning, bool wifiConnected, uint8_t brightness) {
@@ -689,8 +683,7 @@ void BoardRenderer::renderTimeErrorState(bool apRunning, bool wifiConnected, uin
     setPixel_(6, 4, kWifiReadyColor);
   }
 
-  FastLED.setBrightness(brightness);
-  show_();
+  show_(brightness);
 }
 
 void BoardRenderer::setPixel_(uint8_t row, uint8_t col, const CRGB& color) {

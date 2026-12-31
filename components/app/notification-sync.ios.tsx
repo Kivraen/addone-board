@@ -15,7 +15,8 @@ import { addOneQueryKeys } from "@/lib/addone-query-keys";
 import { hasOwnDays } from "@/lib/app-habit";
 import { personRoute } from "@/lib/community/links";
 import { byCheckIn } from "@/lib/community/today";
-import { askFirst, showDialog, showToast } from "@/lib/dialog";
+import { announce } from "@/lib/announce";
+import { showDialog } from "@/lib/dialog";
 import { triggerPrimaryActionSuccessHaptic } from "@/lib/haptics";
 import { readTap, shouldAsk, showsWhileOpen } from "@/lib/notification-rules";
 import { askNotificationPermission, notificationPermission, registerThisPhone } from "@/lib/notifications";
@@ -130,7 +131,7 @@ export function NotificationSync() {
   const handled = useRef<string | null>(null);
   const [person, setPerson] = useState<{ id: string; tap: string } | null>(null);
   const personOpened = useCallback(() => setPerson(null), []);
-  const [tapped, setTapped] = useState<{ cheer: string[]; days: string[]; now: boolean; title: string | null } | null>(null);
+  const [tapped, setTapped] = useState<{ cheer: string[]; days: string[] } | null>(null);
   useEffect(() => {
     // Until the terms are checked, the app shows its start screen and has no pages to open.
     if (!response || status === "loading" || (ready && legalAcceptanceStatus === "checking")) return;
@@ -157,7 +158,7 @@ export function NotificationSync() {
     }
     router.navigate("/friends");
     setPerson(tap.person ? { id: tap.person, tap: id } : null);
-    if (tap.now || tap.ask) setTapped({ ...tap, title: response.notification.request.content.title });
+    if (tap.now) setTapped(tap);
   }, [legalAcceptanceStatus, readNudges, ready, response, router, status]);
 
   // People is open. The cheer itself waits until the app knows whether cheers are on; without an answer it is tried.
@@ -165,27 +166,21 @@ export function NotificationSync() {
     if (!tapped || cheersLoading) return;
     setTapped(null);
     if (!cheersOn && !cheersError) {
-      if (tapped.now) showToast("Cheers are paused right now.");
+      showDialog("Cheers are paused right now");
       return;
     }
-    const cheer = async () => {
+    void (async () => {
       try {
         const sent = (await sendCheer({ days: tapped.days, userIds: tapped.cheer })) ?? 0;
         if (sent > 0) triggerPrimaryActionSuccessHaptic();
-        showToast(sent > 1 ? `${sent} cheers sent` : sent === 1 ? "Cheer sent" : "This can’t be cheered right now");
+        // The line under their board says it.
+        if (sent > 0) announce(sent > 1 ? `${sent} cheers sent` : "Cheer sent");
+        else showDialog("This can’t be cheered right now");
       } catch (error) {
         failures.note(error, "cheers");
-        showToast("The cheer could not be sent. Check your connection.", "error");
+        showDialog("The cheer wasn’t sent", "Check your connection and try again.");
       }
-    };
-    if (tapped.now) void cheer();
-    else {
-      void askFirst({
-        body: tapped.cheer.length > 1 ? "A cheer plays on their boards for a few seconds." : "A cheer plays on their board for a few seconds.",
-        confirm: "Cheer",
-        title: tapped.title ?? "They completed the week",
-      }).then((yes) => (yes ? cheer() : undefined));
-    }
+    })();
   }, [cheersError, cheersLoading, cheersOn, sendCheer, tapped]);
 
   const hasDays = devices.some(hasOwnDays);

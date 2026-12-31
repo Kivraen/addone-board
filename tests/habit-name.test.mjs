@@ -57,3 +57,11 @@ test("very wide words keep all characters without a one-letter last line", () =>
   assert.ok(lines.every((line) => line.length >= 10));
   assert.ok(layout.fontSize >= 25);
 });
+
+test("large text keeps the longest word of a name whole", () => {
+  const measure = (lines, size) => lines.map((line) => line.length * size * 0.6);
+  const { fontSize, text } = homeText("Morning exercise", 350, 3, true, measure);
+  assert.equal(text, "Morning exercise");
+  assert.ok("exercise".length * fontSize * 3 * 0.6 <= 350);
+  assert.equal(homeText("Go run", 350, 1.4, true, measure).fontSize, 40);
+});

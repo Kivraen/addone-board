@@ -44,9 +44,9 @@ export const WIDE_BAR_HEIGHT = 48;
 
 const FADES_OVER = 22;
 
-function SmallTitle({ shown, title }: { shown: boolean; title: string }) {
+function SmallTitle({ atOnce, shown, title }: { atOnce?: boolean; shown: boolean; title: string }) {
   return (
-    <Shows on={shown}>
+    <Shows atOnce={atOnce} on={shown}>
       {/* The page has the same words as its heading. */}
       <View accessibilityElementsHidden aria-hidden importantForAccessibility="no-hide-descendants">
         <Text maxFontSizeMultiplier={1.3} numberOfLines={1} style={{ color: theme.colors.textPrimary, fontSize: 17, lineHeight: 22, fontWeight: "600", letterSpacing: -0.35, textAlign: "center" }}>
@@ -146,13 +146,16 @@ function DrawnAction({ action }: { action: PageBarAction }) {
 export function DrawnPageBar({ bar, inset, maxWidth, titleShown, top }: { bar: PageBar; /** The page's own sides. */ inset: number; maxWidth: number; titleShown: boolean; top: number }) {
   const wide = isWideWebLayout(useWindowDimensions().width);
   const { action, center, closes, hidden, onBack, title } = bar;
+  // Opened from the Home Screen, a browser's page begins under the status bar.
+  const { top: statusBar } = useSafeAreaInsets();
   if (hidden) return null;
   const height = wide ? WIDE_BAR_HEIGHT : BAR_HEIGHT;
   const base = theme.colors.bgBase;
-  const solid = (top + height) / (top + height + FADES_OVER);
+  const end = statusBar + top + height;
+  const solid = end / (end + FADES_OVER);
   return (
     // It takes every tap on its height: what lies under it can't be seen.
-    <View style={{ position: "absolute", top: 0, left: 0, right: 0, zIndex: 10, paddingHorizontal: inset, paddingTop: top }}>
+    <View style={{ position: "absolute", top: 0, left: 0, right: 0, zIndex: 10, paddingHorizontal: inset, paddingTop: statusBar + top }}>
       <LinearGradient
         colors={[base, withAlpha(base, 0.94), withAlpha(base, 0)]}
         locations={[0, solid, 1]}
@@ -176,11 +179,11 @@ export function DrawnPageBar({ bar, inset, maxWidth, titleShown, top }: { bar: P
 }
 
 /** What scrolls under a bar gets dark towards the screen's top, so that the bar can be read over lights too. */
-export function TopEdge({ height, on, top = 0 }: { /** Of the bar, with the status bar. */ height: number; on: boolean; top?: number }) {
+export function TopEdge({ atOnce, height, on, top = 0 }: { atOnce?: boolean; /** Of the bar, with the status bar. */ height: number; on: boolean; top?: number }) {
   const base = theme.colors.bgBase;
   const full = height + FADES_OVER;
   return (
-    <Shows on={on} style={{ position: "absolute", top, left: 0, right: 0, height: full }}>
+    <Shows atOnce={atOnce} on={on} style={{ position: "absolute", top, left: 0, right: 0, height: full }}>
       <LinearGradient colors={[base, withAlpha(base, 0.88), withAlpha(base, 0)]} locations={[0, (height - BAR_HEIGHT / 4) / full, 1]} style={{ flex: 1 }} />
     </Shows>
   );
@@ -201,16 +204,16 @@ export interface TabTop {
 }
 
 /** The top of a page that has a tab of its own. Its large title is part of the page, on the same line. */
-export function TabTopBar({ scrolled, titleShown, top: { action, title } }: { scrolled: boolean; titleShown: boolean; top: TabTop }) {
+export function TabTopBar({ atOnce, puts, scrolled, titleShown, top: { action, title } }: { /** The page was put there, not scrolled. */ atOnce: boolean; /** Counts that: drawn anew, title and edge are right in the page's first picture. */ puts: number; scrolled: boolean; titleShown: boolean; top: TabTop }) {
   const { top: statusBar } = useSafeAreaInsets();
   const row = useTabRow();
   return (
     <View pointerEvents={scrolled ? "auto" : "box-none"} style={{ position: "absolute", top: 0, left: 0, right: 0, zIndex: 10, paddingHorizontal: theme.layout.pagePadding, paddingTop: TAB_TOP }}>
-      <TopEdge height={statusBar + TAB_TOP + row} on={scrolled} top={-statusBar} />
+      <TopEdge key={`edge ${puts}`} atOnce={atOnce} height={statusBar + TAB_TOP + row} on={scrolled} top={-statusBar} />
       <View pointerEvents="box-none" style={{ width: "100%", maxWidth: 520, alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 12, minHeight: row }}>
         {/* On the left, where the large one was: a button with a word leaves no room in the middle. */}
         <View pointerEvents="none" style={{ flex: 1, minWidth: 0, alignItems: "flex-start" }}>
-          <SmallTitle shown={titleShown} title={title} />
+          <SmallTitle key={`title ${puts}`} atOnce={atOnce} shown={titleShown} title={title} />
         </View>
         {action}
       </View>

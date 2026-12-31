@@ -134,11 +134,11 @@ export function historySaveProblem(error: unknown, { isStartSaved }: { isStartSa
 /** Whether it failed for want of a connection: then the next answer from AddOne shows what really happened. */
 export const isLostConnection = (error: unknown) => problemKind(error) === "no-connection";
 
-/** What Home says when a check-in fails. It may have reached the board, unless the board was offline. */
-export function checkInProblem(error: unknown) {
+/** What Home says when a check-in or its Undo fails. It may have reached the board, unless the board was offline. */
+export function checkInProblem(error: unknown, { isUndo = false } = {}) {
   switch (problemKind(error)) {
     case "no-connection":
-      return "No connection. Your check-in may not have been saved.";
+      return isUndo ? "No connection. Today may still be checked in." : "No connection. Your check-in may not have been saved.";
     case "board-offline":
       return "Your board is offline. You can still press its button.";
     case "no-answer":

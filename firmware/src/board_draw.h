@@ -41,4 +41,19 @@ void place(int row, int col, const uint8_t* color, int level);
 void blend(const uint8_t* x, const uint8_t* y, int p, uint8_t* out);
 void putMix(int row, int col, const uint8_t* x, const uint8_t* y, int p, int level);
 
+// What a light gets for a color at the board's brightness (0 to 255; the board has 2 to 40), as steps of
+// the LED itself. Down there a light has only a few steps, and a color rounded to them can become
+// another one: at level 2 a fading orange turned red and yellow. So the strongest channel is as before,
+// the other two are rounded to fit it, and the lowest step is left out for a color it can't show.
+// Everything the board shows goes through here (BoardRenderer::show_), so effects just draw.
+void led(const uint8_t* color, uint8_t brightness, uint8_t* out);
+
+// A number as large as fits, seven lights high: up to three digits six wide, four of them four, five of
+// them three. The digits go from left to right; returns how many there are.
+int digits(int number, int* list, int& wide, int& left);
+// Whether a digit three lights wide and five high has a light here; digitAt is the same at a size of digits().
+bool digitLit(int digit, int row, int col);
+bool digitAt(int digit, int wide, int row, int col);
+constexpr int kMaxDigits = 5;
+
 }  // namespace BoardDraw

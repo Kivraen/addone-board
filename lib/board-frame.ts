@@ -44,3 +44,8 @@ export function boardFrame(
     todayIndex,
   ];
 }
+
+/** A picture for Metal: one color for each of the 168 lights, row by row. */
+export function pictureFrame(frame: ArrayLike<number>) {
+  return Array.from({ length: 168 }, (_, light) => (frame[light * 3] << 16) | (frame[light * 3 + 1] << 8) | frame[light * 3 + 2]);
+}

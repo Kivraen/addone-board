@@ -19,7 +19,7 @@ export function ChoiceCard({ detail, onPress, picture, title, value }: { detail:
         <View style={{ alignItems: "center", flexDirection: "row", gap: 14 }}>
           <View style={{ flex: 1, gap: 3 }}>
             <Text style={{ color: c.textSecondary, fontSize: 15, lineHeight: 20, letterSpacing: -0.15 }}>{title}</Text>
-            <Text numberOfLines={1} style={{ color: c.textPrimary, fontSize: 21, lineHeight: 26, fontWeight: "600", letterSpacing: -0.45 }}>
+            <Text adjustsFontSizeToFit minimumFontScale={0.7} numberOfLines={1} style={{ color: c.textPrimary, fontSize: 21, lineHeight: 26, fontWeight: "600", letterSpacing: -0.45 }}>
               {value}
             </Text>
             <Text style={{ color: c.textTertiary, fontSize: 14, lineHeight: 19, letterSpacing: -0.05 }}>{detail}</Text>

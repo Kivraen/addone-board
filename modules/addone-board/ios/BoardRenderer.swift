@@ -56,7 +56,7 @@ final class BoardRenderer: NSObject {
         ])
     }
 
-    func draw(pose: SIMD2<Float>, brightness: Float, pulse: Float, weeks: [UInt32], caseColor: SIMD3<Float>?) {
+    func draw(pose: SIMD2<Float>, brightness: Float, pulse: Float, weeks: [UInt32], picture: [UInt32], caseColor: SIMD3<Float>?) {
         guard let view, view.bounds.width>0, view.bounds.height>0,
               let command = queue.makeCommandBuffer(), let pass = view.currentRenderPassDescriptor,
               let frame = view.currentDrawable, let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { return }
@@ -68,6 +68,9 @@ final class BoardRenderer: NSObject {
         encoder.setFragmentBytes(&state,length: 16,index: 0)
         weeks.withUnsafeBytes { bytes in
             encoder.setFragmentBytes(bytes.baseAddress!,length: bytes.count,index: 1)
+        }
+        picture.withUnsafeBytes { bytes in
+            encoder.setFragmentBytes(bytes.baseAddress!,length: bytes.count,index: 3)
         }
         // Chalk is the speckled white case. Plain is the same case without its color, for any other one.
         var body = caseColor.map { SIMD4<Float>($0, 1) } ?? .zero

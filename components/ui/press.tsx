@@ -12,6 +12,8 @@ const DOWN = {
   none: { opacity: 1, scale: 1 },
   /** Rows, texts and bare icons. */
   dim: { opacity: 0.55, scale: 1 },
+  /** Rows that can be held and moved: what comes next is the row in the hand, in full light. */
+  touch: { opacity: 0.85, scale: 1 },
   /** Buttons with a surface of their own. */
   push: { opacity: 0.86, scale: 0.96 },
   /** Wide surfaces, which would move too far with the scale of a button. */

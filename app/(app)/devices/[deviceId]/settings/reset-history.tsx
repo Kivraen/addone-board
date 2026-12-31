@@ -12,7 +12,8 @@ import { plainProblem } from "@/lib/device-command-messages";
 import { resolveBoardMode } from "@/lib/board";
 import { boardSupportsModes } from "@/lib/board-recipe";
 import { deviceSettingsPath } from "@/lib/device-routes";
-import { askFirst, showToast } from "@/lib/dialog";
+import { announce } from "@/lib/announce";
+import { askFirst } from "@/lib/dialog";
 import { showProblem } from "@/lib/problem-dialog";
 import { normalizeHabitNameForSave, normalizeMinimumGoalForSave } from "@/lib/habit-details";
 import type { BoardMode } from "@/types/addone";
@@ -65,7 +66,7 @@ export default function ResetHistoryRoute() {
         weeklyTarget,
       });
 
-      showToast("New habit started");
+      announce("New habit started");
       router.replace("/");
     } catch (error) {
       showProblem(

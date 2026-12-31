@@ -2,7 +2,7 @@
 
 import { type Href, Stack, useRouter } from "expo-router";
 import { useMemo, useState } from "react";
-import { Pressable, Text, useWindowDimensions, View } from "react-native";
+import { Text, useWindowDimensions, View } from "react-native";
 import DragList, { type DragListRenderItemInfo } from "react-native-draglist";
 
 import { Lights } from "@/components/board/small-boards";
@@ -10,7 +10,8 @@ import { LoadingCard, StateCard } from "@/components/community/community-ui";
 import { ScreenView } from "@/components/layout/screen-frame";
 import { SettingsDivider, SettingsNote } from "@/components/settings/device-settings-scaffold";
 import { Button } from "@/components/ui/button";
-import { Icon, type IconName } from "@/components/ui/icon";
+import { Icon } from "@/components/ui/icon";
+import { MoveHandle } from "@/components/ui/move-handle";
 import { Press } from "@/components/ui/press";
 import { theme } from "@/constants/theme";
 import { useBoardToday } from "@/hooks/use-board-today";
@@ -25,21 +26,6 @@ import { BOARD_CAP_MESSAGE, boardLabels, boardOrderKey, canAddOwnedBoard, ownedB
 import { isWideWebLayout, WIDE_PAGE } from "@/lib/web-layout";
 import { useBoardOrder } from "@/store/board-order";
 import type { AddOneDevice } from "@/types/addone";
-
-function MoveButton({ disabled, icon, label, onPress }: { disabled: boolean; icon: IconName; label: string; onPress: () => void }) {
-  return (
-    <Press
-      accessibilityLabel={label}
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={{ alignItems: "center", justifyContent: "center", width: 44, height: 44, opacity: disabled ? 0.3 : 1 }}
-    >
-      <Icon color={theme.colors.textSecondary} name={icon} size={18} />
-    </Press>
-  );
-}
 
 function BoardRow({
   arranging,
@@ -88,29 +74,7 @@ function BoardRow({
           </View>
           <Lights cells={cells} palette={palette} />
         </Press>
-        {arranging && process.env.EXPO_OS === "web" ? (
-          // Browsers: the drag list does not follow a mouse, and buttons work from a keyboard.
-          <View>
-            <MoveButton disabled={index === 0} icon="chevronUp" label={`Move ${label} up`} onPress={() => onMove(index, index - 1)} />
-            <MoveButton disabled={index === total - 1} icon="chevronDown" label={`Move ${label} down`} onPress={() => onMove(index, index + 1)} />
-          </View>
-        ) : arranging ? (
-          <Pressable
-            accessibilityActions={[{ name: "increment", label: "Move up" }, { name: "decrement", label: "Move down" }]}
-            accessibilityLabel={`Move ${label}`}
-            accessibilityRole="adjustable"
-            accessibilityValue={{ text: `${index + 1} of ${total}` }}
-            onAccessibilityAction={(event) => {
-              const to = event.nativeEvent.actionName === "increment" ? index - 1 : index + 1;
-              if (to >= 0 && to < total) onMove(index, to);
-            }}
-            onPressIn={onDragStart}
-            onPressOut={onDragEnd}
-            style={{ alignItems: "center", justifyContent: "center", width: 44, height: 44 }}
-          >
-            <Icon color={theme.colors.textSecondary} name="drag" size={18} />
-          </Pressable>
-        ) : null}
+        {arranging ? <MoveHandle index={index} label={label} onDragEnd={onDragEnd} onDragStart={onDragStart} onMove={onMove} total={total} /> : null}
       </View>
     </View>
   );

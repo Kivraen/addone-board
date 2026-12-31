@@ -55,13 +55,13 @@ Outcome tryVersion(Reaches reaches, bool loopRuns = true, bool wifi = true) {
   bool accepted = false;
   uint32_t rejoins = 0;
   uint32_t heardAt = 0;
-  silent.rejoin(false, true, true, 0, 0);
+  silent.rejoin(false, true, true, 0, 0, 0);
   for (uint32_t now = 0; now <= 2 * kHour; now += kSecond) {
     if (wifi && !accepted && retry.due(now)) {
       accepted = reaches(now, rejoins);
       if (accepted) heardAt = now; else retry.failed(now, 0);
     }
-    if (silent.rejoin(wifi, true, true, now, now - heardAt)) ++rejoins;
+    if (silent.rejoin(wifi, true, true, now, now - heardAt, 9)) ++rejoins;
     const Trial trial = BoardHealth::trial(now, kWindowMs, loopRuns, accepted);
     // Before it goes back the board asks once more.
     if (trial == Trial::GoBack) return {wifi && reaches(now, rejoins) ? Trial::Keep : trial, now, rejoins};
@@ -170,15 +170,15 @@ void testStuckTasks() {
 // Wi-Fi over many days, minute by minute from `start`. `heard(minute)`: the
 // server answers then. Returns the minutes at which the board joined again.
 template <typename Joined, typename Heard>
-std::vector<uint32_t> rejoinsIn(uint32_t days, bool hasAccount, uint32_t startMs, Joined joined, Heard heard) {
+std::vector<uint32_t> rejoinsIn(uint32_t days, bool hasAccount, uint32_t startMs, Joined joined, Heard heard, uint8_t failed = 0) {
   BoardHealth::SilentWifi wifi;
   std::vector<uint32_t> at;
   uint32_t heardAtMs = startMs;
-  wifi.rejoin(false, hasAccount, false, startMs, 0);
+  wifi.rejoin(false, hasAccount, false, startMs, 0, 0);
   for (uint32_t minute = 0; minute < days * 24 * 60; ++minute) {
     const uint32_t nowMs = startMs + minute * kMinute;  // wraps after 49 days, as on the board
     if (joined(minute, at.empty() ? UINT32_MAX : at.back()) && heard(minute, at)) heardAtMs = nowMs;
-    if (wifi.rejoin(joined(minute, at.empty() ? UINT32_MAX : at.back()), hasAccount, false, nowMs, nowMs - heardAtMs)) {
+    if (wifi.rejoin(joined(minute, at.empty() ? UINT32_MAX : at.back()), hasAccount, false, nowMs, nowMs - heardAtMs, failed)) {
       at.push_back(minute);
     }
   }
@@ -206,6 +206,16 @@ void testSilentWifi() {
     const auto never = rejoinsIn(120, true, start, on, [](uint32_t, const std::vector<uint32_t>&) { return false; });
     CHECK(never.size() > 2 && never[0] == 20 && never[1] == 80);
     CHECK(never.size() <= 120 * 24);
+    // The same while its calls fail: after 5 minutes, 20 more, then once an hour.
+    const auto failing = rejoinsIn(120, true, start, on, [](uint32_t, const std::vector<uint32_t>&) { return false; }, BoardHealth::kFailingCalls);
+    CHECK(failing.size() > 3 && failing[0] == 5 && failing[1] == 25 && failing[2] == 85 && failing[3] == 145);
+    const auto once = rejoinsIn(120, true, start, on, [](uint32_t, const std::vector<uint32_t>&) { return false; }, BoardHealth::kFailingCalls - 1);
+    CHECK(once == never);  // one or two lost calls are no reason
+    // Two outages with an answer in between: each has its early try.
+    const auto twice = rejoinsIn(1, true, start, on, [](uint32_t minute, const std::vector<uint32_t>&) { return minute == 10; }, 200);
+    CHECK(twice.size() > 1 && twice[0] == 5 && twice[1] == 15);
+    // Without an account the calls mean nothing.
+    CHECK(rejoinsIn(1, false, start, on, [](uint32_t, const std::vector<uint32_t>&) { return false; }, 200)[0] == 180);
     // Without Wi-Fi there is nothing to leave; the reconnect policy works then.
     CHECK(rejoinsIn(120, true, start, [](uint32_t, uint32_t) { return false; }, [](uint32_t, const std::vector<uint32_t>&) {
             return false;
@@ -267,7 +277,7 @@ void testSources(const std::string& firmwareDir) {
   // A home without internet is no silence when no account is there to reach.
   const std::string silent = functionBody(app, "bool FirmwareApp::wifiIsSilent_(");
   const size_t none = silent.find("heardForMs = 0;");
-  CHECK(silent.find("silentWifi_.rejoin(connected, !standalone_, otaClient_.isPendingBootVerification(), nowMs, heardForMs)") !=
+  CHECK(silent.find("silentWifi_.rejoin(connected, !standalone_, otaClient_.isPendingBootVerification(), nowMs, heardForMs,") !=
         std::string::npos);
   CHECK(silent.find("standalone_ && answeredAt == 0 && timeService_.hasValidTime()") < none);
   CHECK(none < silent.find("silentWifi_.rejoin("));

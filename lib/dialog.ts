@@ -2,7 +2,9 @@ import type { ReactNode } from "react";
 import { ActionSheetIOS, type AlertButton } from "react-native";
 import { create } from "zustand";
 
-// Every question, warning and message in the app goes through here, so they all
+import { clearSaid } from "@/lib/said";
+
+// Every question, warning and menu in the app goes through here, so they all
 // look and work the same: a native sheet on a phone, a sheet or a centred card in
 // a browser. `showDialog` takes the same arguments as React Native's Alert.alert.
 
@@ -18,18 +20,11 @@ export interface DialogRequest {
   onDismiss?: () => void;
 }
 
-interface Toast {
-  id: number;
-  text: string;
-  tone: "default" | "error" | "info";
-}
-
 interface DialogStore {
   queue: DialogRequest[];
-  toast: Toast | null;
 }
 
-export const useDialogStore = create<DialogStore>(() => ({ queue: [], toast: null }));
+export const useDialogStore = create<DialogStore>(() => ({ queue: [] }));
 
 let nextId = 0;
 
@@ -89,7 +84,8 @@ export function clearDialogs() {
   clearTimeout(waitingMenu);
   if (useDialogStore.getState().queue.length > 0) closedAt = Date.now();
   if (process.env.EXPO_OS === "ios") ActionSheetIOS.dismissActionSheet();
-  useDialogStore.setState({ queue: [], toast: null });
+  useDialogStore.setState({ queue: [] });
+  clearSaid();
 }
 
 /** A yes or no question. */
@@ -137,14 +133,4 @@ export function showMenu(title: string, items: MenuItem[]) {
     ...items.map((item) => ({ onPress: item.onPress, style: item.destructive ? ("destructive" as const) : ("default" as const), text: item.label })),
     { style: "cancel" as const, text: "Cancel" },
   ]);
-}
-
-/** A short line at the top that goes away by itself. For news that needs no answer. */
-export function showToast(text: string, tone: Toast["tone"] = "default") {
-  nextId += 1;
-  useDialogStore.setState({ toast: { id: nextId, text, tone } });
-}
-
-export function clearToast(id: number) {
-  useDialogStore.setState((state) => (state.toast?.id === id ? { toast: null } : state));
 }

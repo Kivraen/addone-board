@@ -49,8 +49,9 @@ function paint(canvas: HTMLCanvasElement, frame: Frame) {
 }
 
 /** The lights alone. They are drawn only while they are on screen. */
-function Canvas({ draw, moving = true, still = 0 }: Omit<BoardLightsProps, "reflection">) {
+function Canvas({ draw, moving = true, still }: Omit<BoardLightsProps, "reflection">) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const shown = useRef<number | null>(null);
   // Before the browser shows the page: the days under it are dark already.
   useLayoutEffect(() => {
     const canvas = ref.current;
@@ -58,7 +59,11 @@ function Canvas({ draw, moving = true, still = 0 }: Omit<BoardLightsProps, "refl
     let request = 0;
     let last = 0;
     let visible = false;
-    const show = () => paint(canvas, draw(moving ? Date.now() : still));
+    const show = () => {
+      const now = moving ? Date.now() : (still ?? shown.current ?? Date.now());
+      shown.current = now;
+      paint(canvas, draw(now));
+    };
     const step = (time: number) => {
       request = requestAnimationFrame(step);
       if (time - last < FRAME_MS - 2) return;

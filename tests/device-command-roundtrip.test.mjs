@@ -537,6 +537,59 @@ test("toggle: revision conflict, then one retry with the refreshed revision succ
   assert.deepEqual(world.overlayState.conflict, {}, "conflict mark cleared after the retry confirmed");
 });
 
+test("toggle: while a refused try is sent again, the day stays as it was tapped", async () => {
+  const world = createWorld({ board: { done: true, revision: 11 }, cloud: { days: [[true]], runtimeRevision: 10 } });
+  const { requestSnapshot } = world.ports.commands;
+  const shown = [];
+  world.ports.commands.requestSnapshot = (...args) => {
+    shown.push(world.ports.devices.displayed().days[0][0]);
+    return requestSnapshot(...args);
+  };
+  const { value: outcome } = await world.clock.settle(world.toggle());
+
+  assert.equal(outcome.status, "confirmed");
+  assert.equal(outcome.attempts, 2);
+  assert.deepEqual(shown, [false], "an Undo doesn't show the day as done again in between");
+  assert.equal(world.board.done, false);
+});
+
+for (const [name, breaks] of [
+  ["fails", async () => { throw new Error("Network request failed"); }],
+  ["never answers", () => new Promise(() => {})],
+]) {
+  for (const read of ["requestSnapshot", "resolve", "invalidate"]) {
+    test(`toggle: a refused try whose refresh ${name} (${read}) doesn't leave the tapped day on screen`, async () => {
+      const world = createWorld({ board: { done: true, revision: 11 }, cloud: { days: [[true]], runtimeRevision: 10 } });
+      const from = read === "requestSnapshot" ? world.ports.commands : world.ports.devices;
+      const original = from[read];
+      // Only what comes after the refusal breaks.
+      from[read] = (...args) => (world.sends.length > 0 ? breaks() : original(...args));
+      void world.toggle();
+      await world.clock.advance(10 * 60_000);
+
+      assert.equal(world.session(), undefined);
+    });
+  }
+}
+
+for (const [name, breaks] of [
+  ["the board goes silent", ({ behaviour }) => (behaviour.online = false)],
+  ["the store throws", ({ ports }) => (ports.overlay.clearConnectivityIssue = () => { throw new Error("store exploded"); })],
+]) {
+  test(`toggle: a refused Undo after which ${name} ends with what the board has`, async () => {
+    const world = createWorld({ board: { done: true, revision: 11 }, cloud: { days: [[true]], runtimeRevision: 10 } });
+    const { requestSnapshot } = world.ports.commands;
+    world.ports.commands.requestSnapshot = (...args) => (breaks(world), requestSnapshot(...args));
+    const { value: outcome } = await world.clock.settle(world.toggle());
+    await world.clock.advance(60_000);
+
+    assert.notEqual(outcome.status, "confirmed");
+    assert.equal(world.session(), undefined);
+    assert.equal(world.board.done, true);
+    assert.equal(world.ports.devices.displayed().days[0][0], true);
+  });
+}
+
 test("toggle: conflict twice surfaces a typed conflict and marks the device for recovery", async () => {
   const world = createWorld({ behaviour: { rejectEverythingWith: CONFLICT } });
   const { value: outcome } = await world.clock.settle(world.toggle());
@@ -1571,6 +1624,7 @@ test("messages: any error becomes a sentence for people, and a raw one the page'
 test("messages: a failed check-in never shows raw text, and doesn't claim what isn't known", () => {
   const say = (text) => messages.checkInProblem(new Error(text));
   assert.equal(say("Failed to fetch"), "No connection. Your check-in may not have been saved.");
+  assert.equal(messages.checkInProblem(new Error("Failed to fetch"), { isUndo: true }), "No connection. Today may still be checked in.");
   assert.equal(say(messages.DEVICE_OFFLINE_MESSAGE), "Your board is offline. You can still press its button.");
   assert.match(say("The device did not confirm today's state in time."), /Look at the board before you try again/);
   assert.equal(say("local_date must be YYYY-MM-DD."), "That didn't work. Try again.");

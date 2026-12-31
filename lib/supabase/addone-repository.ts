@@ -458,6 +458,16 @@ export async function saveProfileNames(params: { firstName: string; lastName: st
   });
 }
 
+/** The photo alone: a name that is saved at the same time stays. */
+export async function saveProfilePhoto(params: { avatarUrl: string | null; userId: string }): Promise<void> {
+  const supabase = ensureSupabase();
+  await withTransientNetworkRetry(async () => {
+    const { data, error } = await supabase.from("profiles").update({ avatar_url: params.avatarUrl }).eq("user_id", params.userId).select("user_id");
+    if (error) throw new Error(error.message);
+    if (data.length === 0) throw new Error("Your photo could not be saved. Try again.");
+  });
+}
+
 /**
  * The first @username, before others see it: the server makes one up for whoever has none.
  * Never replaces one. The answer is the username the person has now.
@@ -481,8 +491,8 @@ export async function saveFirstUsername(params: { userId: string; username: stri
 }
 
 export async function saveProfile(params: {
-  /** displayName: the shown name to keep; without it, first and last name. */
-  profile: { avatarUrl: string | null; displayName?: string; firstName: string; lastName: string; username: string };
+  /** displayName: the shown name to keep; without it, first and last name. The photo is saved on its own. */
+  profile: { displayName?: string; firstName: string; lastName: string; username: string };
   userId: string;
 }): Promise<ProfileRow> {
   const { profile, userId } = params;
@@ -491,7 +501,6 @@ export async function saveProfile(params: {
   const lastName = profile.lastName.trim();
 
   const payload: TablesInsert<"profiles"> = {
-    avatar_url: profile.avatarUrl,
     display_name: profile.displayName ?? buildDisplayName(firstName, lastName),
     first_name: firstName,
     last_name: lastName,

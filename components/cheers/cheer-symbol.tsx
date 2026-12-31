@@ -3,7 +3,7 @@ import { View } from "react-native";
 import Animated, { cancelAnimation, Easing, interpolate, interpolateColor, ReduceMotion, type SharedValue, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withSequence, withSpring, withTiming } from "react-native-reanimated";
 
 import { theme } from "@/constants/theme";
-import { BACK_AFTER_MS } from "@/lib/cheer-volley";
+import { backAfterMs } from "@/lib/cheer-volley";
 import { CHEER_COLORS } from "@/lib/cheers";
 import { MOTION, timing } from "@/lib/motion";
 
@@ -43,7 +43,7 @@ function Arm({ apart, color, index, left, lit, side, x, y }: { apart: SharedValu
  * The symbol of a cheer: the AddOne plus, its arms each in their own color as long as there is something to
  * cheer. Before the cheer they stand apart; with it they close around the light in the middle. `taps`: counts the cheers given with it. Then the
  * arms snap together; otherwise, as when another board comes to the front, they just move there. Its five squares are
- * the five cheers: `allBackAt` tells when all of them are there again, one more each minute. 0: they are.
+ * the five cheers: `allBackAt` tells when all of them are there again, one more every five minutes. 0: they are.
  */
 export function CheerSymbol({ allBackAt = 0, isIdle = false, on, size = 18, taps = 0 }: { allBackAt?: number; /** Nothing to cheer now: all five look the same, without color. */ isIdle?: boolean; on: boolean; size?: number; taps?: number }) {
   const still = useReducedMotion();
@@ -65,13 +65,13 @@ export function CheerSymbol({ allBackAt = 0, isIdle = false, on, size = 18, taps
   useEffect(() => {
     lit.value = withTiming(isIdle ? 0 : 1, timing(MOTION.fade, still));
   }, [isIdle, lit, still]);
-  const left = useSharedValue(isIdle ? 5 : Math.max(0, 5 - Math.max(0, allBackAt - Date.now()) / BACK_AFTER_MS));
+  const left = useSharedValue(isIdle ? 5 : Math.max(0, 5 - Math.max(0, allBackAt - Date.now()) / backAfterMs()));
   const middle = useSquare(left, 0);
   // A square used while they show goes out softly. When a check-in comes back, the used ones are dim from the start.
   const isShown = useRef(false);
   useEffect(() => {
     const wait = isIdle ? 0 : allBackAt - Date.now();
-    const now = Math.max(0, 5 - Math.max(0, wait) / BACK_AFTER_MS);
+    const now = Math.max(0, 5 - Math.max(0, wait) / backAfterMs());
     const soft = timing(MOTION.fade, still);
     if (wait <= 0) left.value = withTiming(5, soft);
     // It tells the time: also with Reduce Motion.

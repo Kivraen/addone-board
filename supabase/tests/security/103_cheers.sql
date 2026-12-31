@@ -166,7 +166,7 @@ do $$ begin
   end loop;
 end $$;
 select pg_temp.sign_in(null);
-select pg_temp.assert(has_function_privilege('authenticated', 'public.cheer_people(uuid[], date[], uuid[], integer)', 'execute') and not has_function_privilege('anon', 'public.cheer_people(uuid[], date[], uuid[], integer)', 'execute')
+select pg_temp.assert(has_function_privilege('authenticated', 'public.cheer_people(uuid[], date[], uuid[], integer, integer)', 'execute') and not has_function_privilege('anon', 'public.cheer_people(uuid[], date[], uuid[], integer, integer)', 'execute')
   and not has_function_privilege('authenticated', 'public.play_cheers(uuid)', 'execute') and not has_function_privilege('authenticated', 'public.play_waiting_cheers()', 'execute')
   and not has_function_privilege('authenticated', 'public.open_cheer(uuid, uuid, timestamptz, uuid)', 'execute')
   and not has_table_privilege('authenticated', 'public.cheers', 'select') and not has_table_privilege('authenticated', 'public.cheer_colors', 'select')
@@ -238,14 +238,15 @@ select pg_temp.sign_in(pg_temp.u(1));
 select public.see_cheers(array(select id from public.cheers));
 select pg_temp.assert((select bool_and(seen and told) from public.cheers), 'seen cheers still wait for a notification');
 
--- This week, on the day its goal was reached, and today's check-in. Nothing older.
+-- Only today's check-in, also in a completed week. Nothing older.
 delete from public.cheers;
 update public.devices set weekly_target = 1 where id = :'board_b';
 select date_trunc('week', :'today'::date)::date - 7 as last_week \gset
 create function pg_temp.open_at(p_at timestamp) returns text language sql as $$
   select coalesce(open.for_day::text, 'nothing') || case when open.week_start is null then '' else ' week' end from public.open_cheer(pg_temp.u(2), pg_temp.u(1), p_at at time zone 'UTC') open;
 $$;
-select pg_temp.assert(pg_temp.open_at(:'last_week'::date + 6 + time '23:59') = (:'last_week'::date + 4)::text || ' week', 'a completed week can''t be cheered on its Sunday');
+select pg_temp.assert(pg_temp.open_at(:'last_week'::date + 6 + time '23:59') = 'nothing', 'a completed week can be cheered on a day without a check-in');
+select pg_temp.assert(pg_temp.open_at(:'last_week'::date + 4 + time '23:59') = (:'last_week'::date + 4)::text || ' week', 'the check-in that completes a week can''t be cheered');
 select pg_temp.assert(pg_temp.open_at(:'last_week'::date + 7 + time '00:01') in ('nothing', :'today'), 'a week is cheered when it is over');
 select pg_temp.assert(pg_temp.open_at(:'today'::date + time '23:59') = :'today', 'today can''t be cheered');
 -- A notification cheers only what it told of.
@@ -263,10 +264,13 @@ select pg_temp.assert(pg_temp.cheer(2, 1) = 1 and pg_temp.cheer(2, 1) = 0, 'a da
 select pg_temp.assert((select count(*) = 1 from public.cheers where week_start is null and for_day = :'today'::date), 'the cheer isn''t for today');
 -- A cheer for a week lands on the board of that week.
 insert into public.cheers (from_user_id, to_user_id, for_day, week_start, color) values (pg_temp.u(2), pg_temp.u(1), :'last_week'::date + 4, :'last_week'::date, 0);
-select pg_temp.assert(pg_temp.open_at(:'last_week'::date + 6 + time '12:00') = 'nothing', 'a week was cheered twice');
+select pg_temp.assert(pg_temp.open_at(:'last_week'::date + 4 + time '12:00') = 'nothing', 'a week was cheered twice');
 select pg_temp.sign_in(null);
 select pg_temp.assert(public.play_cheers(:'board_b'), 'the board of that week didn''t play');
-select pg_temp.assert((select pg_temp.light(payload ->> 'data', 14, 3 * 21 + 9) = 15 from public.device_commands where device_id = :'board_b' and request_key like 'cheer:%'), 'a week didn''t get the plus');
+select pg_temp.assert((select commands.payload ->> 'data' = public.cheer_piece('comet', public.board_lights('weekly_goal', :'today'::date - 100, snapshots.day_log, snapshots.week_targets), public.board_colors(null, null),
+    array[4 * 21 + 1], array[0], p_seed => (commands.payload ->> 'seed')::integer)
+  from public.device_commands commands join public.device_runtime_snapshots snapshots on snapshots.device_id = commands.device_id
+  where commands.device_id = :'board_b' and commands.request_key like 'cheer:%'), 'a week''s cheer doesn''t fly to the day its goal was reached');
 -- A friend who cheered twice gets two lights, both on the week's; the others' first lights come before the second.
 select pg_temp.hour();
 update public.device_commands set status = 'applied' where request_key like 'cheer:%';
@@ -278,7 +282,7 @@ insert into public.cheers (from_user_id, to_user_id, for_day, week_start, color,
   (pg_temp.u(3), pg_temp.u(1), :'last_week'::date + 5, null, 1, now());
 select pg_temp.assert(public.play_cheers(:'board_b'), 'three cheers of two friends didn''t play');
 select pg_temp.assert((select count(*) = 3 from public.cheer_plays), 'a second cheer of the same friend stays waiting');
-select pg_temp.assert((select public.cheer_piece('plus', public.board_lights('weekly_goal', :'today'::date - 100, day_log, week_targets), public.board_colors(null, null),
+select pg_temp.assert((select public.cheer_piece('comet', public.board_lights('weekly_goal', :'today'::date - 100, day_log, week_targets), public.board_colors(null, null),
     array[4 * 21 + 1, 5 * 21 + 1, 4 * 21 + 1], array[0, 1, 0], p_seed => (select (payload ->> 'seed')::integer from public.device_commands where device_id = :'board_b' and request_key like 'cheer:%' and status = 'queued')) from public.device_runtime_snapshots where device_id = :'board_b')
   = (select payload ->> 'data' from public.device_commands where device_id = :'board_b' and request_key like 'cheer:%' and status = 'queued'), 'two cheers of one friend aren''t two lights on the week');
 
@@ -371,6 +375,6 @@ select pg_temp.assert((select count(*) = 0 from public.cheer_colors where friend
 
 -- Closing People closes cheers.
 update public.community_settings set community_enabled = false where id;
-select pg_temp.assert(not has_function_privilege('authenticated', 'public.cheer_people(uuid[], date[], uuid[], integer)', 'execute') and not has_function_privilege('authenticated', 'public.get_cheers()', 'execute'), 'cheers stay open without People');
+select pg_temp.assert(not has_function_privilege('authenticated', 'public.cheer_people(uuid[], date[], uuid[], integer, integer)', 'execute') and not has_function_privilege('authenticated', 'public.get_cheers()', 'execute'), 'cheers stay open without People');
 
 rollback;

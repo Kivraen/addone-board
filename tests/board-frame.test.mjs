@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { boardFrame } from "../lib/board-frame.ts";
+import { boardFrame, pictureFrame } from "../lib/board-frame.ts";
 
 const palette = {dayOn:"#3682FF",weekSuccess:"#FFFFFF",weekFail:"#000000"};
 const today = {weekIndex:0,dayIndex:4};
@@ -37,4 +37,13 @@ test("under a picture the lights are dark and only the table keeps their light",
   assert.ok(frame.slice(0,21).every((word)=>(word&511)===0));
   assert.deepEqual(frame.slice(21,24),[0x1b4180,0x808080,0]);
   assert.deepEqual(boardFrame(cells,palette,today,{tableLight:0}).slice(21,24),[0,0,0]);
+});
+
+test("a picture gives the live board one color for each light", () => {
+  const frame = new Uint8Array(504);
+  frame.set([255, 128, 1], 3 * (7 * 21 + 20));
+  const picture = pictureFrame(frame);
+  assert.equal(picture.length, 168);
+  assert.equal(picture[167], 0xff8001);
+  assert.equal(picture[0], 0);
 });

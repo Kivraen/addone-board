@@ -3,9 +3,16 @@
 // both ways, a requester sees no board, going public approves requests,
 // leaving makes every board private).
 
+import { buildDayLookup, resolveBoardMode } from "@/lib/board";
+import { addLocalDays } from "@/lib/board-layout";
+import { encodeDayLog } from "@/lib/board-recipe";
 import { CELEBRATION_TRANSITION_OPTIONS } from "@/lib/celebration-transitions";
 import { runtimeConfig } from "@/lib/env";
+import { sampleProfile } from "@/lib/sample-profile";
+import { useAddOneStore } from "@/store/addone-store";
 import { useCommunityDemoStore } from "@/store/community-demo-store";
+
+import type { AddOneDevice } from "@/types/addone";
 
 import type { CommunityBackend } from "./backend";
 import { communityRpc, isPendingRpc, UNAVAILABLE_COMMUNITY } from "./community-rpc";
@@ -22,6 +29,8 @@ import type {
 } from "./types";
 
 const DEMO_PAGE_SIZE = 4;
+/** As many days as a board shows: 21 columns of eight. */
+const LOGGED_DAYS = 168;
 const RESERVED = new Set(["addone", "admin", "support", "official", "everyone", "taken"]);
 
 function wait(ms = 260) {
@@ -91,6 +100,29 @@ function toBoard(state: DemoCommunityState, owner: DemoPerson, boardIndex: numbe
     lastActivityAt: board.lastActivityAt,
     isFollowing: state.follows.some((follow) => follow.boardId === board.boardId),
     isNew: board.isNew,
+  };
+}
+
+/** A board of the sample's own person, as others see it. */
+function myBoard(state: DemoCommunityState, device: AddOneDevice): CommunityBoard {
+  const isLit = buildDayLookup(device);
+  const days = Object.fromEntries(Array.from({ length: LOGGED_DAYS }, (_, back) => addLocalDays(device.logicalToday, -back)).map((day) => [day, isLit(day)]));
+  return {
+    boardId: device.boardId ?? device.id,
+    ownerUserId: DEMO_ME_USER_ID,
+    handle: state.me.handle,
+    displayName: state.me.displayName ?? "You",
+    avatarUrl: sampleProfile.current.avatarUrl,
+    habitName: device.name,
+    weeklyTarget: device.weeklyTarget,
+    paletteId: device.paletteId,
+    customPalette: device.customPalette ?? {},
+    grid: { days: device.days, todayRow: device.today.dayIndex, currentWeekStart: device.dateGrid?.[0]?.[0] ?? "" },
+    mode: resolveBoardMode(device),
+    anchorDate: device.anchorDate ?? null,
+    dayLog: encodeDayLog({ days, end: device.logicalToday, n: LOGGED_DAYS }),
+    lastActivityAt: device.lastSnapshotAt ?? null,
+    isFollowing: false,
   };
 }
 
@@ -491,15 +523,16 @@ export const demoCommunityBackend: CommunityBackend = {
     const state = read();
     const normalized = handle.trim().replace(/^@/, "").toLowerCase();
     if (state.me.joined && normalized === state.me.handle) {
+      const mine = useAddOneStore.getState().devices.filter((device) => state.myBoardVisibility[device.id] === "public").map((device) => myBoard(state, device));
       return {
         userId: DEMO_ME_USER_ID,
         handle: normalized,
         displayName: state.me.displayName ?? "You",
-        avatarUrl: null,
-        hasPublicBoards: false,
+        avatarUrl: sampleProfile.current.avatarUrl,
+        hasPublicBoards: mine.length > 0,
         hasRequestBoards: false,
         relation: "self",
-        publicBoards: [],
+        publicBoards: mine,
       };
     }
     const entry = state.people.find((candidate) => candidate.handle === normalized);

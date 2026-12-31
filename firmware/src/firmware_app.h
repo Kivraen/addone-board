@@ -263,11 +263,17 @@ private:
     AfterCheckin::Settings settings;
     int32_t playingS;  // -1: nothing plays
     Nudge::State nudge;
+    AfterCheckin::Older older;
   };
-  ArtReport artReport_() const;
+  ArtReport artReport_();
   static void describeArt_(const ArtReport& art, JsonObject settings);
   bool applyArtCommand_(const String& payloadJson, String& failureReason);
   bool startAfterCheckin_(int8_t successBefore);
+  // All the days done, also those the log no longer holds. Under stateMutex_.
+  void keepOlderDays_();
+  bool storeOlderDays_();
+  void forgetOlderDays_();  // a new habit, or a restored one
+  uint32_t allDays_() const { return AfterCheckin::allDays(olderDays_, habitTracker_.core().log); }
   bool startArt_(uint8_t animation, bool checkIn);
   void showArtNow_();
   bool isTodayDone_() const;
@@ -306,6 +312,8 @@ private:
   ProvisioningStore provisioningStore_{};
   RealtimeClient realtimeClient_{};
   AfterCheckin::Settings artSettings_{};
+  AfterCheckin::Older olderDays_{};
+  bool olderDaysWait_ = false;  // not stored yet: tried again with the next report
   AfterCheckin::Player artPlayer_{};
   std::unique_ptr<uint8_t[]> artPiece_{};  // only while it shows
   std::unique_ptr<uint8_t[]> artKept_{};   // today's, while a try-out shows another
@@ -333,6 +341,8 @@ private:
   CloudPoll::Timer commandPoll_{CloudPoll::kActivePollMs};
   CloudPoll::Timer httpHeartbeat_{60000};
   CloudPoll::Timer snapshotUpload_{CloudTiming::kRuntimeSnapshotRetryMs};
+  static constexpr uint32_t kCelebrationRetryMs = 5000;
+  CloudPoll::Timer celebrationCall_{kCelebrationRetryMs};
   CloudPoll::Timer commandAck_{1000};
   volatile uint32_t cloudActivityAtMs_ = 0;
   volatile bool snapshotUploadNow_ = false;

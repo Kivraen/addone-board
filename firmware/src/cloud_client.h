@@ -134,6 +134,10 @@ public:
   uint32_t retryAfterSeconds() const { return retryAfterSeconds_; }
   // When the server last answered a call, whatever it said.
   uint32_t answeredAtMs() const { return answeredAtMs_; }
+  // How many calls in a row got no answer at all.
+  uint8_t failedCalls() const { return failedCalls_; }
+  // For the log beside a failure: how the Wi-Fi and the memory are.
+  static void logLink();
   // Calls from this task share one connection until dropConnection(), which
   // only that task may call. Other tasks connect for each call.
   void keepConnectionFor(TaskHandle_t task);
@@ -202,6 +206,7 @@ private:
   bool brokerLoginDeferred_ = false;
   uint32_t retryAfterSeconds_ = 0;
   volatile uint32_t answeredAtMs_ = 0;
+  volatile uint8_t failedCalls_ = 0;
   std::unique_ptr<Connection> kept_;
   TaskHandle_t keptTask_ = nullptr;
   std::function<bool()> closeOther_;

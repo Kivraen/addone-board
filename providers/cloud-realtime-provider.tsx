@@ -5,6 +5,8 @@ import { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
 import { useOwnedDeviceListOwner } from "@/hooks/use-devices";
 import { AccentProvider } from "@/hooks/use-accent";
 import { useAuth } from "@/hooks/use-auth";
+import { useKeptFriends } from "@/hooks/use-kept-friends";
+import { MyBoardsContext, useMyBoardsValue } from "@/hooks/use-my-boards";
 import { usePeopleLive } from "@/hooks/use-people-live";
 import { addOneQueryKeys } from "@/lib/addone-query-keys";
 import { boardAccent } from "@/lib/device-accent";
@@ -83,6 +85,12 @@ function openPlannedChannel(supabase: SupabaseClient, plan: OwnedDeviceChannelPl
   return channel;
 }
 
+/** On its own, because it asks for the number of my boards: the provider stands outside of what it provides itself. */
+function KeptFriends() {
+  useKeptFriends();
+  return null;
+}
+
 /**
  * The single owner of the owned-device list's upkeep: the realtime channels that keep it fresh
  * and the clean-up of overlay state that no longer applies (via useOwnedDeviceListOwner). The
@@ -90,7 +98,8 @@ function openPlannedChannel(supabase: SupabaseClient, plan: OwnedDeviceChannelPl
  */
 export function CloudRealtimeProvider({ children }: PropsWithChildren) {
   const { legalAcceptanceStatus, mode, status, user } = useAuth();
-  const { activeDevice, allDevices, devices } = useOwnedDeviceListOwner();
+  const { activeDevice, allDevices, devices, hasLoaded, unfinishedSetup } = useOwnedDeviceListOwner();
+  const myBoards = useMyBoardsValue({ allDevices, devices, hasLoaded, unfinishedSetup });
   const queryClient = useQueryClient();
   usePeopleLive();
   // Every effect run opens its channels under new names. A removed channel lingers under its
@@ -214,5 +223,11 @@ export function CloudRealtimeProvider({ children }: PropsWithChildren) {
   }, [isCloudSignedIn, ownedDeviceIdsKey, refreshDevices, userId]);
 
   // The app takes the colour of the selected board, from the one place that always knows it.
-  return <AccentProvider color={boardAccent(activeDevice)}>{children}</AccentProvider>;
+  return (
+    <MyBoardsContext value={myBoards}>
+      {/* First, so that friends are there when the own boards bring up Home. */}
+      <KeptFriends />
+      <AccentProvider color={boardAccent(activeDevice)}>{children}</AccentProvider>
+    </MyBoardsContext>
+  );
 }

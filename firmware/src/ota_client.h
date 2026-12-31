@@ -21,6 +21,8 @@ public:
   bool isPendingBootVerification() const;
   // A new version is being fetched, which can take long over a poor line.
   bool isDownloading() const { return downloading_; }
+  // The app or the server asked for an update and the board has not looked yet.
+  bool updateRequested() const { return releaseCheckRequested_; }
   // A board without an account got this firmware through its own page
   // (local_update.h): keep it once it has shown the habit, or asked for the
   // time, for half a minute. Until then a restart brings the old one back.

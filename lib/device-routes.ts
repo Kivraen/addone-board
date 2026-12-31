@@ -40,6 +40,11 @@ export function drawPath(deviceId: string, drawingId?: string) {
   return `/devices/${deviceId}/settings/draw${drawingId ? `?id=${drawingId}` : ""}` as Href;
 }
 
+/** The pieces that take turns on the board. */
+export function collectionPath(deviceId: string) {
+  return `/devices/${deviceId}/settings/collection` as Href;
+}
+
 export function deviceRecoveryPath(deviceId: string) {
   return `/devices/${deviceId}/recovery` as Href;
 }

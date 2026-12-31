@@ -1,6 +1,6 @@
 # What was tested, and what was not
 
-Versions 2.0.0 to 2.3.0, December 2026. The release is 2.3.0. It has run on real boards only since 28 December 2026. 2.2.2 was never released. Older results stand here with their own version number. An honest list, so you know where to be careful.
+Versions 2.0.0 to 2.4.1, December 2026. The newest release is 2.3.0. The code here is 2.4.1. It runs on one board in daily use since 31 December 2026, which kept its days. It is not released yet. 2.2.2 and 2.4.0 were never released to everyone. Older results stand here with their own version number. An honest list, so you know where to be careful.
 
 ## Passed on a real board
 
@@ -142,6 +142,40 @@ One test board with a clock chip and the large slots. Test builds of the 2.2.2 c
 - The start animation of a new board, watched on its lights in a build that plays it at every start: it looked right. That it ends with a press and stays away once a day is marked ran on a simulated board only; a restart by software and the trial of an update are checked by the host test only.
 - Not tried on a real board: everything that 2.2.2 repairs when Wi-Fi, internet or server fail, hours or days without power, an update over the internet to 2.2.2, and the small file.
 
+## 2.4.1 (2026-12-31)
+
+The same as 2.4.0, except for how colors are rounded on a dim board. At the lowest brightness a light has two or three steps, and on 2.4.0 one orange nudge was seen to blink red, yellow and red on a real board.
+
+By calculation, with the board's own code:
+
+- **Colors:** every color of a coarse grid at every brightness the board has, all palettes, nudges, celebrations, a friend's flash and the start show. In 2.4.0 up to one lit light in ten had a clearly wrong color in celebrations at the lowest setting, now none does. No light that was on goes off, and the brightest pictures ask for no more current.
+- Not better: a very dark color you chose yourself can still be off at the lowest setting, and lime and yellow look the same there.
+
+On simulated boards:
+
+- **Updates** from 2.3.0 and 2.4.0 with both files, and from 1.0.0 with the small one: each board installed it and kept every day.
+
+On a real board: it runs on one board in daily use since 31 December 2026, which kept its days.
+
+## 2.4.0 (since 2026-12-30)
+
+On two test boards, with builds of it over USB:
+
+- **Celebrations:** all six new ones played on a real board and were watched on its lights. About 66 pictures a second, the longest gap 21 ms, and the free memory was the same after 21 of them as before.
+- The marked days stayed, and there was no crash.
+
+Over the internet, with the signed files:
+
+- Boards in daily use installed the small file and the full one once we had started the update, without anybody touching the board, in under three minutes each, and kept all their days, colors and celebrations.
+- The first midnight on the full file: the new day began on time, no day was lost, no restart.
+- Two test boards on the same desk lost their live connection for up to two minutes several times, one of them still on 2.3.0; each time they came back by themselves. Boards elsewhere did not. The cause is not known.
+
+On simulated boards:
+
+- **Update from 2.3.0:** the small file installed by itself and kept every day, also when the server was silent for the first 6 minutes. With the server gone for 30 minutes the board went back to 2.3.0 by itself, with a press made in between, and took the update again a day later.
+- **Network faults:** slow, broken and missing answers, a wrong certificate, no names, no internet, a Wi-Fi that carries nothing, a wrong time, tasks that stand still, and 25 power cuts right after a press: no day was lost.
+- Not tried on a real board yet: joining the Wi-Fi again after 5 minutes when calls fail, a check-in on Automatic that lands on each of the new celebrations, and weeks on this version.
+
 ## 2.3.0 on real boards (since 2026-12-28)
 
 Two test boards got builds of it over USB. A press during and after a cheer was tried on the released code itself.
@@ -154,6 +188,7 @@ Two test boards got builds of it over USB. A press during and after a cheer was 
 - **Server away:** when the server was off for a minute, boards came back by themselves within two minutes, without a restart.
 - **1.0.0 straight to it:** tried on two simulated boards that had been away for five months. Days, goal, colors and Wi-Fi stayed; after a power cut before the new version was confirmed, 1.0.0 came back.
 - Not tried on a real board: a press during a cheer while today is still open (on a simulated board it recorded the day), and weeks on this version.
+- The file under Releases is the same source, built by GitHub and not signed. It is for USB and for the board's own Wi-Fi. The same program built elsewhere has the same functions, each of the same size; GitHub's own file has not run on a real board.
 
 ## 2.2.3 on a real board (2026-12-27)
 

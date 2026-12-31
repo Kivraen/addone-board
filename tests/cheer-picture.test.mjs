@@ -115,16 +115,16 @@ test("the app plays for the days that are lit, a week before a day, and everybod
   assert.equal(board, "11".padEnd(21, "0").repeat(7) + "2".repeat(21));
   // Each friend in their own color, whatever it is.
   assert.deepEqual(one, { friends: [0, 1], kind: "comet", lights: [21, 1], seed: 0, tints: ["#000002", "#000003", "#C8FF32", "#32FFC8"] });
-  assert.deepEqual([play([cheer(1, 0, "0"), cheer(2, 1, "1", true)])].map(({ kind, lights }) => [kind, lights]), [["plus", [1, 0]]]);
+  assert.deepEqual([play([cheer(1, 0, "0"), cheer(2, 1, "1", true)])].map(({ kind, lights }) => [kind, lights]), [["comet", [1, 0]]]);
   const five = play([1, 2, 3, 4, 5].map((minute) => cheer(minute, minute % 4, "0")));
   assert.deepEqual([five.kind, five.lights.length], ["comet", 5]);
   // Without a color of their own: all four colors, as on the board. With one of their own: the first four's, in turns.
   const crowd = (own) => play([1, 2, 3, 4, 5].map((minute) => ({ ...cheer(minute, 0, "0"), color: minute === 5 && own ? own : "#FF3296" }))).tints;
   assert.deepEqual(crowd(null), ["#FF3296", "#FF9632", "#C8FF32", "#32FFC8"]);
   assert.deepEqual(crowd("#00B7FF"), ["#FF3296", "#FF3296", "#FF3296", "#FF3296"]);
-  // Five people, one of them for a week; and four people with five cheers.
+  // One of them for a week, or not: it flies.
   assert.equal(play([1, 2, 3, 4, 5].map((minute) => cheer(minute, 0, "0", minute === 1))).kind, "comet");
-  assert.equal(play([1, 2, 3, 4, 5].map((minute) => cheer(minute, 0, minute === 5 ? "1" : "0", minute === 5, `u${minute % 4}`))).kind, "plus");
+  assert.equal(play([1, 2, 3, 4, 5].map((minute) => cheer(minute, 0, minute === 5 ? "1" : "0", minute === 5, `u${minute % 4}`))).kind, "comet");
   // Everybody once, before anybody's second.
   assert.deepEqual(play([cheer(1, 0, "0", false, "a"), cheer(2, 0, "1", false, "a"), cheer(3, 1, "0"), cheer(4, 2, "0"), cheer(5, 3, "0")]).friends, [0, 1, 2, 3, 0]);
   // Three who tapped on, fifteen who tapped once, and fifty.

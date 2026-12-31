@@ -428,8 +428,6 @@ export interface SocialProfilePhotoAsset {
 }
 
 export interface SocialProfileUpdateInput {
-  avatarAsset?: SocialProfilePhotoAsset | null;
-  clearAvatar?: boolean;
   firstName: string;
   lastName: string;
   username: string;

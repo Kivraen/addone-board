@@ -800,7 +800,9 @@ bool OtaClient::maybeCheckForRelease_(FirmwareState state,
   const bool shouldCheck =
       (commandTriggeredCheckPending && releaseCheckRetry_.due(now)) ||
       (healthyRuntime && now - lastReleaseCheckAtMs_ >= kReleaseCheckIntervalMs);
-  if (!shouldCheck) {
+  // A cheer, a flash or a try-out is over in a moment: the question waits. An
+  // update found meanwhile would be refused and cost one of its tries.
+  if (!shouldCheck || state == FirmwareState::Reward || state == FirmwareState::FriendCelebration) {
     return false;
   }
 

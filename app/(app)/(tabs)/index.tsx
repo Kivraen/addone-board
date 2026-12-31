@@ -29,7 +29,7 @@ export default function HomeRoute() {
   return (
     <>
       <SetupFollowUp />
-      <HomeScreen />
+      <HomeScreen openBoardId={board} />
     </>
   );
 }

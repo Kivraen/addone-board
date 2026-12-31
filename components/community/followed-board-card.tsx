@@ -2,13 +2,14 @@
 // changes while they are doing it.
 
 import { useRouter, type Href } from "expo-router";
-import { memo, useMemo, useState } from "react";
+import { memo, type ReactNode, useMemo, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 
 import { FriendButton } from "@/components/nudges/friend-button";
 import { reportByMail } from "@/components/app/report-user-overflow";
 import { Icon } from "@/components/ui/icon";
 import { Press } from "@/components/ui/press";
+import { Said } from "@/components/ui/said";
 import { theme } from "@/constants/theme";
 import { useCheers } from "@/hooks/use-cheers";
 import { useMyNudgeColor } from "@/hooks/use-my-color";
@@ -19,15 +20,17 @@ import { buildBoardCells, getMergedPalette, todayCell } from "@/lib/board";
 import { boardStatsForMode } from "@/lib/board-stats";
 import { personRoute } from "@/lib/community/links";
 import { openReportFor } from "@/lib/community/report-target";
-import { hasCheered } from "@/lib/cheers";
+import { hasCheered, timesCheered } from "@/lib/cheers";
 import { withAlpha } from "@/lib/color";
-import { checkedInToday, cheerOf, goalLight } from "@/lib/community/today";
+import type { AskedBoard } from "@/lib/community/open-on-people";
+import { checkedInToday, cheerOf, completedWeek } from "@/lib/community/today";
+import { friendWeek, weekText } from "@/lib/community/week";
 import { showMenu } from "@/lib/dialog";
 import { triggerNavigationHaptic } from "@/lib/haptics";
 import type { SharedBoard } from "@/types/addone";
 
-import { useFollow } from "./follow-button";
-import { FriendCard, FriendLine } from "./people-cards";
+import { followPlace, useFollow } from "./follow-button";
+import { FriendCard, FriendLine, SmallFriendCard } from "./people-cards";
 import { useShareBoard } from "./share-board";
 
 function useWhoFollowed(board: SharedBoard, handle: string | null) {
@@ -60,6 +63,8 @@ type FollowedPersonProps = {
   onLeave?: (board: SharedBoard) => void;
   /** The board that stands for them. */
   front: string;
+  /** Tapped on Home: this board comes to the front, whatever was in front before. */
+  asked?: AskedBoard | null;
   /** The owner's handle, when they have one: the board opens their page. */
   personHandle: string | null;
 };
@@ -67,6 +72,7 @@ type FollowedPersonProps = {
 /** The list of boards is made anew each time, the boards in it are not. */
 function isSame(before: FollowedPersonProps, now: FollowedPersonProps) {
   return (
+    before.asked?.at === now.asked?.at &&
     before.canFollow === now.canFollow &&
     before.front === now.front &&
     before.personHandle === now.personHandle &&
@@ -108,14 +114,35 @@ function useFollowedMenu({ board, boards, canFollow, onLeave, personHandle }: Fo
   return { busy: picture.busy || follow.busy, element: picture.element, open: openMenu };
 }
 
+/** What came of the menu stands under the card or the line. */
+const MenuSaid = ({ board }: { board: SharedBoard }) => <Said of={[`share ${board.id}`, `leave ${board.id}`, followPlace(board.ownerUserId ?? "")]} side={20} top={10} />;
+
+type Menu = Omit<ReturnType<typeof useFollowedMenu>, "element">;
+
+/** Who has a page has everything there, and their card needs no menu: it isn't kept ready behind a hundred cards. */
+function WithMenu({ children, ...props }: FollowedPersonProps & { board: SharedBoard; children: (menu: Menu) => ReactNode }) {
+  const { element, ...menu } = useFollowedMenu(props);
+  return (
+    <>
+      {children(menu)}
+      {element}
+    </>
+  );
+}
+
 export const FollowedPersonCard = memo(function FollowedPersonCard(props: FollowedPersonProps) {
-  const [picked, setPicked] = useState<string | null>(null);
+  const { asked } = props;
+  const [picked, setPicked] = useState<string | null>(asked?.id ?? null);
+  const [answered, setAnswered] = useState(asked?.at);
+  if (asked && asked.at !== answered) {
+    setAnswered(asked.at);
+    setPicked(asked.id);
+  }
   const placeOf = (id: string | null) => props.boards.findIndex((theirs) => theirs.id === id);
   // The one picked can have gone away.
   const here = Math.max(0, placeOf(picked) < 0 ? placeOf(props.front) : placeOf(picked));
   const board = props.boards[here];
   const who = useWhoFollowed(board, props.personHandle);
-  const menu = useFollowedMenu({ ...props, board });
   const { nudges } = useNudges();
   const lineOf = useNudgeLine();
   const { cheers } = useCheers();
@@ -143,37 +170,84 @@ export const FollowedPersonCard = memo(function FollowedPersonCard(props: Follow
       habit: theirs.habitName,
       id: theirs.id,
       nudge: lightOnBoard(nudges, theirs.boardId, done, nudgeColor),
-      weekDone: !done && cheer ? goalLight(theirs) : null,
-      ...lineOf(theirs.boardId),
+      weekDone: !done && completedWeek(theirs) !== null,
+      cheered: userId && cheer ? timesCheered(cheers, userId, cheer, theirs.boardId) : 0,
+      ...lineOf(theirs.boardId, theirs.ownerUserId),
     };
   });
+  const cardOf = (menu: Menu | null) => (
+    <FriendCard
+      {...who}
+      action={
+        // Everything else is on their page. Only without one it has to be here.
+        !menu ? null : (
+          <Press
+            accessibilityLabel={`More for ${board.ownerName}`}
+            accessibilityRole="button"
+            disabled={menu.busy}
+            hitSlop={4}
+            onPress={menu.open}
+            style={{ alignItems: "center", justifyContent: "center", width: 40, height: 40, borderRadius: 20, backgroundColor: withAlpha(theme.colors.textPrimary, 0.1) }}
+          >
+            {menu.busy ? <ActivityIndicator color={theme.colors.textPrimary} size="small" /> : <Icon color={theme.colors.textPrimary} name="more" size={19} />}
+          </Press>
+        )
+      }
+      boards={boards}
+      index={here}
+      onIndex={(next) => setPicked(props.boards[next].id)}
+    />
+  );
   return (
     <View>
-      <FriendCard
-        {...who}
-        action={
-          // Everything else is on their page. Only without one it has to be here.
-          who.onOpen ? null : (
-            <Press
-              accessibilityLabel={`More for ${board.ownerName}`}
-              accessibilityRole="button"
-              disabled={menu.busy}
-              hitSlop={4}
-              onPress={menu.open}
-              style={{ alignItems: "center", justifyContent: "center", width: 40, height: 40, borderRadius: 20, backgroundColor: withAlpha(theme.colors.textPrimary, 0.1) }}
-            >
-              {menu.busy ? <ActivityIndicator color={theme.colors.textPrimary} size="small" /> : <Icon color={theme.colors.textPrimary} name="more" size={19} />}
-            </Press>
-          )
-        }
-        boards={boards}
-        index={here}
-        onIndex={(next) => setPicked(props.boards[next].id)}
-      />
-      {menu.element}
+      {who.onOpen ? cardOf(null) : <WithMenu {...props} board={board}>{cardOf}</WithMenu>}
+      <MenuSaid board={board} />
     </View>
   );
 }, isSame);
+
+/** One of their boards as a small card. Everything else is on their page. */
+export const FollowedBoardSmall = memo(function FollowedBoardSmall({ board, personHandle, saysHandle }: { board: SharedBoard; personHandle: string | null; /** Somebody else I follow has the same name. */ saysHandle: boolean }) {
+  const who = useWhoFollowed(board, personHandle);
+  const { nudges } = useNudges();
+  const lineOf = useNudgeLine();
+  const { cheers } = useCheers();
+  const nudgeColor = useMyNudgeColor();
+  const cells = useMemo(() => buildBoardCells(board), [board]);
+  const palette = useMemo(() => getMergedPalette(board.paletteId, board.customPalette), [board.customPalette, board.paletteId]);
+  const done = checkedInToday(board);
+  const cheer = cheerOf(board);
+  const about = cheer ?? board.logicalToday;
+  const userId = cheers.available || showsNudge(nudges, board.boardId) ? board.ownerUserId : null;
+  const cardOf = (menu: Menu | null) => (
+    <SmallFriendCard
+      {...who}
+      onOpen={who.onOpen ?? (!menu || menu.busy ? undefined : menu.open)}
+      board={{
+        cells,
+        cheer: userId ? <FriendButton boardId={board.boardId} cheered={hasCheered(cheers, userId, about, board.boardId)} day={about} habit={board.habitName} icon name={board.ownerName} ready={cheer !== null} userId={userId} /> : null,
+        done,
+        habit: board.habitName,
+        id: board.id,
+        nudge: lightOnBoard(nudges, board.boardId, done, nudgeColor),
+        palette,
+        stats: null,
+        today: todayCell(board),
+        weekDone: !done && completedWeek(board) !== null,
+        cheered: userId && cheer ? timesCheered(cheers, userId, cheer, board.boardId) : 0,
+        ...lineOf(board.boardId, board.ownerUserId),
+      }}
+      saysHandle={saysHandle}
+      week={weekText(friendWeek(board))}
+    />
+  );
+  return (
+    <>
+      {who.onOpen ? cardOf(null) : <WithMenu board={board} boards={[board]} canFollow front={board.id} personHandle={personHandle}>{cardOf}</WithMenu>}
+      <MenuSaid board={board} />
+    </>
+  );
+});
 
 /** The same person as one line, for a long list. Holding it opens the card's menu; so does a tap when they have no page. */
 export const FollowedPersonLine = memo(function FollowedPersonLine(props: FollowedPersonProps) {
@@ -186,6 +260,7 @@ export const FollowedPersonLine = memo(function FollowedPersonLine(props: Follow
   return (
     <View>
       <FriendLine {...who} cells={cells} done={checkedInToday(board)} habit={board.habitName} onMore={menu.busy ? undefined : menu.open} others={others.map((other) => other.habitName)} palette={palette} />
+      <MenuSaid board={board} />
       {menu.element}
     </View>
   );

@@ -116,6 +116,7 @@ void RealtimeClient::loop() {
 
     wasConnected_ = connect_();
     if (!wasConnected_) {
+      CloudClient::logLink();
       reconnect_.failed(millis(), esp_random());
     }
     return;

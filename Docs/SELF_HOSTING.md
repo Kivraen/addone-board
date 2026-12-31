@@ -64,9 +64,9 @@ Then build it and pack it for the setup page:
 node tools/firmware-release/make-web-release.mjs \
   --build-dir firmware/.pio/build/addone-esp32dev-public \
   --boot-app0 ~/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin \
-  --version 2.3.0 --out web-release/2.3.0
+  --version 2.4.1 --out web-release/2.4.1
 node tools/firmware-release/make-web-release.mjs point-latest \
-  --firmware-dir web-release --version 2.3.0
+  --firmware-dir web-release --version 2.4.1
 ```
 
 Use the version set for `addone-esp32dev-public` in `firmware/platformio.ini`.

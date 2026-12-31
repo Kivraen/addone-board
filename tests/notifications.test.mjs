@@ -8,7 +8,6 @@ import { applePayload, nameList, notificationText, validFor } from "../supabase/
 
 const phones = [{ token: "ab".repeat(32), app: "studio.addone", sandbox: false }];
 const people = (...names) => names.map((name, index) => ({ name, day: "2026-12-27", user_id: `person-${index}`, week: "2026-12-21" }));
-const SUNDAY = Date.parse("2026-12-27T11:00:00Z");
 const claimed = (kind, more) => ({ id: "10000000-0000-4000-8000-000000000001", kind, phones, ...more });
 
 test("names stay short", () => {
@@ -35,18 +34,16 @@ test("each kind has its words", () => {
   assert.deepEqual([validFor("nudge"), validFor("week"), validFor("cheer")], [7200, 7200, 43200]);
 });
 
-test("a message about people who did something offers a cheer, once cheers are on", () => {
-  for (const kind of ["people", "checkins"]) {
-    const { aps, body } = applePayload(claimed(kind, { people: people("Mia", "Noah") }), true, SUNDAY);
-    assert.equal(aps.category, "cheerable", kind);
-    assert.deepEqual(body, { cheer: ["person-0", "person-1"], days: Array(2).fill(kind === "people" ? "2026-12-21" : "2026-12-27"), kind }, kind);
-    assert.equal(applePayload(claimed(kind, { people: people("Mia") })).aps.category, undefined, kind);
+test("a message about people who checked in offers a cheer, once cheers are on", () => {
+  const { aps, body } = applePayload(claimed("checkins", { people: people("Mia", "Noah") }), true);
+  assert.equal(aps.category, "cheerable");
+  assert.deepEqual(body, { cheer: ["person-0", "person-1"], days: ["2026-12-27", "2026-12-27"], kind: "checkins" });
+  assert.equal(applePayload(claimed("checkins", { people: people("Mia") })).aps.category, undefined);
+  // Only a check-in of today can be cheered, not a completed week.
+  for (const kind of ["people", "cheer", "followers", "restart", "week"]) {
+    const other = applePayload(claimed(kind, { people: people("Mia") }), true);
+    assert.deepEqual([other.aps.category, other.body.cheer], [undefined, undefined], kind);
   }
-  // The week before is named, and can't be cheered any more.
-  const late = people("Mia", "Noah").map((person, index) => ({ ...person, week: index ? "2026-12-14" : "2026-12-21" }));
-  assert.deepEqual(applePayload(claimed("people", { people: late }), true, SUNDAY).body.cheer, ["person-0"]);
-  assert.equal(applePayload(claimed("people", { people: late.slice(1) }), true, SUNDAY).aps.category, undefined);
-  for (const kind of ["cheer", "followers", "restart", "week"]) assert.equal(applePayload(claimed(kind, { people: people("Mia") }), true, SUNDAY).aps.category, undefined, kind);
 });
 
 test("only the week makes a sound, no message offers the old cheer, and Apple's 4 KB are enough", () => {
@@ -59,8 +56,8 @@ test("only the week makes a sound, no message offers the old cheer, and Apple's 
     assert.notEqual(aps.category, "people", kind);
     assert.equal(body.people, undefined, kind);
   }
-  const crowd = Array.from({ length: 300 }, () => ({ name: "Ж".repeat(60), user_id: "10000000-0000-4000-8000-000000000001", week: "2026-12-21" }));
-  assert.ok(Buffer.byteLength(JSON.stringify(applePayload(claimed("people", { people: crowd }), true, SUNDAY))) <= 4096);
+  const crowd = Array.from({ length: 300 }, () => ({ name: "Ж".repeat(60), user_id: "10000000-0000-4000-8000-000000000001", day: "2026-12-27" }));
+  assert.ok(Buffer.byteLength(JSON.stringify(applePayload(claimed("checkins", { people: crowd }), true))) <= 4096);
 });
 
 test("the pass is signed the way Apple checks it", async () => {

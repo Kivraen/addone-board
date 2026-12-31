@@ -45,7 +45,7 @@ test("the tab title names the deepest known screen", async () => {
   assert.equal(webTitle(["(app)", "community", "profile"]), "Blocked people · AddOne");
   assert.equal(webTitle(["(app)", "community", "people"]), "People · AddOne");
   assert.equal(webTitle(["(app)", "community", "u", "[handle]"], "ava"), "@ava · AddOne");
-  assert.equal(webTitle(["(app)", "profile", "edit"]), "Edit profile · AddOne");
+  assert.equal(webTitle(["(app)", "profile", "edit"]), "Your name · AddOne");
   assert.equal(webTitle(["(app)", "(tabs)"]), "AddOne");
   assert.equal(webTitle(["(app)", "devices", "[deviceId]", "restore"]), "Move a habit here · AddOne");
   assert.equal(webTitle(["+not-found"]), "Page not found · AddOne");

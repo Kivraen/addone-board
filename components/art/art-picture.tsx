@@ -5,11 +5,11 @@ import { AnimationBoard, PieceBoard } from "@/components/art/art-board";
 import { BoardLights } from "@/components/board/board-lights";
 import { Icon, type IconName } from "@/components/ui/icon";
 import { theme } from "@/constants/theme";
-import { pieceFor, useArtScene, useBoardArt } from "@/hooks/use-board-art";
-import { runFrame, startRun, UNTIL_NEXT_DAY, DAILY_PIECE } from "@/lib/board-art/after-checkin";
+import { artPieces, pieceFor, useArtScene, useBoardArt } from "@/hooks/use-board-art";
+import { runFrame, startRun, UNTIL_NEXT_DAY } from "@/lib/board-art/after-checkin";
 import { CHECKIN_ANIMATIONS } from "@/lib/board-art/checkin-animation";
-import { pieceOfDay } from "@/lib/board-art/collection";
 import { isDrawingId } from "@/lib/board-art/drawing";
+import { isMix } from "@/lib/board-art/mix";
 import { BOARD_PHOTO_HEIGHT, BOARD_PHOTO_WIDTH } from "@/lib/board-photo";
 import { withAlpha } from "@/lib/color";
 import type { AddOneDevice } from "@/types/addone";
@@ -56,16 +56,18 @@ export function DifferentEachDay({ children }: { children: ReactNode[] }) {
   );
 }
 
-const DAY_MS = 86_400_000;
-/** The daily pieces from today on. */
-export function DailyPicture({ localDate }: { localDate: string }) {
-  const pieces = [0, 1, 2, 3].map((days) => pieceOfDay(new Date(Date.parse(`${localDate}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10)));
-  return <DifferentEachDay>{pieces.map((piece) => <PieceBoard key={piece.id} moving={false} piece={piece} />)}</DifferentEachDay>;
+/** Some of the pieces that take turns. */
+export function MixPicture({ piece }: { piece: string | null }) {
+  const pieces = artPieces(piece);
+  if (pieces.length === 0) return <ElsewherePicture piece={piece} />;
+  // Two or three fill the four places crosswise.
+  const places = pieces.length === 2 ? [0, 1, 1, 0] : [0, 1, 2, 3 % pieces.length];
+  return <DifferentEachDay>{places.map((at, place) => <PieceBoard key={place} moving={false} piece={pieces[at % pieces.length]} />)}</DifferentEachDay>;
 }
 
 /** Celebrations of different kinds, one of each look. */
 export function AutomaticPicture({ device }: { device: AddOneDevice }) {
-  const ids = ["Supernova", "Rocket", "Medal", "On fire"];
+  const ids = ["Supernova", "Rocket", "Medal", "Crown"];
   return <DifferentEachDay>{ids.map((name) => <AnimationBoard device={device} id={Math.max(0, CHECKIN_ANIMATIONS.findIndex((one) => one.name === name))} key={name} moving={false} />)}</DifferentEachDay>;
 }
 
@@ -73,7 +75,7 @@ export function AutomaticPicture({ device }: { device: AddOneDevice }) {
 export function ArtPictureNow({ device }: { device: AddOneDevice }) {
   const scene = useArtScene(device);
   const { settings } = useBoardArt(device);
-  if (settings.show === "piece" && settings.piece === DAILY_PIECE) return <DailyPicture localDate={device.logicalToday} />;
+  if (settings.show === "piece" && isMix(settings.piece)) return <MixPicture piece={settings.piece} />;
   const piece = pieceFor(settings, device.logicalToday);
   if (piece) return <PieceBoard moving={false} piece={piece} />;
   if (settings.show === "clock" || settings.show === "number") {

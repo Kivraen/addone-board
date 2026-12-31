@@ -2,7 +2,7 @@ import { showDialog } from "@/lib/dialog";
 import { LiveBoard } from "@/components/board/live-board";
 import { StatusBar } from "expo-status-bar";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 
@@ -150,6 +150,13 @@ export default function OnboardingRoute() {
   return process.env.EXPO_OS === "web" && !finishing ? <WebUsbSetupNotice kind="add" /> : <OnboardingScreen />;
 }
 
+/** A page that is closed: without its session it would turn into the first step while it slides away. */
+function StaysAsItWas({ children, on }: { children: ReactNode; on: boolean }) {
+  const last = useRef(children);
+  if (!on) last.current = children;
+  return last.current;
+}
+
 function OnboardingScreen() {
   const params = useLocalSearchParams<{ auto?: string | string[] }>();
   const autoStartRequested = useMemo(() => {
@@ -202,6 +209,7 @@ function OnboardingScreen() {
   const phoneTimezone = useMemo(() => readCurrentPhoneTimezone(), []);
   const phoneTimezoneResolution = useMemo(() => resolvePhoneTimezoneForDevice(phoneTimezone), [phoneTimezone]);
 
+  const [isLeaving, setIsLeaving] = useState(false);
   const [setupError, setSetupError] = useState<string | null>(null);
   const [claimedFlowStep, setClaimedFlowStep] = useState<ClaimedFlowStep>("habit");
   const [isFinishingSetup, setIsFinishingSetup] = useState(false);
@@ -815,7 +823,7 @@ function OnboardingScreen() {
     setClaimedFlowStep("visibility");
   }
 
-  async function handleCloseOnboarding() {
+  function handleCloseOnboarding() {
     setAutoStartPending(false);
     setSetupError(null);
 
@@ -832,16 +840,10 @@ function OnboardingScreen() {
       session.status === "failed";
 
     if (session?.status === "awaiting_ap") {
+      setIsLeaving(true);
       controller.resetLocalAttempt("dismiss_onboarding_before_provisioning");
-
-      try {
-        await cancelSession({
-          reason: "Setup dismissed before device provisioning started.",
-          sessionId: session.id,
-        });
-      } catch {
-        clearLocalOnboardingSession();
-      }
+      // Not waited for: the page leaves at once.
+      cancelSession({ reason: "Setup dismissed before device provisioning started.", sessionId: session.id }).catch(clearLocalOnboardingSession);
     }
 
     if (router.canGoBack()) {
@@ -973,6 +975,7 @@ function OnboardingScreen() {
   const showHandoffOverlay = activeStage === "finishing_board" || activeStage === "welcome";
 
   return (
+    <StaysAsItWas on={isLeaving}>
     <View style={{ flex: 1, backgroundColor: theme.colors.bgBase }}>
       <StatusBar style="light" />
       <ScreenFrame
@@ -980,7 +983,7 @@ function OnboardingScreen() {
         // last palette on the style step behind "Finish setup".
         footer={onboardingBottomAction && !buttonsScroll ? <SetupBottomActionBar>{onboardingBottomAction}</SetupBottomActionBar> : undefined}
         contentMaxWidth={theme.layout.narrowContentWidth}
-        bar={setupBar({ hidden: showHandoffOverlay, onClose: () => void handleCloseOnboarding(), step: onboardingStep, totalSteps: ONBOARDING_TOTAL_STEPS + (asksWhoSees ? 1 : 0) })}
+        bar={setupBar({ hidden: showHandoffOverlay, onClose: handleCloseOnboarding, step: onboardingStep, totalSteps: ONBOARDING_TOTAL_STEPS + (asksWhoSees ? 1 : 0) })}
         scroll
       >
         <SetupFeedbackOverlay
@@ -1245,5 +1248,6 @@ function OnboardingScreen() {
         </Animated.View>
       ) : null}
     </View>
+    </StaysAsItWas>
   );
 }

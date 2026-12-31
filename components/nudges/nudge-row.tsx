@@ -7,17 +7,21 @@ import { SENT_TEXT, SentLine } from "@/components/cheers/sent-line";
 import { Avatar } from "@/components/community/community-ui";
 import { Icon } from "@/components/ui/icon";
 import { Press } from "@/components/ui/press";
+import { Said } from "@/components/ui/said";
 import { theme } from "@/constants/theme";
 import { useCommunityActions } from "@/hooks/use-community";
 import { useNudges } from "@/hooks/use-nudges";
 import { personRoute } from "@/lib/community/links";
 import { BLOCK_COPY, classifyCommunityError, nameWithHandle, REPORT_REASONS } from "@/lib/community/rules";
-import { askFirst, showMenu, showToast } from "@/lib/dialog";
+import { askFirst, showMenu } from "@/lib/dialog";
 import { HOLDS_A_NAME } from "@/lib/measure";
 import { MOTION, timing } from "@/lib/motion";
 import { isHidden, type PastNudge, type ReceivedNudge } from "@/lib/nudges";
+import { say, sayProblem } from "@/lib/said";
 
 import { NudgeSymbol } from "./nudge-symbol";
+
+const placeOf = (nudge: ReceivedNudge) => `message ${nudge.id}`;
 
 function useNudgeMenu() {
   const { report } = useNudges();
@@ -30,8 +34,8 @@ function useNudgeMenu() {
         label,
         onPress: () =>
           void report({ id: nudge.id, reason: value })
-            .then((isSent) => (isSent ? showToast("Report sent. They aren’t told.") : showToast("You’ve sent the most reports allowed today. You can block them now.", "error")))
-            .catch((error) => showToast(classifyCommunityError(error).title, "error")),
+            .then((isSent) => (isSent ? say(placeOf(nudge), "Report sent. They aren’t told.") : sayProblem(placeOf(nudge), "You’ve sent the most reports allowed today. You can block them now.")))
+            .catch((error) => sayProblem(placeOf(nudge), classifyCommunityError(error).title)),
       })),
     );
   }
@@ -39,10 +43,10 @@ function useNudgeMenu() {
   async function blockThem(nudge: ReceivedNudge) {
     if (!(await askFirst({ title: `Block ${nameWithHandle(nudge.name, nudge.handle)}?`, body: BLOCK_COPY, confirm: "Block", destructive: true }))) return;
     try {
-      await block.mutateAsync(nudge.userId);
-      showToast(`You blocked ${nudge.name}`);
+      await block.mutateAsync({ userId: nudge.userId });
+      say(placeOf(nudge), `You blocked ${nudge.name}`);
     } catch (error) {
-      showToast(classifyCommunityError(error).title, "error");
+      sayProblem(placeOf(nudge), classifyCommunityError(error).title);
     }
   }
 
@@ -102,7 +106,7 @@ export function NudgeRow({ habit, nudge }: { /** Which of mine it was for, when 
     </SentLine>
   );
   return (
-    <View style={{ minHeight: 72, flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 5 }}>
+    <View style={{ minHeight: 72, flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 10 }}>
       <Press
         {...HOLDS_A_NAME}
         accessibilityHint={nudge.handle ? "Opens their page" : undefined}
@@ -118,6 +122,7 @@ export function NudgeRow({ habit, nudge }: { /** Which of mine it was for, when 
         <View style={{ flex: 1, minWidth: 0 }}>
           {name}
           {words}
+          <Said of={placeOf(nudge)} top={2} />
         </View>
       </Press>
       <Press accessibilityLabel={`More about the message from ${nudge.name}`} accessibilityRole="button" hitSlop={4} onPress={() => openMenu(nudge)} style={{ width: 40, height: 40, marginRight: -11, alignItems: "center", justifyContent: "center" }}>

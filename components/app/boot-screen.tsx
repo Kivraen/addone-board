@@ -32,6 +32,8 @@ export function BootOverlay() {
   const opacity = useSharedValue(1);
   const busy = waiting || !revealed;
 
+  useLayoutEffect(() => useBootStore.setState({ isCovered: mounted }), [mounted]);
+
   useEffect(() => {
     if (revealed) return;
     const timer = setTimeout(() => setRevealed(true), REVEAL_LIMIT_MS);

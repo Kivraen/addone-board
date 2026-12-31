@@ -3,27 +3,48 @@ import * as Clipboard from "expo-clipboard";
 import { type Href, useRouter } from "expo-router";
 import { Share, Text, useWindowDimensions, View } from "react-native";
 
+import { ProfileFace } from "@/components/app/profile-face";
 import { BarButton, StudioTitle } from "@/components/app/studio-controls";
-import { Avatar } from "@/components/community/community-ui";
 import { useStacked } from "@/components/community/people-cards";
 import { TextBar } from "@/components/community/people-loading";
 import { ScreenScrollView, ScreenSection } from "@/components/layout/screen-frame";
 import { SettingsGroup, SettingsRow } from "@/components/settings/device-settings-scaffold";
 import { Button } from "@/components/ui/button";
+import { Press } from "@/components/ui/press";
+import { Said, useSaid } from "@/components/ui/said";
 import { theme } from "@/constants/theme";
 import { useAuth } from "@/hooks/use-auth";
-import { useCommunityMe } from "@/hooks/use-community";
+import { useBlockedPeople, useCommunityMe, useCommunityPerson } from "@/hooks/use-community";
+import { useDevices } from "@/hooks/use-devices";
 import { useMyColor } from "@/hooks/use-my-color";
 import { useSocialProfile } from "@/hooks/use-social-profile";
 import { useWaitingUpdates } from "@/hooks/use-waiting-updates";
-import { personShareLink } from "@/lib/community/links";
+import { personRoute, personShareLink } from "@/lib/community/links";
 import { SETTINGS_PATH } from "@/lib/device-routes";
-import { askFirst, showToast, untilSheetLeft } from "@/lib/dialog";
-import { friendColorName } from "@/lib/friend-color";
+import { withAlpha } from "@/lib/color";
+import { askFirst, untilSheetLeft } from "@/lib/dialog";
+import { FRIEND_COLORS, friendColorName } from "@/lib/friend-color";
 import { triggerNavigationHaptic } from "@/lib/haptics";
 import { failures } from "@/lib/observability";
+import { daysDoneLine } from "@/lib/profile-days";
+import { say } from "@/lib/said";
 import { webAppAddress } from "@/lib/web-app";
 import { isWideWebLayout, WIDE_PAGE } from "@/lib/web-layout";
+
+/** Longer, or with large text, an email address gets a line of its own: it is never cut. */
+const SHORT_EMAIL = 24;
+
+/** My color, as the light it is on a friend's board. Automatic is a little of each of the four. */
+function ColorLight({ color }: { color: string | null }) {
+  if (color) return <View style={{ width: 22, height: 22, borderRadius: 6, borderCurve: "continuous", backgroundColor: color, boxShadow: `0 0 12px 1px ${withAlpha(color, 0.4)}` }} />;
+  return (
+    <View style={{ width: 22, height: 22, flexDirection: "row", flexWrap: "wrap", gap: 2 }}>
+      {FRIEND_COLORS.slice(0, 4).map((one) => (
+        <View key={one.color} style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: one.color }} />
+      ))}
+    </View>
+  );
+}
 
 interface ProfileTabContentProps {
   bottomInset?: number;
@@ -39,6 +60,9 @@ export function ProfileTabContent({ bottomInset = theme.layout.tabScrollBottom }
   const { isLoading: isLoadingCommunity, me: communityMe } = useCommunityMe();
   const myColor = useMyColor();
   const updates = useWaitingUpdates();
+  const { devices, isLoading: isLoadingBoards } = useDevices();
+  const { blocked, problem: blockedProblem } = useBlockedPeople(communityMe?.available === true);
+  const invited = useSaid("invite");
 
   const isSigningOut = useRef(false);
 
@@ -60,7 +84,7 @@ export function ProfileTabContent({ bottomInset = theme.layout.tabScrollBottom }
     const link = personShareLink(handle, { origin: webAppAddress() });
     if (process.env.EXPO_OS === "web") {
       await Clipboard.setStringAsync(link);
-      showToast("Link copied");
+      say("invite", "Link copied");
       return;
     }
     await Share.share(process.env.EXPO_OS === "ios" ? { url: link } : { message: link }).catch((error) => failures.note(error, "share"));
@@ -81,45 +105,60 @@ export function ProfileTabContent({ bottomInset = theme.layout.tabScrollBottom }
     });
   }
 
+  const handle = joined ? (communityMe?.handle ?? null) : null;
+  // Read ahead: "How others see you" then slides in with its content.
+  useCommunityPerson(handle);
+  const daysDone = daysDoneLine(devices);
+  const align = wide ? "left" : "center";
+  const line = { fontSize: 15, letterSpacing: -0.15, lineHeight: 20, textAlign: align } as const;
+
   // While it loads, everything already has its place: nothing on this page moves.
-  const editButton = isProfileOutOfReach ? (
-    <Button compact label="Try again" onPress={() => void retryProfile()} tone="secondary" />
-  ) : isLoading ? (
-    <View style={{ width: 62, height: 34 }} />
-  ) : (
-    <Button accessibilityLabel="Edit profile" compact label={profileNeedsSetup ? "Finish" : "Edit"} onPress={openEditMode} tone={profileNeedsSetup ? "primary" : "secondary"} />
-  );
+  const face = <ProfileFace isReady={!isLoading} name={faceName} onUnfinished={profileNeedsSetup ? openEditMode : null} size={wide ? 128 : 116} url={previewAvatarUri} />;
   const shownAs = (
-    <View style={wide ? { gap: 4 } : { flex: 1, minWidth: 0, gap: 2 }}>
+    <View style={{ alignSelf: "stretch" }}>
+      <View style={{ alignItems: wide ? "flex-start" : "center", gap: 3 }}>
+        {isProfileOutOfReach ? (
+          <Text style={{ color: theme.colors.textPrimary, fontSize: 17, lineHeight: 22, textAlign: align }}>Your profile couldn't be loaded.</Text>
+        ) : isLoading ? (
+          <>
+            <TextBar bar={18} line={34} width={168} />
+            <TextBar bar={11} line={21} width={104} />
+          </>
+        ) : (
+          <>
+            <Text
+              accessibilityRole="header"
+              numberOfLines={2}
+              selectable
+              style={{ color: theme.colors.textPrimary, fontSize: wide ? 30 : 28, lineHeight: wide ? 36 : 34, fontWeight: "600", letterSpacing: -0.9, textAlign: align }}
+            >
+              {previewName}
+            </Text>
+            {previewUsername ? (
+              <Text numberOfLines={1} selectable style={{ color: theme.colors.textSecondary, fontSize: 16, lineHeight: 21, letterSpacing: -0.25 }}>
+                {`@${previewUsername}`}
+              </Text>
+            ) : null}
+          </>
+        )}
+        {daysDone || isLoadingBoards ? <Text style={{ ...line, color: theme.colors.textTertiary, paddingTop: 5 }}>{daysDone ?? " "}</Text> : null}
+      </View>
+      {/* As wide as the page: in a column that centers it would be measured without a width. */}
+      <Said center={!wide} of="photo" top={7} />
+    </View>
+  );
+  const buttons = (
+    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10, justifyContent: wide ? "flex-start" : "center" }}>
       {isProfileOutOfReach ? (
-        <Text style={{ color: theme.colors.textPrimary, fontSize: 17, lineHeight: 22 }}>Your profile couldn't be loaded.</Text>
+        <Button compact label="Try again" onPress={() => void retryProfile()} tone="secondary" />
       ) : isLoading ? (
-        <>
-          <TextBar bar={15} line={wide ? 36 : 27} width={148} />
-          <TextBar bar={10} line={20} width={96} />
-        </>
+        <View style={{ width: 98, height: 34 }} />
       ) : (
-        <Text
-          numberOfLines={2}
-          selectable
-          style={{
-            color: theme.colors.textPrimary,
-            fontSize: wide ? 30 : 22,
-            lineHeight: wide ? 36 : 27,
-            fontWeight: "600",
-            letterSpacing: wide ? -0.9 : -0.6,
-          }}
-        >
-          {previewName}
-        </Text>
+        <Button compact label={profileNeedsSetup ? "Finish your profile" : "Edit name"} onPress={openEditMode} tone={profileNeedsSetup ? "primary" : "secondary"} />
       )}
-      {[previewUsername ? `@${previewUsername}` : null, email].map((line) =>
-        line ? (
-          <Text key={line} numberOfLines={1} selectable style={{ color: theme.colors.textSecondary, fontSize: 15, lineHeight: 20, letterSpacing: -0.15 }}>
-            {line}
-          </Text>
-        ) : null,
-      )}
+      {isLoadingCommunity || handle ? (
+        <Button compact label="Invite a friend" onPress={() => (handle ? void sharePage(handle) : undefined)} said={invited?.text ?? null} tone="secondary" />
+      ) : null}
     </View>
   );
   const settingsButton = (
@@ -129,18 +168,28 @@ export function ProfileTabContent({ bottomInset = theme.layout.tabScrollBottom }
     <>
       {isLoadingCommunity || communityMe?.available ? (
         <SettingsGroup title="People">
-          {isLoadingCommunity || (joined && communityMe?.handle) ? <SettingsRow onPress={communityMe?.handle ? () => void sharePage(communityMe.handle!) : undefined} plain title="Invite a friend" /> : null}
-          {myColor.available ? <SettingsRow onPress={() => router.push("/profile/color" as Href)} title="Your color" value={friendColorName(myColor.color)} /> : null}
-          <SettingsRow onPress={() => router.push("/community/profile" as Href)} title="Blocked people" />
+          {isLoadingCommunity || handle ? <SettingsRow onPress={() => (handle ? router.push(personRoute(handle) as Href) : undefined)} title="How others see you" /> : null}
+          {myColor.available || myColor.isLoading ? (
+            <SettingsRow accessibilityLabel={`Your color, ${friendColorName(myColor.color)}`} onPress={() => router.push("/profile/color" as Href)} title="Your color" trailing={<ColorLight color={myColor.color} />} />
+          ) : null}
+          {/* Only with somebody on it. When the list couldn't be read, its page says so. */}
+          {blocked.length > 0 || blockedProblem ? <SettingsRow onPress={() => router.push("/community/profile" as Href)} title="Blocked people" value={blocked.length > 0 ? String(blocked.length) : undefined} /> : null}
         </SettingsGroup>
       ) : null}
 
       {isReviewerPreview || mode === "cloud" ? (
         <SettingsGroup title="Account">
+          {email ? <SettingsRow {...(stacked || email.length > SHORT_EMAIL ? { detail: email } : { value: email })} title="Email" /> : null}
           {isReviewerPreview ? <SettingsRow onPress={() => void exitReviewerPreview()} plain title="Leave the sample" /> : null}
           {mode === "cloud" ? <SettingsRow onPress={confirmSignOut} plain title="Sign out" /> : null}
-          {mode === "cloud" ? <SettingsRow destructive onPress={() => router.push("/account-deletion")} title="Delete account" /> : null}
         </SettingsGroup>
+      ) : null}
+
+      {/* Words, not a row: hardly anybody needs it, and right under "Sign out" it was easy to hit by mistake. Apple wants it easy to find, so it stays on this page. */}
+      {mode === "cloud" ? (
+        <Press accessibilityRole="button" onPress={() => router.push("/account-deletion")} style={{ alignSelf: "center", minHeight: 44, justifyContent: "center", paddingHorizontal: 20 }}>
+          <Text style={{ color: theme.colors.textTertiary, fontSize: 15, lineHeight: 20, letterSpacing: -0.15, textAlign: "center" }}>Delete account</Text>
+        </Press>
       ) : null}
     </>
   );
@@ -156,9 +205,9 @@ export function ProfileTabContent({ bottomInset = theme.layout.tabScrollBottom }
           </View>
           <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 72 }}>
             <View style={{ width: 320, gap: 24, alignItems: "flex-start" }}>
-              <Avatar name={faceName} size={128} url={previewAvatarUri} />
+              {face}
               {shownAs}
-              {editButton}
+              {buttons}
             </View>
             <View style={{ flex: 1, minWidth: 0, maxWidth: 720, gap: 28 }}>{groups}</View>
           </View>
@@ -170,23 +219,11 @@ export function ProfileTabContent({ bottomInset = theme.layout.tabScrollBottom }
   return (
     <ScreenScrollView bottomInset={bottomInset} contentMaxWidth={520} tabTop={{ action: settingsButton, title: "Profile" }}>
       <ScreenSection style={{ gap: 32, paddingTop: 24 }}>
-        {stacked ? (
-          // With large text the name needs the whole width.
-          <View key="stacked" style={{ gap: 14 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-              <Avatar name={faceName} size={72} url={previewAvatarUri} />
-              {editButton}
-            </View>
-            <View style={{ flexDirection: "row" }}>{shownAs}</View>
-          </View>
-        ) : (
-          // A key of its own: with the parts of the other one, the text size changed while away pushed Edit off the page.
-          <View key="row" style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
-            <Avatar name={faceName} size={72} url={previewAvatarUri} />
-            {shownAs}
-            {editButton}
-          </View>
-        )}
+        <View style={{ alignItems: "center", gap: 16 }}>
+          {face}
+          {shownAs}
+          {buttons}
+        </View>
         {groups}
       </ScreenSection>
     </ScreenScrollView>

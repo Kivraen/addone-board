@@ -3,6 +3,7 @@
 import { CHEER_COLORS, type Cheers, type ReceivedCheer } from "@/lib/cheers";
 
 import { demoAvatarUrl } from "./demo-avatars";
+import { demoDay } from "./demo-day";
 
 export function demoCheers(now = Date.now()): Cheers {
   const HOUR = 3_600_000;
@@ -12,7 +13,7 @@ export function demoCheers(now = Date.now()): Cheers {
     boardId: null,
     canCheer: false,
     color: CHEER_COLORS[color],
-    day: new Date(now - hours * HOUR).toISOString().slice(0, 10),
+    day: demoDay(now - hours * HOUR),
     handle: name.toLowerCase().replace(" ", ""),
     id: `demo-cheer-${id}`,
     name,
@@ -22,7 +23,7 @@ export function demoCheers(now = Date.now()): Cheers {
     week: false,
     ...more,
   });
-  const daysAgo = (days: number) => new Date(now - days * 24 * HOUR).toISOString().slice(0, 10);
+  const daysAgo = (days: number) => demoDay(now, days);
   const yesterday = daysAgo(1);
   return {
     available: true,

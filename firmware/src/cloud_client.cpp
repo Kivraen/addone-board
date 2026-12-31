@@ -1281,6 +1281,11 @@ bool CloudClient::makeRoom() {
   return true;
 }
 
+void CloudClient::logLink() {
+  Serial.printf("Wi-Fi %d dBm, free %u, largest block %u\n", static_cast<int>(WiFi.RSSI()),
+                static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()));
+}
+
 void CloudClient::dropConnection() {
   if (kept_) {
     kept_->client.stop();
@@ -1383,6 +1388,12 @@ bool CloudClient::postRpc_(const char* rpcName, const String& payload, String& r
   }
 
   Serial.printf("Cloud RPC %s -> HTTP %d\n", rpcName, code);
+  if (code > 0) {
+    failedCalls_ = 0;
+  } else {
+    if (failedCalls_ < UINT8_MAX) failedCalls_ = failedCalls_ + 1;
+    logLink();
+  }
 #if ADDONE_DEBUG_LOG_RPC_BODIES
   if (responseBody.length() > 0) {
     Serial.printf("Cloud RPC %s response: %s\n", rpcName, responseBody.c_str());

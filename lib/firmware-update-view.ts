@@ -91,6 +91,12 @@ export function automaticUpdatesNote(installed: string, enabled: boolean) {
     : "New firmware installs by itself. The board restarts once, and its lights go off for a moment. Your days and settings stay.";
 }
 
+/** Whether a tap on Install would work now. `installed`: what the board itself says last, newer than the summary after an update by itself. */
+export function canInstallNow(input: Parameters<typeof firmwareView>[0]) {
+  const { action, next } = firmwareView(input);
+  return action !== null && next !== input.installed;
+}
+
 function needsUsb(summary: DeviceFirmwareUpdateSummary) {
   return summary.lastFailureCode === "command_rejected" && /unsupported command kind/i.test(summary.lastFailureDetail ?? "");
 }

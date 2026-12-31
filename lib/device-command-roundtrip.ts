@@ -840,13 +840,21 @@ export function createDeviceCommandRunner(ports: DeviceCommandPorts, lanes: Devi
 
       // The board is ahead of the cloud. Catch up, then send the same intent once more.
       trace("failed: conflict, retrying");
-      if (owns()) {
-        overlay.clearToggleSession(sessionDeviceId);
-      }
+      // The day stays as it was tapped until the retry puts up its own: it would go back and forth on screen.
+      let isCleared = false;
+      const clearSession = () => {
+        if (!isCleared && owns()) {
+          overlay.clearToggleSession(sessionDeviceId);
+        }
+        isCleared = true;
+      };
+      // Not for ever: a request can stay without any answer.
+      inBackground("Toggle session could not be cleared", () => clock.sleep(DEVICE_COMMAND_WAIT_TIMEOUT_MS), clearSession);
       const refreshed = await refreshSnapshot({ deviceId: target?.id ?? sessionDeviceId });
       if (refreshed.status !== "confirmed") {
         await invalidateQuietly();
       }
+      clearSession();
       return toggleAttempt(request, { ...lane, allowConflictRetry: false, desiredState, seen });
     };
 

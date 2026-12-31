@@ -84,9 +84,14 @@ class Board:
 
     def lit(self):
         """How many lights are on."""
-        mark = len(self.log)
-        self.send({"bench": "lights"})
-        rgb = re.search(r'"rgb":"([0-9a-f]+)"', self.wait(r'"bench":"lights"', 10, mark)).group(1)
+        # The other task's log can come in the middle of the line: then ask again.
+        for _ in range(5):
+            mark = len(self.log)
+            self.send({"bench": "lights"})
+            found = re.search(r'"rgb":"([0-9a-f]{1008})"', self.wait(r'"bench":"lights"', 10, mark))
+            if found:
+                break
+        rgb = found.group(1)
         return [rgb[i : i + 6] for i in range(0, len(rgb), 6)]
 
     def wait(self, pattern, seconds, start=0):

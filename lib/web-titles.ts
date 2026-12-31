@@ -13,7 +13,7 @@ const TITLES: Record<string, string> = {
   colors: "Edit palette",
   "email-preferences": "Emails",
   draw: "Draw",
-  edit: "Edit profile",
+  edit: "Your name",
   firmware: "Firmware",
   friends: "People",
   "friends-board": "Shared board",

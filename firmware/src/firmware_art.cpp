@@ -14,6 +14,7 @@ constexpr const char* kNamespace = "ao_art";
 constexpr const char* kChoiceKey = "choice";
 constexpr const char* kPieceKey = "piece";
 constexpr const char* kNudgeKey = "nudge";
+constexpr const char* kOlderKey = "older";
 constexpr uint8_t kStateVersion = 1;  // of the nudge
 constexpr uint8_t kChoiceVersion = 1;
 // Storage is counted in entries of 32 bytes. This much stays free for the days and the Wi-Fi.
@@ -64,6 +65,8 @@ void FirmwareApp::loadArt_() {
     memcpy(&artSettings_, stored + 1, sizeof(artSettings_));
     artSettings_.piece[sizeof(artSettings_.piece) - 1] = '\0';
   }
+  AfterCheckin::Older older;
+  if (prefs.getBytes(kOlderKey, &older, sizeof(older)) == sizeof(older)) olderDays_ = older;
   prefs.end();
 }
 
@@ -74,7 +77,26 @@ void FirmwareApp::forgetArt_() {
     prefs.end();
   }
   artSettings_ = AfterCheckin::Settings{};
+  olderDays_ = AfterCheckin::Older{};
   nudge_ = Nudge::State{};
+}
+
+bool FirmwareApp::storeOlderDays_() {
+  Preferences prefs;
+  if (!roomFor(sizeof(olderDays_)) || !prefs.begin(kNamespace, false)) return false;
+  const bool stored = prefs.putBytes(kOlderKey, &olderDays_, sizeof(olderDays_)) == sizeof(olderDays_);
+  prefs.end();
+  return stored;
+}
+
+void FirmwareApp::keepOlderDays_() {
+  if (habitTracker_.notStored()) return;
+  if (AfterCheckin::keepUp(olderDays_, habitTracker_.core().log) || olderDaysWait_) olderDaysWait_ = !storeOlderDays_();
+}
+
+void FirmwareApp::forgetOlderDays_() {
+  olderDays_ = AfterCheckin::Older{};
+  keepOlderDays_();
 }
 
 void FirmwareApp::loadNudge_() {
@@ -184,11 +206,12 @@ bool FirmwareApp::flashMustWait_() const {
           (artPlayer_.trial() || artPlayer_.phase(millis(), since) != AfterCheckin::Phase::Art));
 }
 
-FirmwareApp::ArtReport FirmwareApp::artReport_() const {
+FirmwareApp::ArtReport FirmwareApp::artReport_() {
+  keepOlderDays_();
   // Since when it plays lets an app that wakes up later join in, or see that it is over. Art for a
   // while counts from its last start, art until the next day from the first, as a story does.
   const bool plays = artPlayer_.active() && !artPlayer_.trial();
-  return {artSettings_, plays ? static_cast<int32_t>((artSettings_.minutes ? artPlayer_.playedMs(millis()) : millis() - artSinceMs_) / 1000) : -1, nudge_};
+  return {artSettings_, plays ? static_cast<int32_t>((artSettings_.minutes ? artPlayer_.playedMs(millis()) : millis() - artSinceMs_) / 1000) : -1, nudge_, olderDays_};
 }
 
 void FirmwareApp::describeArt_(const ArtReport& art, JsonObject settings) {
@@ -207,10 +230,17 @@ void FirmwareApp::describeArt_(const ArtReport& art, JsonObject settings) {
   out["hour12"] = art.settings.hour12;
   if (art.settings.piece[0]) out["piece"] = art.settings.piece;
   if (art.playingS >= 0) out["playing_s"] = art.playingS;
+  if (art.older.before != DayLog::kNoDate) {
+    char before[11];
+    DayLog::formatDate(art.older.before, before);
+    JsonObject older = out.createNestedObject("older");
+    older["before"] = before;
+    older["days"] = art.older.days;
+  }
 }
 
 // {"show","minutes","day","goal","extra","hour12","piece","data","try","stop",
-// "expires_at"}, each one optional, or {"nudge"} alone. "try" plays it now, for a moment, and keeps nothing. "stop" only
+// "expires_at"}, each one optional, or {"nudge"} or {"older"} alone. "try" plays it now, for a moment, and keeps nothing. "stop" only
 // ends what plays. Neither means anything hours later, so both come with "expires_at".
 bool FirmwareApp::applyArtCommand_(const String& payloadJson, String& failureReason) {
   DynamicJsonDocument doc(payloadJson.length() + 1024);
@@ -220,6 +250,25 @@ bool FirmwareApp::applyArtCommand_(const String& payloadJson, String& failureRea
   }
   JsonObjectConst payload = doc.as<JsonObjectConst>();
   if (!payload["nudge"].isNull()) return applyNudge_(payload["nudge"], failureReason);
+  if (!payload["older"].isNull()) {
+    // How many days were done before a date: the board can't know that of days before its log.
+    AfterCheckin::Older older;
+    older.days = payload["older"]["days"] | 0U;
+    if (stateMutex_ && xSemaphoreTake(stateMutex_, pdMS_TO_TICKS(25)) != pdTRUE) {
+      failureReason = "Device state busy.";
+      return false;
+    }
+    const bool fits = DayLog::parseDate(payload["older"]["before"] | "", older.before) &&
+                      DayLog::contains(habitTracker_.core().log, older.before);
+    if (fits) olderDays_ = older;
+    const bool stored = fits && storeOlderDays_();
+    if (fits) olderDaysWait_ = !stored;
+    if (stored) habitTracker_.bumpRevisionForSettings();
+    if (stateMutex_) xSemaphoreGive(stateMutex_);
+    if (stored) markRuntimeSnapshotDirty_();
+    else failureReason = "Failed to store older days.";
+    return stored;
+  }
   const String expiresAt = payload["expires_at"] | "";
   const String now = timeService_.currentUtcIsoTimestamp();
   if (!expiresAt.isEmpty() && !now.isEmpty() && now >= expiresAt) {
@@ -265,8 +314,8 @@ bool FirmwareApp::applyArtCommand_(const String& payloadJson, String& failureRea
     } else if (state_ != FirmwareState::Reward) {
       artPiece_.reset();
     }
-    const uint8_t animation = wanted.press[0] > 0 && wanted.press[0] != AfterCheckin::kNoAnimation && !payload["day"].isNull()
-                                  ? wanted.press[0] - 1
+    const uint8_t animation = wanted.press[0] != AfterCheckin::kSurprise && !payload["day"].isNull()
+                                  ? AfterCheckin::animationFor(wanted, CheckinAnimation::AnyDay, 0, 0)
                                   : AfterCheckin::kNoAnimation;
     // A cheer plays through once and is over, so that the next one can follow.
     const uint32_t runMs = (payload["once"] | false) && length ? BoardArt::runMs(artPiece_.get()) : 0;
@@ -333,7 +382,8 @@ bool FirmwareApp::startAfterCheckin_(int8_t successBefore) {
   const int32_t today = core.boardToday();
   const CheckinAnimation::Level level =
       AfterCheckin::levelFor(habitTracker_.isSimple(), successBefore, core.grid.success[0]);
-  const uint8_t animation = AfterCheckin::animationFor(artSettings_, level, today);
+  keepOlderDays_();
+  const uint8_t animation = AfterCheckin::animationFor(artSettings_, level, today, allDays_());
   return startArt_(animation, true);
 }
 
@@ -392,10 +442,7 @@ void FirmwareApp::drawArt_(uint32_t ms, BoardFrame& out) {
     const int hour = artHour12_ ? (now.tm_hour + 11) % 12 + 1 : now.tm_hour;
     BoardArt::drawClock(hour, now.tm_min, boardRenderer_.colors(deviceSettings_.current()).dayOn.raw, pixels(out));
   } else {
-    const HabitCore& core = habitTracker_.core();
-    int days = 0;
-    for (int32_t day = 0; day < DayLog::kDays; ++day) days += DayLog::get(core.log, core.log.end - day);
-    BoardArt::drawNumber(days, ms, boardRenderer_.colors(deviceSettings_.current()).dayOn.raw, pixels(out));
+    BoardArt::drawNumber(allDays_(), ms, boardRenderer_.colors(deviceSettings_.current()).dayOn.raw, pixels(out));
   }
 }
 
@@ -429,17 +476,16 @@ void FirmwareApp::tickReward_() {
 
   uint32_t since = 0;
   const AfterCheckin::Phase phase = artPlayer_.phase(millis(), since);
-  if (buttonInput_.hasShortPress() && artPlayer_.trial() && !(artResumes_ && isTodayDone_())) {
-    // The press is today's check-in and stays queued for Tracking. With today done it only ends the
-    // try-out, and enterState_ drops it.
-    enterState_(FirmwareState::Tracking);
-    return;
-  }
-  if (phase == AfterCheckin::Phase::Over && artResumes_ && isTodayDone_()) {
+  // An update that was asked for waits for a celebration or a try-out, not for the art of the day.
+  const bool update = otaClient_.updateRequested() && WiFi.status() == WL_CONNECTED;
+  if (phase == AfterCheckin::Phase::Over && artResumes_ && !update && isTodayDone_()) {
     showArtNow_();
     return;
   }
-  if (phase == AfterCheckin::Phase::Over || !hasAuthoritativeTime_() || buttonInput_.consumeShortPress()) {
+  // The press stays queued: with today open (also on a new day) it is the check-in, with today done
+  // it only ends what plays, and enterState_ drops it.
+  if (phase == AfterCheckin::Phase::Over || !hasAuthoritativeTime_() || buttonInput_.hasShortPress() ||
+      (update && phase == AfterCheckin::Phase::Art && !artPlayer_.trial())) {
     enterState_(FirmwareState::Tracking);
     return;
   }
@@ -482,7 +528,7 @@ void FirmwareApp::tickReward_() {
       const BoardRenderer::Palette colors = boardRenderer_.colors(deviceSettings_.current());
       CheckinAnimation::draw(artPlayer_.animation(), colors.dayOn.raw,
                              habitTracker_.isSimple() ? colors.dayOn.raw : colors.weekSuccess.raw, row, col,
-                             pixels(habit), pixels(habit), since, pixels(out));
+                             pixels(habit), pixels(habit), since, allDays_(), pixels(out));
     }
   }
   const uint8_t brightness = deviceSettings_.resolveBrightness(ambientLight_.normalized01());

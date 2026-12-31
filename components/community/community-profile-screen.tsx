@@ -6,14 +6,16 @@ import { View } from "react-native";
 
 import { Icon } from "@/components/ui/icon";
 import { Press } from "@/components/ui/press";
+import { Said } from "@/components/ui/said";
 import { theme } from "@/constants/theme";
 import { useBlockedPeople, useCommunityActions, useCommunityMe } from "@/hooks/use-community";
+import { announce } from "@/lib/announce";
 import { openReportFor } from "@/lib/community/report-target";
 import {
   classifyCommunityError,
   memberNotice,
 } from "@/lib/community/rules";
-import { showToast } from "@/lib/dialog";
+import { sayProblem } from "@/lib/said";
 
 import {
   Body,
@@ -59,9 +61,10 @@ export function CommunityProfileScreen() {
     setUnblocking(userId);
     try {
       await actions.unblock.mutateAsync(userId);
-      showToast(`Unblocked ${name}`);
+      // Their row leaves the list.
+      announce(`Unblocked ${name}`);
     } catch (error) {
-      showToast(`Still blocked. ${classifyCommunityError(error).title}`, "error");
+      sayProblem(`unblock ${userId}`, `Still blocked. ${classifyCommunityError(error).title}`);
     } finally {
       setUnblocking(null);
     }
@@ -81,6 +84,7 @@ export function CommunityProfileScreen() {
             <View key={person.userId} style={{ flexDirection: "row", alignItems: "center" }}>
               <View style={{ flex: 1, minWidth: 0 }}>
                 <PersonRow displayName={person.displayName} handle={person.handle} />
+                <Said of={`unblock ${person.userId}`} />
               </View>
               <Button
                 accessibilityLabel={`Unblock ${person.displayName}`}

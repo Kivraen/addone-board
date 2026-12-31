@@ -120,7 +120,7 @@ select pg_temp.assert(pg_temp.asks(1, 'get_nudges') -> 'received' = '[]' and pg_
 delete from public.nudges;
 select pg_temp.assert(pg_temp.nudge(2, :'board') = 'closed'
   and pg_temp.asks(2, 'get_nudges') -> 'open' = '[]', 'a complete week can be nudged');
--- It gets a cheer instead, as often as a check-in does, in the light of the day that reached the goal.
+-- Nor is it cheered on a day without a check-in, neither for today nor for the week, also when it was before.
 delete from public.device_day_states where device_id = :'device' and local_date = :'today'::date;
 create function pg_temp.cheer(p_times integer, p_day date, p_board uuid) returns integer language plpgsql as $$
 declare
@@ -136,32 +136,15 @@ end;
 $$;
 select date_trunc('week', :'today'::date)::date as monday \gset
 select max(local_date) as goal_day from public.device_day_states where device_id = :'device' and is_done and local_date >= :'monday' \gset
-select pg_temp.assert(pg_temp.cheer(1, :'monday', :'board') = 1 and pg_temp.cheer(2, :'monday', :'board') = 1, 'a complete week can''t be cheered twice');
-select pg_temp.assert((select count(*) = 1 and bool_and(times = 3 and week_start = :'monday' and for_day = :'goal_day' and for_day <> :'today'::date) from public.cheers), 'the cheer isn''t for the week: ' || (select jsonb_agg(cheers)::text from public.cheers));
-select pg_temp.assert(pg_temp.cheer(1, :'today'::date - 40, :'board') = 0, 'another day than the one it is about was cheered');
--- The day after it is news again, for the board and the phone.
-update public.cheers set created_at = now() - interval '30 hours', seen = true, told = true;
-select pg_temp.assert(pg_temp.cheer(1, :'monday', :'board') = 1, 'not on another day');
-select pg_temp.assert((select created_at = now() and not seen and not told and times = 4 from public.cheers), 'on another day nobody hears of it');
-update public.cheers set told = true;
-select pg_temp.assert(pg_temp.cheer(1, :'monday', :'board') = 1, 'not twice on that day');
-select pg_temp.assert((select told from public.cheers), 'the phone tells twice');
--- Cheered for the day before the goal came down: from now on it is one for the week.
-update public.cheers set week_start = null, full_at = now();
-select pg_temp.assert(pg_temp.cheer(1, :'monday', :'board') = 1, 'cheered for the day, and not for the week');
-select pg_temp.assert((select count(*) = 1 and bool_and(week_start = :'monday') from public.cheers), 'a cheer for the day keeps the week from one');
-update public.notification_settings set cheers_a_day = 6;
-select pg_temp.assert(pg_temp.cheer(1, :'monday', :'board') = 0, 'more than the limit');
-update public.notification_settings set cheers_a_day = null;
--- That day is taken back, and the week stays complete: the next one lands in a day that is lit.
-update public.device_day_states set is_done = false where device_id = :'device' and local_date = :'goal_day';
-update public.devices set weekly_target = 5 where id = :'device';
-select max(local_date) as new_day from public.device_day_states where device_id = :'device' and is_done and local_date >= :'monday' \gset
-select pg_temp.assert(pg_temp.cheer(1, :'monday', :'board') = 1, 'a complete week whose day moved can''t be cheered');
-select pg_temp.assert((select count(*) = 1 from public.cheers where for_day = :'new_day' and week_start = :'monday' and times = 1), 'the cheer went to a day that is dark');
--- Not complete any more, and an old one stays old.
-update public.devices set weekly_target = 7 where id = :'device';
-select pg_temp.assert(pg_temp.cheer(1, :'monday', :'board') = 0, 'a week that isn''t complete was cheered');
+select pg_temp.assert(pg_temp.cheer(1, :'monday', :'board') = 0 and pg_temp.cheer(1, :'today', :'board') = 0 and pg_temp.cheer(1, null, :'board') = 0
+  and not exists (select 1 from public.cheers), 'a complete week was cheered on a day without a check-in');
+insert into public.cheers (from_user_id, to_user_id, board_id, for_day, week_start, color) values (pg_temp.u(2), pg_temp.u(1), :'board', :'goal_day', :'monday', 0);
+select pg_temp.assert(pg_temp.cheer(1, :'monday', :'board') = 0 and pg_temp.cheer(1, :'goal_day', :'board') = 0 and (select times = 1 from public.cheers), 'it was cheered again');
+-- With today's check-in it is, as often as any other, for today.
+insert into public.device_day_states (device_id, history_era, local_date, is_done, effective_at, updated_from)
+values (:'device', public.device_active_history_era(:'device'), :'today', true, now(), 'device');
+select pg_temp.assert(pg_temp.cheer(1, :'today', :'board') = 1 and pg_temp.cheer(2, :'today', :'board') = 1, 'today in a complete week can''t be cheered twice');
+select pg_temp.assert((select times = 3 from public.cheers where for_day = :'today'::date), 'the cheer isn''t for today: ' || (select jsonb_agg(cheers)::text from public.cheers));
 rollback to rules;
 
 -- Away: it can be nudged, and the phone is told once the board is back.

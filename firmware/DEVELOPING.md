@@ -11,7 +11,7 @@ The firmware is C++ with Arduino on a classic ESP32 (4 MB flash), built with Pla
 - **The loop never waits.** `FirmwareApp::loop()` reads the button and draws the lights. Slow work goes in small steps or in the background task, or presses get lost.
 - **Mind the power.** The panel is held to `kSafeMaxBrightness` (40 of 255) and 1,800 mA in `include/config.h`. Raising either needs a stronger supply and thicker wires. Read the wiring part of the build guide first.
 - **Leave the core alone if the board should be able to join an account.** What that is, and why: [Docs/CORE.md](../Docs/CORE.md). Check it with `node tools/firmware-core/check.mjs`. Everything else is yours.
-- **Name your version `2.3.0-mine.1`.** Then our updates over the internet never replace it (`Docs/CORE.md`, "Version").
+- **Name your version `2.4.1-mine.1`.** Then our updates over the internet never replace it (`Docs/CORE.md`, "Version").
 - **No secrets in the code.** `include/cloud_config.public.h` is public: it holds the server's address and its public key, never a password.
 
 ## Pins and parts
@@ -74,7 +74,7 @@ A home without internet, a server that is down or a missing clock chip must neve
 
 A timer looks at both tasks once a minute, whatever the board is doing, so one that stands still can't keep the other from being noticed.
 
-**Joining the Wi-Fi again.** Some routers keep a board joined and stop passing its traffic. After 20 minutes without any answer the board leaves the network and joins it again, then every hour until something answers. That costs a few seconds, and the board counts days all the time. A board without an account waits 3 hours, because it only asks for the time; when no time server has ever answered and it knows the time, it doesn't miss one.
+**Joining the Wi-Fi again.** Some routers keep a board joined and stop passing its traffic. After 20 minutes without any answer the board leaves the network and joins it again, then every hour until something answers. When three calls in a row got no answer, the first time comes after 5 minutes. That costs a few seconds, and the board counts days all the time. A board without an account waits 3 hours, because it only asks for the time; when no time server has ever answered and it knows the time, it doesn't miss one.
 
 **One restart for each outage.** After a full day without the server, the board restarts once between 4 and 5 in the night, in case its own Wi-Fi part is stuck. It remembers that over the restart (`restartedForServer`, not in storage) and restarts for this reason again only after it has reached the server. A power cut forgets it, so there can be one more.
 

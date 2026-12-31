@@ -2,7 +2,7 @@ import { nativeBuildVersion } from "expo-application";
 import Constants from "expo-constants";
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { Platform } from "react-native";
+import { Platform, View } from "react-native";
 
 import { Body, Button, CommunityScreen, Notice, StateCard } from "@/components/community/community-ui";
 import { TextField } from "@/components/ui/text-field";
@@ -93,16 +93,18 @@ function ReportProblem() {
           />
           {state === "failed" ? <Notice text="The report wasn’t sent. Try again, or send it by email." tone="error" /> : null}
           {state === "limit" ? <Notice text="That’s the most reports for one day. Send this one by email." tone="error" /> : null}
-          <Button
-            disabled={message.trim().length === 0}
-            label={canSend ? "Send" : "Write an email"}
-            loading={state === "sending"}
-            onPress={() => void send()}
-          />
-          {state === "failed" || state === "limit" ? <Button label="Send by email" onPress={sendByMail} tone="secondary" /> : null}
-          <Body center tone="quiet">
-            {`Also sent: ${attached.slice(0, -1).join(", ")} and ${attached.at(-1)}.`}
-          </Body>
+          <View style={{ gap: 16 }}>
+            <Button
+              disabled={message.trim().length === 0}
+              label={canSend ? "Send" : "Write an email"}
+              loading={state === "sending"}
+              onPress={() => void send()}
+            />
+            {state === "failed" || state === "limit" ? <Button label="Send by email" onPress={sendByMail} tone="secondary" /> : null}
+            <Body center tone="quiet">
+              {`Also sent: ${attached.slice(0, -1).join(", ")} and ${attached.at(-1)}.`}
+            </Body>
+          </View>
         </>
       )}
     </CommunityScreen>

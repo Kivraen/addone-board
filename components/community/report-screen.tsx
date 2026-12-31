@@ -122,10 +122,12 @@ export function CommunityReportScreen() {
             value={note}
           />
           {error ? <Notice text={error} tone="error" /> : null}
-          <Button disabled={!form.canSubmit} label="Send report" loading={report.isPending} onPress={() => void send()} />
-          <Body tone="quiet" center>
-            Reporting doesn’t block them. You can do that on their page.
-          </Body>
+          <View style={{ gap: 16 }}>
+            <Button disabled={!form.canSubmit} label="Send report" loading={report.isPending} onPress={() => void send()} />
+            <Body tone="quiet" center>
+              Reporting doesn’t block them. You can do that on their page.
+            </Body>
+          </View>
         </>
       )}
     </CommunityScreen>

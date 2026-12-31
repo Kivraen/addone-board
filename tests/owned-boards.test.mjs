@@ -203,12 +203,14 @@ test("the cap is five boards", () => {
   assert.equal(boards.canAddOwnedBoard(6), false);
 });
 
+const listed = (ids) => ids.map((id) => ({ id }));
+
 test("no boards: no pages (the empty state is not a pager)", () => {
   assert.deepEqual(boards.buildHomePages([]), []);
 });
 
 test("one board: one page, no add page (Home is as it was; the settings add boards)", () => {
-  const pages = boards.buildHomePages([A]);
+  const pages = boards.buildHomePages(listed([A]));
   assert.deepEqual(pages.map((page) => page.kind), ["board"]);
   assert.equal(boards.showsAddBoard(1), true);
 });
@@ -220,7 +222,7 @@ test("the settings offer Add a board below the cap only", () => {
 });
 
 test("the dock's action belongs to a board page only, never to the add page", () => {
-  const pages = boards.buildHomePages([A, B]);
+  const pages = boards.buildHomePages(listed([A, B]));
   assert.equal(boards.dockActionDeviceId(pages[0]), A);
   assert.equal(boards.dockActionDeviceId(pages[1]), B);
   assert.equal(pages[2].kind, "add");
@@ -229,7 +231,7 @@ test("the dock's action belongs to a board page only, never to the add page", ()
 });
 
 test("the page indicator reads as an adjustable value", () => {
-  const pages = boards.buildHomePages([A, B, C]);
+  const pages = boards.buildHomePages(listed([A, B, C]));
   assert.equal(boards.homePageIndicatorValue(pages, 0), "Board 1 of 3");
   assert.equal(boards.homePageIndicatorValue(pages, 2), "Board 3 of 3");
   assert.equal(boards.homePageIndicatorValue(pages, 3), "Add a board");
@@ -294,21 +296,27 @@ test("the cap message names the cap and the way out", () => {
 
 test("two to four boards: a page each, then the add page", () => {
   for (const ids of [[A, B], [A, B, C, "d"]]) {
-    const pages = boards.buildHomePages(ids);
+    const pages = boards.buildHomePages(listed(ids));
     assert.deepEqual(pages.map((page) => page.key), [...ids, boards.ADD_BOARD_PAGE_KEY]);
   }
 });
 
 test("at the cap there is no add page", () => {
   const ids = [A, B, C, "d", "e"];
-  const pages = boards.buildHomePages(ids);
+  const pages = boards.buildHomePages(listed(ids));
   assert.deepEqual(pages.map((page) => page.kind), ["board", "board", "board", "board", "board"]);
+});
+
+test("a habit in the app takes no board's place: the add page stays with four boards beside it", () => {
+  const four = [...listed([A, B, C, "d"]), { id: "h", inApp: true }];
+  assert.equal(boards.buildHomePages(four).at(-1).kind, "add");
+  assert.equal(boards.buildHomePages([...four, { id: "e" }]).some((page) => page.kind === "add"), false);
 });
 
 test("a board whose setup isn't finished: the last page says so, whatever else is there", () => {
   assert.deepEqual(boards.buildHomePages([], true), [], "without a board or habit the empty state says it");
   for (const ids of [[A], [A, B], [A, B, C, "d", "e"]]) {
-    const pages = boards.buildHomePages(ids, true);
+    const pages = boards.buildHomePages(listed(ids), true);
     assert.deepEqual(pages.at(-1), { finishes: true, key: boards.ADD_BOARD_PAGE_KEY, kind: "add" });
     assert.equal(pages.length, ids.length + 1);
     assert.equal(boards.homePageIndicatorValue(pages, ids.length), "Finish your setup");
@@ -333,13 +341,13 @@ const pageIndexCases = [
 
 for (const testCase of pageIndexCases) {
   test(`page on screen: ${testCase.name}`, () => {
-    const pages = boards.buildHomePages(testCase.ids);
+    const pages = boards.buildHomePages(listed(testCase.ids));
     assert.equal(boards.homePageIndex(pages, testCase.visibleKey, testCase.active), testCase.expected);
   });
 }
 
 test("settling on a board page selects it; the add page keeps the selection", () => {
-  const pages = boards.buildHomePages([A, B]);
+  const pages = boards.buildHomePages(listed([A, B]));
   assert.equal(boards.activeDeviceIdForSettledPage(pages[1], A), B);
   assert.equal(boards.activeDeviceIdForSettledPage(pages[2], B), B);
   assert.equal(boards.activeDeviceIdForSettledPage(undefined, A), A);
@@ -382,7 +390,7 @@ test("an added board that is listed becomes the selected page once selected", ()
     overlays: { activeDeviceId: B },
   });
   assert.equal(model.activeDevice.id, B);
-  const pages = boards.buildHomePages(model.devices.map((device) => device.id));
+  const pages = boards.buildHomePages(model.devices);
   assert.equal(boards.homePageIndex(pages, null, model.activeDevice.id), 1);
 });
 
@@ -499,10 +507,6 @@ test("home layout: the reviewer link ends above the dock on every page", () => {
   // Scroll content: 4 top padding, the page, the link and the gap of 20 above the dock, then the
   // dock's own space. It must fit in the screen below the top inset.
   assert.ok(4 + preview + boards.HOME_REVIEWER_LINK_HEIGHT + 20 + screen.spaceAboveTabs <= screen.windowHeight - screen.topInset);
-
-  // An offline page's recovery button comes out of its flexible space: no page is taller than the rest.
-  assert.equal(boards.homeDesignMinHeight(preview, true) + boards.HOME_RECOVERY_BUTTON_HEIGHT, preview);
-  assert.equal(boards.homeDesignMinHeight(preview, false), preview);
 });
 
 test("a board whose setup was never finished is offered to finish, unless it is leaving the account", async () => {

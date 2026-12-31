@@ -84,7 +84,7 @@ export function HistoryWeek({
       contentContainerStyle={{ paddingTop: 8 }}
       contentMaxWidth={theme.layout.narrowContentWidth}
     >
-      <View style={{ gap: 24, paddingTop: 8 }}>
+      <View style={{ gap: 24 }}>
         <Pressable
           accessibilityLabel={(simple ? "21 columns of 8 days. Selected " : "21 weeks. Selected week ") + range + (isThisWeek ? ", this week" : "")}
           onLayout={(event) => setBoardWidth(event.nativeEvent.layout.width)}
@@ -107,7 +107,7 @@ export function HistoryWeek({
         </View>
         {online ? null : (
           <SettingsGroup>
-            <SettingsRow busy={refreshing} detail="You can look, but not change days until it is back." onPress={refreshing ? undefined : refresh} plain title="The board is offline" value={refreshing ? undefined : "Check again"} />
+            <SettingsRow busy={refreshing} detail="You can look, but not change days until it is back." onPress={refreshing ? undefined : refresh} plain said="check board" title="The board is offline" value={refreshing ? undefined : "Check again"} />
           </SettingsGroup>
         )}
         <SettingsGroup

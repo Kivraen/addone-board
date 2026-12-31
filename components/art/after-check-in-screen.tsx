@@ -10,10 +10,12 @@ import { BoardLights } from "@/components/board/board-lights";
 import { useRoutedDevice } from "@/components/devices/device-route-context";
 import { DeviceSettingsScaffold } from "@/components/settings/device-settings-scaffold";
 import { Button } from "@/components/ui/button";
+import { Said } from "@/components/ui/said";
 import { theme } from "@/constants/theme";
 import { artTitle, pieceFor, useArtNow, useArtRun, useArtScene, useBoardArt, useDrawingFromBoard } from "@/hooks/use-board-art";
 import { animationFor, NO_ANIMATION, startRun, storyAt, SURPRISE, type ArtRun } from "@/lib/board-art/after-checkin";
-import { CHECKIN_ANIMATIONS } from "@/lib/board-art/checkin-animation";
+import { animationOn, CHECKIN_ANIMATIONS } from "@/lib/board-art/checkin-animation";
+import { isMix } from "@/lib/board-art/mix";
 import { artPath, celebrationPath } from "@/lib/device-routes";
 import type { AddOneDevice } from "@/types/addone";
 
@@ -26,9 +28,9 @@ function Preview({ device, now }: { device: AddOneDevice; now: { end: () => void
   const reduced = useReducedMotion();
   const playing = useArtRun(now.run, scene);
   const run = useMemo(() => {
-    const animation = animationFor(settings, "day", device.logicalToday);
+    const animation = animationFor(settings, "day", device.logicalToday, device.artCaps ?? 0, scene.daysLit);
     return startRun({ ...settings, animation, checkIn: true, data: pieceFor(settings, device.logicalToday)?.data ?? null, now: 0, title: null });
-  }, [device.logicalToday, settings]);
+  }, [device.artCaps, device.logicalToday, scene.daysLit, settings]);
   const read = useCallback((elapsed: number) => storyAt(run, scene, elapsed, Date.now()).step, [run, scene]);
   const { startedAt, value: step } = useElapsed(run, read);
   const draw = useCallback((at: number) => storyAt(run, scene, Math.max(0, at - startedAt), at).frame(), [run, scene, startedAt]);
@@ -38,7 +40,7 @@ function Preview({ device, now }: { device: AddOneDevice; now: { end: () => void
       <View accessibilityLabel={playing ? `On your board now: ${playing.run.title}` : "Preview of a check-in"} accessibilityRole="image">
         <BoardLights draw={playing?.draw ?? draw} moving={!reduced} still={playing ? Date.now() : startedAt} />
       </View>
-      <View style={{ alignItems: "center", flexDirection: "row", gap: 12, justifyContent: playing ? "space-between" : "center", minHeight: 36, paddingHorizontal: 4 }}>
+      <View style={{ alignItems: "center", flexDirection: "row", gap: 12, justifyContent: playing ? "space-between" : "center", minHeight: 36 }}>
         <Text style={{ color: c.textSecondary, flexShrink: 1, fontSize: 15, lineHeight: 20, letterSpacing: -0.15 }}>
           {playing ? "On your board now" : reduced ? "Your board after a check-in" : part}
         </Text>
@@ -55,8 +57,9 @@ export function AfterCheckInScreen() {
   const now = useArtNow(device);
   useDrawingFromBoard(device);
   const celebrates = settings.day !== NO_ANIMATION;
-  const automatic = settings.day === SURPRISE;
-  const celebration = animationFor(settings, "day", device.logicalToday);
+  // Also a celebration that the board no longer has, and nothing instead: the list calls it automatic, too.
+  const automatic = celebrates && (settings.day === SURPRISE || animationOn(device.artCaps ?? 0, settings.day - 1) === null);
+  const celebration = animationFor(settings, "day", device.logicalToday, device.artCaps ?? 0, device.recordedDaysTotal);
 
   return (
     <DeviceSettingsScaffold board={() => <Preview device={device} now={now} />} device={device} showHeaderApply={false} title="Animations and art">
@@ -67,15 +70,16 @@ export function AfterCheckInScreen() {
             onPress={() => router.push(celebrationPath(device.id))}
             picture={celebration === null ? <OffPicture /> : automatic ? <AutomaticPicture device={device} /> : <AnimationBoard device={device} id={celebration} moving={false} />}
             title="Celebration"
-            value={!celebrates ? "Off" : automatic ? "Automatic" : CHECKIN_ANIMATIONS[settings.day - 1]?.name ?? "Automatic"}
+            value={!celebrates ? "Off" : automatic ? "Automatic" : CHECKIN_ANIMATIONS[celebration ?? 0].name}
           />
           <ChoiceCard
-            detail={settings.show === "off" ? "After your check-in" : lengthTitle(device, settings.minutes)}
+            detail={settings.show === "off" ? "After your check-in" : settings.show === "piece" && isMix(settings.piece) ? "A random one each day" : lengthTitle(device, settings.minutes)}
             onPress={() => router.push(artPath(device.id))}
             picture={<ArtPictureNow device={device} />}
             title="Art"
             value={settings.show === "off" ? "No art" : artTitle(settings)}
           />
+          <Said gap={12} of={`art ${device.id}`} side={18} />
         </View>
       )}
     </DeviceSettingsScaffold>

@@ -199,7 +199,7 @@ export function demoDevicesForCount(count: number, now = new Date()): AddOneDevi
     .slice(0, clamped)
     .map((board) => demoDevice(board, now))
     .map((device, index) => (clamped > 1 && index === 1 ? simpleDemoDevice(device) : { ...device, recipeCaps: 1 }))
-    .map((device) => ({ ...device, animationCaps: 1, artCaps: 1 }));
+    .map((device) => ({ ...device, animationCaps: 1, artCaps: 3 }));
 }
 
 /** A habit started in the app in demo mode: no days yet, no board. */

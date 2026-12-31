@@ -7,13 +7,14 @@ import { BoardPhoto } from "@/components/board/board-photo";
 import { CommunityScreen, Notice } from "@/components/community/community-ui";
 import { SettingsNote } from "@/components/settings/device-settings-scaffold";
 import { Appear } from "@/components/ui/appear";
+import { Said } from "@/components/ui/said";
 import { Press } from "@/components/ui/press";
 import { Shows } from "@/components/ui/shows";
 import { theme } from "@/constants/theme";
 import { useMyColor } from "@/hooks/use-my-color";
 import { getMergedPalette } from "@/lib/board";
 import { BOARD_PHOTO_HEIGHT, BOARD_PHOTO_WIDTH, lightCentre } from "@/lib/board-photo";
-import { showToast } from "@/lib/dialog";
+import { hush, NOT_SAVED, sayProblem } from "@/lib/said";
 import { FRIEND_COLORS, friendColor, friendColorName } from "@/lib/friend-color";
 import { triggerNavigationHaptic } from "@/lib/haptics";
 import { NUDGE_COLOR } from "@/lib/nudges";
@@ -101,9 +102,10 @@ export function YourColorScreen() {
 
   function save(next: string | null) {
     last.current = next;
+    hush("my color");
     pick(next).catch((problem) => {
       failures.note(problem, "my-color");
-      showToast("Not saved. Check your connection.", "error");
+      sayProblem("my color", NOT_SAVED);
       // Back to the color that is saved, unless another choice followed.
       if (last.current !== next) return;
       setPicks(false);
@@ -131,7 +133,7 @@ export function YourColorScreen() {
         <Notice text="You can’t choose a color now. Open this page again later." tone="error" />
       ) : (
         <>
-          <View accessibilityLabel="Your color" accessibilityRole="radiogroup" style={{ flexDirection: "row", justifyContent: "space-between", maxWidth: 400 }}>
+          <View accessibilityLabel="Your color" accessibilityRole="radiogroup" style={{ flexDirection: "row", justifyContent: "space-between", marginHorizontal: -(42 - SWATCH) / 2, maxWidth: 412 }}>
             <Choice name="Automatic" onPress={() => choose(null)} selected={!isOwn && color === null}>
               <Four />
             </Choice>
@@ -145,7 +147,7 @@ export function YourColorScreen() {
             </Choice>
           </View>
           <View style={{ gap: 4 }}>
-            <Text maxFontSizeMultiplier={1.4} style={{ color: theme.colors.textPrimary, fontSize: 20, lineHeight: 26, fontWeight: "600", letterSpacing: -0.5 }}>{isOwn ? "Your own" : friendColorName(color)}</Text>
+            <Text maxFontSizeMultiplier={1.4} style={{ color: theme.colors.textPrimary, fontSize: 21, lineHeight: 26, fontWeight: "600", letterSpacing: -0.45 }}>{isOwn ? "Your own" : friendColorName(color)}</Text>
             <SettingsNote largest={1.4}>
               {isOwn
                 ? "Your nudges and cheers light up in this color on every friend’s board. One that looks like a done day, a goal or a missed week shifts a little."
@@ -153,6 +155,7 @@ export function YourColorScreen() {
                   ? "On each friend’s board you get a color that few others have there."
                   : "Your nudges and cheers light up in this color on every friend’s board."}
             </SettingsNote>
+            <Said gap={4} of="my color" />
           </View>
           {isOwn ? (
             <Appear>

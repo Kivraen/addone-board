@@ -1,17 +1,20 @@
 import { useIsFocused } from "expo-router/react-navigation";
 import { requireNativeView, requireOptionalNativeModule } from "expo";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { View, ViewProps } from "react-native";
 
 import { useBoardCase } from "./board-case";
-import { BoardWithLights, Lights } from "./board-lights";
+import { BoardWithLights } from "./board-lights";
+import { useInSight } from "@/hooks/use-in-sight";
 import type { Frame } from "@/lib/board-art/draw";
-import { boardFrame } from "@/lib/board-frame";
+import { boardFrame, pictureFrame } from "@/lib/board-frame";
 import { useBoardStyle } from "@/store/board-style";
 import { BoardPalette, PixelCellState, TodayPointer } from "@/types/addone";
 
 type NativeProps = ViewProps & {
   frameData: number[];
+  /** A color for each light, in place of the days. Empty: the days. */
+  picture: number[];
   focused: boolean;
   tilt: boolean;
   caseColor: string | null;
@@ -25,11 +28,32 @@ const NativeBoard =
     : null;
 export const supportsBoardMotion = !!NativeBoard;
 
-// Where the live board's lights are in its 4:3 view, against the board's photo.
-const LIGHTS_OVER_BOARD = { left: "5.83%", position: "absolute", top: "23.1%", width: "88.38%" } as const;
+/** The photo of the board where the live one stands in its 4:3 view: as large, and as far from the top. */
+export const BOARD_PICTURE = { width: "100%", aspectRatio: 4 / 3, justifyContent: "center", paddingHorizontal: "5.79%", paddingTop: "7.92%" } as const;
 const LIGHT_STEPS = 24;
-const HANDOVER_MS = 80;
+const ART_FPS = 15;
+const NO_PICTURE: number[] = [];
 const NO_TODAY: TodayPointer = { dayIndex: 0, weekIndex: 21 };
+
+/** What `art` shows now, for the board's own lights: they tilt with the board, and nothing lies over it. */
+function usePicture(art: ((now: number) => Frame) | null, moving: boolean) {
+  const isInSight = useInSight();
+  const [now, setNow] = useState(() => Date.now());
+  const isPlaying = art !== null;
+  useEffect(() => {
+    if (!isPlaying || !moving || !isInSight) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000 / ART_FPS);
+    return () => clearInterval(timer);
+  }, [isInSight, isPlaying, moving]);
+  // The one it begins with is of this moment, not of the last time.
+  const begins = useRef(art);
+  const at = begins.current === art ? now : Date.now();
+  useEffect(() => {
+    begins.current = art;
+  });
+  return useMemo(() => (art ? pictureFrame(art(at)) : NO_PICTURE), [art, at]);
+}
 
 export function LiveBoard({
   active = true,
@@ -74,37 +98,22 @@ export function LiveBoard({
     () => (playing ? boardFrame(cells, palette, NO_TODAY, { simple, tableLight }) : boardFrame(cells, palette, today, { simple })),
     [cells, palette, playing, simple, tableLight, today],
   );
-  // The live board needs a moment to light its days again: until then the last picture stays over it.
-  const [lastArt, setLastArt] = useState(() => art);
-  useEffect(() => {
-    if (art) {
-      setLastArt(() => art);
-      return;
-    }
-    const timer = setTimeout(() => setLastArt(null), HANDOVER_MS);
-    return () => clearTimeout(timer);
-  }, [art]);
-  const picture = art ?? lastArt;
+  const picture = usePicture(NativeBoard && !failed ? art : null, focused);
   return NativeBoard && !failed ? (
     <View pointerEvents="none" style={{ width: "100%", aspectRatio: 4 / 3 }}>
       <NativeBoard
         frameData={frameData}
-        // The lights over it don't tilt along.
-        focused={focused && !playing}
+        picture={picture}
+        focused={focused}
         tilt={tilt}
         caseColor={caseColor}
         fadesSides={slides}
         onUnavailable={() => setFailed(true)}
         style={{ width: "100%", height: "100%" }}
       />
-      {picture ? (
-        <View style={LIGHTS_OVER_BOARD}>
-          <Lights draw={picture} moving={focused} />
-        </View>
-      ) : null}
     </View>
   ) : (
-    <View style={{ width: "100%", aspectRatio: 4 / 3, paddingHorizontal: "4%", justifyContent: "center" }}>
+    <View style={BOARD_PICTURE}>
       <BoardWithLights art={art} cells={cells} moving={focused} palette={palette} reflection />
     </View>
   );

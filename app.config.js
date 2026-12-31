@@ -1,11 +1,10 @@
 const rawVariant = process.env.APP_VARIANT?.trim() || "development";
 
-if (rawVariant !== "development" && rawVariant !== "beta" && rawVariant !== "production") {
+if (rawVariant !== "development" && rawVariant !== "production") {
   throw new Error(`Unsupported APP_VARIANT: ${rawVariant}`);
 }
 
 const variant = rawVariant;
-const isBeta = variant === "beta";
 const isProduction = variant === "production";
 const sentryAuthToken = process.env.SENTRY_AUTH_TOKEN?.trim() || "";
 const sentryOrganization = process.env.SENTRY_ORG?.trim() || "";
@@ -61,12 +60,6 @@ const variantConfig = {
     bundleIdentifier: "studio.addone.dev",
     packageName: "studio.addone.dev",
   },
-  beta: {
-    name: "AddOne Beta",
-    scheme: "addone-beta",
-    bundleIdentifier: "studio.addone.beta",
-    packageName: "studio.addone.beta",
-  },
   production: {
     name: "AddOne",
     scheme: "addone",
@@ -80,7 +73,7 @@ module.exports = {
     name: variantConfig.name,
     slug: "addone-app",
     scheme: variantConfig.scheme,
-    version: "2.9.1",
+    version: "2.13.3",
     orientation: "default",
     userInterfaceStyle: "dark",
     icon: "./assets/branding/app-icon-rounded.png",

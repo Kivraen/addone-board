@@ -8,6 +8,7 @@ import { forgetCheers } from "@/lib/cheer-volley";
 import { clearDialogs } from "@/lib/dialog";
 import { AppRuntimeMode, appRuntimeMode } from "@/lib/env";
 import { keptBoards } from "@/lib/kept-boards-storage";
+import { keptFriends } from "@/lib/kept-friends-storage";
 import { hasRememberedLegalAcceptance, rememberLegalAcceptance } from "@/lib/legal-acceptance-memory";
 import { loadReviewerPreviewEnabled, persistReviewerPreviewEnabled } from "@/lib/reviewer-access";
 import { resetSampleProfile } from "@/lib/sample-profile";
@@ -59,6 +60,8 @@ interface AuthContextValue {
   pendingEmail: string | null;
   session: Session | null;
   user: User | null;
+  /** Whether it is still this person now, also for an answer that comes after the sign-out. */
+  isStillSignedIn: (userId: string | null) => boolean;
   userEmail: string | null;
   acceptCurrentLegalDocuments: (source?: string) => Promise<string | null>;
   enterReviewerPreview: () => Promise<void>;
@@ -184,11 +187,11 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }
 
   // Also on its own: a sign-in refused at the start was never a session here, so nothing is torn down,
-  // but the boards and colors of the last time are still on the device.
+  // but the boards, friends and colors of the last time are still on the device.
   function forgetKeptBoards() {
     usePaletteHistoryStore.getState().forgetAll();
     // Never fails: the other cleanup goes on if the phone's storage does.
-    return keptBoards.forget().catch((error) => failures.note(error, "kept boards"));
+    return Promise.all([keptBoards.forget(), keptFriends.forget()]).catch((error) => failures.note(error, "kept boards"));
   }
 
   useEffect(() => {
@@ -413,6 +416,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
         void forgetKeptBoards();
       } else if (previousSession && !sameSignedInUser) {
         // Another account without signing out in between, for example from another browser tab.
+        void keptFriends.forget().catch((error) => failures.note(error, "kept friends"));
         clearDialogs();
         useDeviceSettingsDraftStore.getState().forgetAll();
         forgetCheers();
@@ -511,6 +515,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
     };
   }, [reviewerPreviewEnabled, reviewerPreviewLoaded, session?.user.id, supabase]);
 
+  const userIdRef = useRef<string | null>(null);
+  userIdRef.current = session?.user.id ?? null;
+
   const value: AuthContextValue = {
     mode: effectiveMode,
     status,
@@ -523,6 +530,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     pendingEmail,
     session,
     user: session?.user ?? null,
+    isStillSignedIn: (userId) => userIdRef.current === userId,
     userEmail: session?.user.email ?? pendingEmail,
     async acceptCurrentLegalDocuments(source = "in_app") {
       if (!supabase) {

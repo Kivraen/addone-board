@@ -5,22 +5,21 @@ import Animated, { Easing, interpolate, interpolateColor, useAnimatedStyle, useR
 import { Icon } from "@/components/ui/icon";
 import { theme } from "@/constants/theme";
 import { useBoardChoice, useBoardVisibility, useCommunityActions, useFollowers, useFollowing, useIsStillMe, useReadBoardsOf, useReadFollowing } from "@/hooks/use-community";
-import { useDevices } from "@/hooks/use-devices";
+import { useMyBoards } from "@/hooks/use-my-boards";
 import { withAlpha } from "@/lib/color";
 import { type FollowChoice, followsFront } from "@/lib/community/follow-choice";
 import { classifyCommunityError, FOLLOWED_FLASH_NOTICE, followShowsBoardCopy, followStatusMessage, isShown, UNFOLLOW_COPY } from "@/lib/community/rules";
 import { byHabit } from "@/lib/community/today";
 import type { CommunityBoard, FollowingEntry, FollowStatus } from "@/lib/community/types";
-import { askFirst, showToast } from "@/lib/dialog";
+import { askFirst } from "@/lib/dialog";
 import { triggerPrimaryActionFailureHaptic, triggerPrimaryActionSuccessHaptic } from "@/lib/haptics";
+import { hush, say, sayProblem } from "@/lib/said";
 
 import { lightsOf } from "./community-board-card";
 import { askWhichBoards, type FollowableBoard } from "./follow-sheet";
 
-function tell(title: string) {
-  triggerPrimaryActionFailureHaptic();
-  showToast(title, "error");
-}
+/** Where it is said what became of a follow. `row`: on the rows at the end of a person's page, each for itself. */
+export const followPlace = (userId: string, row: "choose" | "end" | null = null) => `follow ${row ?? ""} ${userId}`;
 
 const WAIT_FOR_BOARDS_MS = 3000;
 const SHAPE_MS = 260;
@@ -47,6 +46,8 @@ interface Followed {
   name: string;
   /** The page around it has the switch for my board's flashes, so nobody has to be told where it is. */
   showsFlashes?: boolean;
+  /** Rows of their own ask here, not a button beside the name. */
+  isRows?: boolean;
   userId: string;
 }
 
@@ -66,9 +67,17 @@ function followedOf(entries: FollowingEntry[], userId: string) {
 
 /** What I follow of one person now. */
 export function useFollowed({ isFollowing, userId }: Pick<Followed, "isFollowing" | "userId">) {
-  const { entries, isLoaded, readAt } = useFollowing();
+  const following = useFollowing();
+  const { entries, isLoaded } = following;
   const now = followedOf(entries, userId);
-  return { ...now, isLoaded, readAt, isFollowing: isLoaded ? now.isFollowing : isFollowing };
+  return {
+    ...now,
+    isFollowing: isLoaded ? now.isFollowing : isFollowing,
+    isLoaded,
+    get readAt() {
+      return following.readAt;
+    },
+  };
 }
 
 /** They follow me too. */
@@ -86,18 +95,28 @@ export function useFollow(props: Followed) {
   const readBoards = useReadBoardsOf();
   const readFollowing = useReadFollowing();
   const isStillMe = useIsStillMe();
-  const { onlyThese, readAt } = useFollowed(props);
+  const followed = useFollowed(props);
+  const { onlyThese } = followed;
   const { choice } = useBoardChoice();
   // A follow also shows a board whose setup isn't finished, so the question counts it.
-  const { allDevices, devices, hasLoaded } = useDevices();
+  const { all: allDevices, hasLoaded, hasReal } = useMyBoards();
   const { byDeviceId, isLoaded: isVisibilityLoaded } = useBoardVisibility(allDevices.map((device) => device.id));
   const [busy, setBusy] = useState(false);
   const [isReading, setIsReading] = useState(false);
   // One question at a time, from the tap to the answer.
   const isAsking = useRef(false);
+  const place = useRef(followPlace(props.userId));
+  const from = (row: "choose" | "end") => {
+    place.current = followPlace(props.userId, props.isRows ? row : null);
+    hush(place.current);
+  };
+  function tell(title: string) {
+    triggerPrimaryActionFailureHaptic();
+    sayProblem(place.current, title);
+  }
   // What was just chosen, until the list of who I follow has it: `since` is when it was saved.
   const [chosen, setChosen] = useState<{ choice: FollowChoice; since: number | null } | null>(null);
-  const next = chosen && (chosen.since === null || readAt < chosen.since) ? chosen.choice : null;
+  const next = chosen && (chosen.since === null || followed.readAt < chosen.since) ? chosen.choice : null;
 
   async function once(ask: () => Promise<unknown>) {
     if (isAsking.current) return;
@@ -158,7 +177,7 @@ export function useFollow(props: Followed) {
       tell("Not all of them could be followed.");
       return;
     }
-    if (isNew && !props.showsFlashes && devices.some((device) => !device.inApp) && status !== "requested") showToast(FOLLOWED_FLASH_NOTICE);
+    if (isNew && !props.showsFlashes && hasReal && status !== "requested") say(place.current, FOLLOWED_FLASH_NOTICE);
   }
 
   /** Every board of theirs at once. */
@@ -207,7 +226,7 @@ export function useFollow(props: Followed) {
     const adding = boards.filter(({ id }) => !now.followed.includes(id)).length;
 
     if (boards.length < 2 && !(now.isFollowing && adding > 0)) {
-      if (isMenu) return showToast(`${props.name} has no other board to follow.`);
+      if (isMenu) return say(place.current, `${props.name} has no other board to follow.`);
       if (now.isFollowing) return stop();
       const shows = notice(now);
       if (shows && !(await askFirst({ ...shows, confirm: "Follow" }))) return;
@@ -229,8 +248,15 @@ export function useFollow(props: Followed) {
 
   return {
     busy,
-    choose: (...input: Parameters<typeof ask>) => once(() => ask(...input)),
-    end: () => once(stop),
+    choose: (...input: Parameters<typeof ask>) => once(() => {
+        from("choose");
+        return ask(...input);
+      }),
+    end: () =>
+      once(() => {
+        from("end");
+        return stop();
+      }),
     isReading,
     next,
     onlyThese,

@@ -17,15 +17,15 @@ export function TextField(
   useAnnounce(error);
   const [focused, setFocused] = useState(false);
   return (
-    <View style={{ gap: 8 }}>
-      {label ? <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 12 }}>
-        <Text style={{ color: theme.colors.textSecondary, fontSize: 15, fontWeight: "500", letterSpacing: -0.15 }}>{label}</Text>
+    <View style={{ gap: 10 }}>
+      {label ? <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 12, paddingHorizontal: theme.layout.surfaceInset }}>
+        <Text style={{ flexShrink: 1, color: theme.colors.textSecondary, fontSize: 15, lineHeight: 20, fontWeight: "500", letterSpacing: -0.15 }}>{label}</Text>
         {error ? (
-          <Text numberOfLines={2} style={{ flexShrink: 1, color: theme.colors.statusErrorMuted, fontSize: 13, textAlign: "right" }}>
+          <Text numberOfLines={2} style={{ flexShrink: 1, color: theme.colors.statusErrorMuted, fontSize: 14, lineHeight: 19, textAlign: "right" }}>
             {error}
           </Text>
         ) : showCount && inputProps.maxLength ? (
-          <Text style={{ color: theme.colors.textTertiary, fontSize: 13, lineHeight: 18, fontVariant: ["tabular-nums"] }}>
+          <Text maxFontSizeMultiplier={1.6} style={{ flexShrink: 0, color: theme.colors.textTertiary, fontSize: 14, lineHeight: 20, fontVariant: ["tabular-nums"] }}>
             {`${inputProps.value?.length ?? 0} / ${inputProps.maxLength}`}
           </Text>
         ) : null}
@@ -39,7 +39,8 @@ export function TextField(
           borderWidth: 1,
           borderColor: error ? withAlpha(theme.colors.statusErrorMuted, 0.5) : focused ? withAlpha(theme.colors.textPrimary, 0.5) : "transparent",
           backgroundColor: withAlpha(theme.colors.textPrimary, 0.07),
-          paddingHorizontal: 16,
+          // Its frame is part of that.
+          paddingHorizontal: theme.layout.surfaceInset - 1,
         }}
       >
         {prefix ? <Text style={{ color: theme.colors.textSecondary, fontSize: 16, marginRight: 2 }}>{prefix}</Text> : null}
@@ -74,7 +75,7 @@ export function TextField(
         />
         {trailing}
       </View>
-      {helper && !error ? <Text style={{ color: theme.colors.textTertiary, fontSize: 13, lineHeight: 18 }}>{helper}</Text> : null}
+      {helper && !error ? <Text style={{ color: theme.colors.textTertiary, fontSize: 14, lineHeight: 19, letterSpacing: -0.05, paddingHorizontal: theme.layout.surfaceInset }}>{helper}</Text> : null}
     </View>
   );
 }

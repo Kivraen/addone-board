@@ -71,6 +71,7 @@ bool handle(const String& line) {
     while (ms != 2) delay(1000);
     return true;
   } else if (what == "lights") {
+    // What the LEDs get: the renderer has already worked the board's brightness in.
     Serial.printf("BENCH {\"bench\":\"lights\",\"brightness\":%u,\"rgb\":\"", FastLED.getBrightness());
     const CRGB* leds = FastLED[0].leds();
     for (int i = 0; i < FastLED[0].size(); ++i) Serial.printf("%02x%02x%02x", leds[i].r, leds[i].g, leds[i].b);
@@ -102,8 +103,8 @@ void setupDone() {
   // the most any look can use).
   Serial.println("BENCH all lights white; press the button to go on.");
   while (!buttonDown()) {
-    fill_solid(FastLED[0].leds(), FastLED[0].size(), CRGB::White);
-    FastLED.setBrightness(Config::kSafeMaxBrightness);
+    constexpr uint8_t kMost = Config::kSafeMaxBrightness;
+    fill_solid(FastLED[0].leds(), FastLED[0].size(), CRGB(kMost, kMost, kMost));
     FastLED.show();
     delay(50);
   }

@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "checkin_animation.h"
+#include "day_log.h"
 
 // What happens on the board after a check-in: an animation, then art for a while, then the habit
 // again. The rules are here, without Arduino, so the host tests can check them; firmware_art.cpp
@@ -11,8 +12,9 @@
 namespace AfterCheckin {
 
 // Reported to the cloud as "art_caps": the app and the server send "apply_board_art" only to a board
-// that reports it. From 2 on the board knows "nudge" (nudge.h).
-constexpr uint8_t kCaps = 2;
+// that reports it. From 2 on the board knows "nudge" (nudge.h), from 3 on the animations after the first
+// 13, their random order, and "older".
+constexpr uint8_t kCaps = 3;
 
 constexpr uint8_t kMaxMinutes = 60;
 constexpr uint32_t kTryMs = 10000;
@@ -66,14 +68,43 @@ inline CheckinAnimation::Level levelFor(bool simple, int8_t before, int8_t succe
   return before == 1 ? CheckinAnimation::Extra : CheckinAnimation::Goal;
 }
 
-// The animation to play, or kNoAnimation.
-inline uint8_t animationFor(const Settings& settings, CheckinAnimation::Level level, int32_t today) {
+// The animation to play, or kNoAnimation. days: how many are done, with today.
+inline uint8_t animationFor(const Settings& settings, CheckinAnimation::Level level, int32_t today, uint32_t days) {
   const uint8_t wanted = settings.press[level];
   if (wanted == kNoAnimation) return kNoAnimation;
-  if (wanted == kSurprise) {
-    return CheckinAnimation::surprise(level, static_cast<uint32_t>(today));
+  uint8_t id = CheckinAnimation::kCount;
+  if (wanted != kSurprise) id = CheckinAnimation::standIn(wanted - 1);
+  return id < CheckinAnimation::kCount ? id : CheckinAnimation::surprise(level, today, days);
+}
+
+// The log holds 256 days. How many were done before that, so that the number of all days has no end.
+struct Older {
+  int32_t before = DayLog::kNoDate;  // days from here on are counted in the log
+  uint32_t days = 0;
+};
+
+// Counts days into Older while the log still has them, and only those too old to be changed. True when
+// it has to be stored, about every ten weeks. Not while the clock is in doubt.
+inline bool keepUp(Older& older, const DayLog::Log& log) {
+  if (log.end == DayLog::kNoDate) return false;
+  const int32_t oldest = log.end - (DayLog::kDays - 1);
+  if (older.before == DayLog::kNoDate) {
+    // The first time, or a new habit. An empty log alone is neither: it can be a long pause.
+    older.before = oldest;
+    older.days = 0;
+  } else if (older.before >= oldest + 16) {
+    return false;
   }
-  return wanted - 1;
+  const int32_t next = log.end - DayLog::kWindowDays;
+  for (int32_t day = older.before < oldest ? oldest : older.before; day < next; ++day) older.days += DayLog::get(log, day);
+  older.before = next;
+  return true;
+}
+
+inline uint32_t allDays(const Older& older, const DayLog::Log& log) {
+  uint32_t days = older.days;
+  for (int32_t i = 0; i < DayLog::kDays; ++i) days += log.end - i >= older.before && DayLog::get(log, log.end - i);
+  return days;
 }
 
 enum class Phase : uint8_t { Over = 0, Animation, Look, Turn, Art, Back };

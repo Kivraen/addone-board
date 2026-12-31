@@ -3,8 +3,6 @@ import { useEffect } from "react";
 
 import { untilSheetLeft, useDialogStore } from "@/lib/dialog";
 
-import { ToastHost } from "./toast-host";
-
 /** Opens the native sheet (app/dialog.tsx) for each question, one after the other. */
 export function DialogHost() {
   const router = useRouter();
@@ -14,5 +12,5 @@ export function DialogHost() {
     const timer = setTimeout(() => router.push("/dialog" as Href), untilSheetLeft());
     return () => clearTimeout(timer);
   }, [current, router]);
-  return <ToastHost />;
+  return null;
 }

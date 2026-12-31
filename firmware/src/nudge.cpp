@@ -73,7 +73,7 @@ bool changes(const State& now, const State& wanted) {
                                  strcmp(wanted.until, now.until) != 0);
 }
 
-void draw(const State& state, uint32_t ms, uint8_t* out) {
+void draw(const State& state, uint32_t ms, uint8_t brightness, uint8_t* out) {
   memset(out, 0, 3);
   if (state.count == 0 || state.beatMs < kMinBeatMs) return;
   const int at = ms % state.beatMs;
@@ -83,7 +83,20 @@ void draw(const State& state, uint32_t ms, uint8_t* out) {
   const int angle = at < up ? at * half / up : half + (at - up) * half / (state.beatMs - up);
   const int level = (256 - BoardDraw::wave(angle + BoardDraw::kOne / 4)) / 2;
   const uint8_t* color = state.colors[ms / state.beatMs % state.count];
-  for (int i = 0; i < 3; ++i) out[i] = color[i] * level * level >> 16;
+  const int most = BoardDraw::high(color[0], BoardDraw::high(color[1], color[2]));
+  if (most == 0) return;
+  // A dark color is drawn lighter: at the lowest brightness nobody would see it blink.
+  const int to = BoardDraw::high(most, kDarkest);
+  // Every step of the pulse is worked out from the full color, so it can't waver between two colors.
+  const uint8_t dimmed[3] = {static_cast<uint8_t>(to * level * level >> 16), 0, 0};
+  uint8_t led[3];
+  BoardDraw::led(dimmed, brightness, led);
+  int step = led[0];
+  if (step == 1 && brightness > 1) {
+    for (int i = 0; i < 3; ++i) if (BoardDraw::low(color[i], most - color[i]) * 3 > most) step = 2;
+  }
+  const int scale = brightness + 1;
+  for (int i = 0; i < 3; ++i) out[i] = ((color[i] * step + most / 2) / most * 256 + scale - 1) / scale;
 }
 
 void Pulse::set(const State& state, uint32_t nowMs) {
@@ -93,7 +106,10 @@ void Pulse::set(const State& state, uint32_t nowMs) {
     start = ran < 0 ? sinceMs_ : sinceMs_ + (ran / look_.beatMs + 1) * look_.beatMs;
   }
   if (state.phase != Blinks) {
-    if (on_) offAtMs_ = nowMs;
+    if (on_) {
+      offAtMs_ = nowMs;
+      pressed_ = state.phase == Stopped;
+    }
     on_ = false;
     waits_ = false;
   } else if (on_) {
@@ -109,7 +125,7 @@ void Pulse::set(const State& state, uint32_t nowMs) {
   }
 }
 
-void Pulse::draw(uint32_t nowMs, uint8_t* out) {
+void Pulse::draw(uint32_t nowMs, uint8_t brightness, uint8_t* out) {
   memset(out, 0, 3);
   if (!on_) return;
   if (waits_ && static_cast<int32_t>(nowMs - nextAtMs_) >= 0) {
@@ -121,7 +137,7 @@ void Pulse::draw(uint32_t nowMs, uint8_t* out) {
   drawnAtMs_ = nowMs;
   if (static_cast<int32_t>(nowMs - sinceMs_) < 0) return;
   if (gap < 250 && shownMs_ < kSeenMs) shownMs_ += gap;
-  Nudge::draw(look_, nowMs - sinceMs_, out);
+  Nudge::draw(look_, nowMs - sinceMs_, brightness, out);
 }
 
 }  // namespace Nudge

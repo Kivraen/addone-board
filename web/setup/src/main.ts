@@ -63,6 +63,7 @@ import {
   SIGN_IN_EXPIRED,
   SIGN_IN_EXPIRED_LATE,
   SIGN_IN_INTRO,
+  SIGN_IN_TERMS,
   SIGN_IN_TITLE,
   START,
   SCAN,
@@ -912,7 +913,11 @@ function signInScreen(ctx: PageContext, snapshot: RunnerSnapshot): Screen {
           busy = false;
         });
     });
-    area.append(form);
+    const page = (href: string, label: string) => h("a", { class: "link", href, rel: "noopener", target: "_blank" }, label);
+    area.append(
+      form,
+      h("p", { class: "note" }, SIGN_IN_TERMS.before, page(SIGN_IN_TERMS.termsUrl, SIGN_IN_TERMS.terms), SIGN_IN_TERMS.between, page(SIGN_IN_TERMS.privacyUrl, SIGN_IN_TERMS.privacy), "."),
+    );
   };
 
   const showCode = (moveFocus: boolean, error?: string) => {

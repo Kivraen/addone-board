@@ -2,13 +2,14 @@ import type { ReactNode } from "react";
 import { Text, useWindowDimensions } from "react-native";
 import type { PrimaryActionState } from "@/components/ui/primary-action-button";
 import type { SimpleBoardStats } from "@/lib/board-stats";
-import { Fold } from "@/components/ui/fold";
 import { Press } from "@/components/ui/press";
+import { homeBackground } from "@/constants/home-background";
+import { useReadableNote } from "./home-note";
 import { StudioHome, StudioHomeWide } from "./studio-home";
 
-export const homeBackground = "#090A0B";
-
 export type HomeDesignProps = {
+  /** Whose page it is: two boards can have the same habit name. */
+  boardId: string;
   trend: number[];
   name: string;
   subtitle: string;
@@ -23,6 +24,8 @@ export type HomeDesignProps = {
   /** Set for a Simple board: Home shows Streak, Days logged and Last 30 days instead of the weekly stats. */
   simple?: SimpleBoardStats | null;
   state: PrimaryActionState;
+  /** Today as it shows and as `count` counts it, also while it is being saved. */
+  isDone: boolean;
   note: string | null;
   error: boolean;
   recovery: boolean;
@@ -36,11 +39,11 @@ export type HomeDesignProps = {
   board: ReactNode;
   /** All my boards, small, below this one; not there with one board. */
   boards?: ReactNode;
-  /** Friends to cheer. `hasPlace`: their line has a place of its own, `top` is the space above it. */
-  cheers?: (at: { hasPlace: boolean; top: number }) => ReactNode;
   /** The cheers this board got. */
   cheersBadge?: ReactNode;
   minHeight: number;
+  /** About how high "Friends this week" is, below my page. 0 without anybody. */
+  friends?: number;
   /** The names and the lines under them of all my boards. Without it: only this one's. */
   words?: { details: string[]; name: string }[];
   /** On "Add a board": what is about one board gives way to this button. */
@@ -52,22 +55,7 @@ export type HomeDesignProps = {
 export function HomeDesign(p: HomeDesignProps) {
   const { width } = useWindowDimensions();
   const side = p.action ? 0 : Math.round(Math.min(width, 520) * 0.062);
-  const notice = (
-    <Fold gap={p.action ? 12 : 0}>
-      {p.note ? (
-        <Text
-          style={{
-            marginHorizontal: side,
-            fontSize: 15,
-            lineHeight: 21,
-            color: p.error ? "#F5897D" : "#ADAFB4",
-          }}
-        >
-          {p.note}
-        </Text>
-      ) : null}
-    </Fold>
-  );
+  const note = useReadableNote(p.note ? { isError: p.error, text: p.note } : null, p.boardId);
   const recovery = p.recovery ? (
     <Press
       feedback="push"
@@ -77,17 +65,17 @@ export function HomeDesign(p: HomeDesignProps) {
         alignItems: "center",
         justifyContent: "center",
         marginHorizontal: side,
-        marginTop: p.note ? 12 : 0,
         borderRadius: 16,
         minHeight: 56,
+        paddingHorizontal: 16,
         backgroundColor: "#F9FAFC",
       }}
     >
-      <Text style={{ color: homeBackground, fontSize: 17, fontWeight: "600" }}>
+      <Text style={{ color: homeBackground, fontSize: 17, fontWeight: "600", textAlign: "center" }}>
         {p.status === "Restoring" ? "View recovery" : "Reconnect board"}
       </Text>
     </Press>
   ) : null;
-  if (p.action) return <StudioHomeWide action={p.action} data={p} notice={notice} recovery={recovery} />;
-  return <StudioHome data={p} notice={notice} recovery={recovery} />;
+  if (p.action) return <StudioHomeWide action={p.action} data={p} note={note} recovery={recovery} />;
+  return <StudioHome data={p} note={note} recovery={recovery} />;
 }

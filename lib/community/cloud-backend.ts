@@ -66,18 +66,17 @@ export const cloudCommunityBackend: CommunityBackend = {
   async fetchMe(userId) {
     // Every community door in the app waits for `available`, so this is the
     // app's one check of the server's switch.
-    const answer = await rpcCall(communitySwitch.name);
+    // The profile is asked for at the same time, and only looked at once the switch is on.
+    const [answer, { data, error }] = await Promise.all([
+      rpcCall(communitySwitch.name),
+      client().from("profiles").select(OWN_PROFILE_COLUMNS).eq("user_id", userId).maybeSingle(),
+    ]);
     if (answer.error && !isCommunityMissingError(answer.error)) {
       throw new CommunityRpcError(answer.error.message, answer.error.code ?? null);
     }
     if (!communitySwitch.isOn(answer)) {
       return UNAVAILABLE_COMMUNITY;
     }
-    const { data, error } = await client()
-      .from("profiles")
-      .select(OWN_PROFILE_COLUMNS)
-      .eq("user_id", userId)
-      .maybeSingle();
     if (error) {
       if (isCommunityMissingError(error)) {
         return UNAVAILABLE_COMMUNITY;
