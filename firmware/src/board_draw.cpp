@@ -63,9 +63,9 @@ void putMix(int row, int col, const uint8_t* x, const uint8_t* y, int p, int lev
   put(row, col, color, level);
 }
 
-void led(const uint8_t* color, uint8_t brightness, uint8_t* out) {
+void led(const uint8_t* color, uint8_t brightness, uint8_t* out, int level) {
   const int most = high(color[0], high(color[1], color[2]));
-  int step = most * (brightness + 1) >> 8;
+  int step = (most * level >> 8) * (brightness + 1) >> 8;
   if (step == 1 && brightness > 1) {
     // One step is all or nothing for each channel: off by more than a third is another color. From
     // level 15 on so faint a color is itself too rough to tell, and two steps are no jump there.
@@ -74,6 +74,20 @@ void led(const uint8_t* color, uint8_t brightness, uint8_t* out) {
     if (two) step = 2;
   }
   for (int i = 0; i < 3; ++i) out[i] = step ? (color[i] * step + most / 2) / most : 0;
+}
+
+int turn(const uint8_t* from, const uint8_t* to, int light, int p, uint8_t* out) {
+  const int wait = dice(light) * 12 / 5;
+  const int q = part(p, wait, wait + 410);
+  int apart = 0;
+  for (int k = 0; k < 3; ++k) apart = high(apart, size(from[k] - to[k]));
+  // How much of its way leads through the dark: nothing for a star that is a little brighter now.
+  const int dark = high(0, low(256, (apart - 96) * 4));
+  for (int k = 0; k < 3; ++k) {
+    const int straight = from[k] + (((to[k] - from[k]) * q) >> 10);
+    out[k] = static_cast<uint8_t>((straight * (256 - dark) + (q < 512 ? from : to)[k] * dark) >> 8);
+  }
+  return 256 - (((256 - size(q - 512) / 2) * dark) >> 8);
 }
 
 int digits(int number, int* list, int& wide, int& left) {

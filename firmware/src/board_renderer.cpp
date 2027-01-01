@@ -174,11 +174,37 @@ void BoardRenderer::begin() {
 
 void BoardRenderer::show_(uint8_t brightness) {
   if (LedRebootGuard::isDark()) return;
-  for (uint16_t i = 0; i < kTotalLeds; ++i) BoardDraw::led(leds_[i].raw, brightness, shown_[i].raw);
+  turnLights_(shown_, brightness);
   FastLED.show();
 }
 
+// The picture as it is on its way: in full colors for glide(), or as the lights get it.
+void BoardRenderer::turnLights_(CRGB* out, int brightness) {
+  const uint32_t passed = millis() - glideStartedAtMs_;
+  if (passed >= glideMs_) glideMs_ = 0;
+  const int p = glideMs_ ? static_cast<int>(passed * BoardDraw::kOne / glideMs_) : BoardDraw::kOne;
+  for (uint16_t i = 0; i < kTotalLeds; ++i) {
+    const int level = BoardDraw::turn(from_[i].raw, leds_[i].raw, i, p, out[i].raw);
+    if (brightness >= 0) {
+      BoardDraw::led(out[i].raw, brightness, out[i].raw, level);
+    } else {
+      for (uint8_t& channel : out[i].raw) channel = channel * level >> 8;
+    }
+  }
+}
+
+void BoardRenderer::glide(uint32_t ms, bool goOn) {
+  turnLights_(from_, -1);
+  if (goOn && glideMs_) {
+    const uint32_t passed = millis() - glideStartedAtMs_;
+    ms = std::max<uint32_t>(300, std::min(ms, passed < glideMs_ ? glideMs_ - passed : 0));
+  }
+  glideStartedAtMs_ = millis();
+  glideMs_ = ms;
+}
+
 void BoardRenderer::playStartupAnimation(uint8_t brightness) {
+  glideMs_ = 0;
   clear_();
   show_(brightness);
 

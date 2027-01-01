@@ -16,7 +16,7 @@ Please do not access other people's boards or accounts, change data that is not 
 
 ## What a board sends, and where
 
-This is all of it, for firmware 2.4.1. You can check each line in the file named, or ask a coding agent to do it.
+This is all of it, for firmware 2.4.2. You can check each line in the file named, or ask a coding agent to do it.
 
 | When | Where | What | Code |
 | --- | --- | --- | --- |

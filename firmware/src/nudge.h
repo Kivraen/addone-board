@@ -56,7 +56,8 @@ void draw(const State& state, uint32_t ms, uint8_t brightness, uint8_t* out);
 class Pulse {
 public:
   void set(const State& state, uint32_t nowMs);
-  void draw(uint32_t nowMs, uint8_t brightness, uint8_t* out);
+  // shows: false while the board still changes to it, so nobody can have seen it.
+  void draw(uint32_t nowMs, uint8_t brightness, uint8_t* out, bool shows = true);
   // Drawn long enough to be seen. The time under a flash or a try-out doesn't count.
   bool seen() const { return shownMs_ >= kSeenMs; }
   // Ended by the app, the server or the day while it blinked, not by a press.

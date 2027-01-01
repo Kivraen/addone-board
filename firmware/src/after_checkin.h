@@ -24,8 +24,14 @@ constexpr uint32_t kTryStoryMs = 8000;
 constexpr uint32_t kLookMs = 2500;
 constexpr uint32_t kTurnMs = 1800;
 constexpr uint32_t kBackMs = 1100;
+// How long the board takes from any picture to the next (BoardRenderer::glide): when it changes by itself,
+// and after a press, which wants an answer.
+constexpr uint32_t kGlideMs = 1000;
+constexpr uint32_t kPressGlideMs = 450;
+// A cheer waits in its first picture until the board has changed to it.
+constexpr uint32_t kCheerWaitMs = 700;
 // So long after a cheer a press was still meant for it: it must not take today back.
-constexpr uint32_t kCheerPressMs = 1500;
+constexpr uint32_t kCheerPressMs = kGlideMs + 1500;
 constexpr int32_t kNever = -2147483647 - 1;
 constexpr uint8_t kUntilNextDay = 0;      // in minutes: a new day ends the art, or a press
 constexpr uint32_t kDayMs = 100000000UL;  // longer than any day
@@ -139,7 +145,7 @@ public:
     trial_ = trial;
     checkIn_ = checkIn;
     once_ = once;
-    startedAtMs_ = nowMs;
+    startedAtMs_ = nowMs + (once ? kCheerWaitMs : 0);
     active_ = animationMs_ + artMs_ > 0;
     return active_;
   }
@@ -147,6 +153,7 @@ public:
   // sinceMs: how long the phase has run.
   Phase phase(uint32_t nowMs, uint32_t& sinceMs) const {
     sinceMs = nowMs - startedAtMs_;
+    if (static_cast<int32_t>(sinceMs) < 0 && once_) sinceMs = 0;
     if (!active_) return Phase::Over;
     if (sinceMs < animationMs_) return Phase::Animation;
     sinceMs -= animationMs_;

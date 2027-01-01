@@ -8,6 +8,7 @@ A habit tracker you build yourself: a grid of 168 lights, one button, and a ligh
 - A board that is on your Wi-Fi but gets no answer to its calls joins it again after 5 minutes instead of 20.
 - Colors stay right on a dim board. At low brightness a fading light has only a few steps, and a friend's orange nudge could blink red and yellow. The board now keeps each color together at every brightness, in nudges, cheers, celebrations and art.
 - An update waits for a celebration or a cheer to end, instead of being put off to another day.
+- The board changes softly, light by light, between its pictures: to art and back, after a cheer or a celebration, and when you change a color in the app. A press of the button is still answered at once.
 
 **New since 2.2.3:**
 
@@ -24,7 +25,7 @@ A habit tracker you build yourself: a grid of 168 lights, one button, and a ligh
 - Days are safer when the plug is pulled in the middle of a change, or when the clock chip or a time server gets it wrong.
 - A new board plays a 6-second start animation in which all 168 lights shine together, so you can see that each one works. It stops for good once a day is marked.
 
-**This version is new.** 2.4.1 runs on one board in daily use since 31 December 2026, which kept its days; 2.4.0, the same except for its colors, has run on real boards since 30 December 2026. [What was tested and what was not](https://github.com/Kivraen/addone-board/blob/main/firmware/TESTED.md)
+**This version is new.** 2.4.2 runs on real boards in daily use since 1 January 2027, which kept their days. An empty board has not been set up with it yet. [What was tested and what was not](https://github.com/Kivraen/addone-board/blob/main/firmware/TESTED.md)
 
 **The files below are built by GitHub and not signed.** Install them yourself, as the guide describes. Updates over the internet use our own signed file, from the same source.
 

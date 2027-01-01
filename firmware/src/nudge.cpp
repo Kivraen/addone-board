@@ -125,7 +125,7 @@ void Pulse::set(const State& state, uint32_t nowMs) {
   }
 }
 
-void Pulse::draw(uint32_t nowMs, uint8_t brightness, uint8_t* out) {
+void Pulse::draw(uint32_t nowMs, uint8_t brightness, uint8_t* out, bool shows) {
   memset(out, 0, 3);
   if (!on_) return;
   if (waits_ && static_cast<int32_t>(nowMs - nextAtMs_) >= 0) {
@@ -136,7 +136,7 @@ void Pulse::draw(uint32_t nowMs, uint8_t brightness, uint8_t* out) {
   const uint32_t gap = nowMs - drawnAtMs_;
   drawnAtMs_ = nowMs;
   if (static_cast<int32_t>(nowMs - sinceMs_) < 0) return;
-  if (gap < 250 && shownMs_ < kSeenMs) shownMs_ += gap;
+  if (shows && gap < 250 && shownMs_ < kSeenMs) shownMs_ += gap;
   Nudge::draw(look_, nowMs - sinceMs_, brightness, out);
 }
 

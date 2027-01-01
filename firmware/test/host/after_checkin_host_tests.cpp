@@ -8,6 +8,7 @@
 #include "board_art.h"
 #include "board_draw.h"
 #include "nudge.h"
+#include "source_text.h"
 
 #define CHECK(what)                                                  \
   do {                                                               \
@@ -131,15 +132,19 @@ static void phases() {
   CHECK(player.phase(0, since) == Phase::Look);
   // Once: over with its last picture.
   CHECK(player.start(kNoAnimation, Piece, 2720, 1, true, false, start, true) && player.once());
-  CHECK(player.phase(start + 2719, since) == Phase::Art && player.phase(start + 2720, since) == Phase::Over);
+  // Its first picture stays until the board has changed to it.
+  CHECK(player.phase(start, since) == Phase::Art && since == 0);
+  CHECK(player.phase(start + kCheerWaitMs, since) == Phase::Art && since == 0);
+  CHECK(player.phase(start + kCheerWaitMs + 2719, since) == Phase::Art && since == 2719);
+  CHECK(player.phase(start + kCheerWaitMs + 2720, since) == Phase::Over);
   // A press just after it does not take today back.
   CHECK(!player.cheerJustEnded(start));
   player.clear(start + 2720);
-  CHECK(player.cheerJustEnded(start + 4219) && !player.cheerJustEnded(start + 4220));
+  CHECK(player.cheerJustEnded(start + 2719 + kCheerPressMs) && !player.cheerJustEnded(start + 2720 + kCheerPressMs));
   // The same when today's art comes back after it; the end of the art itself asks for nothing.
   CHECK(player.start(kNoAnimation, Piece, 2720, 1, true, false, 100000, true));
   CHECK(player.start(kNoAnimation, Piece, 60000, 1, false, false, 102720));
-  CHECK(player.cheerJustEnded(104219) && !player.cheerJustEnded(104220));
+  CHECK(player.cheerJustEnded(102719 + kCheerPressMs) && !player.cheerJustEnded(102720 + kCheerPressMs));
   player.clear(110000);
   CHECK(!player.cheerJustEnded(110001));
   CHECK(player.start(CheckinAnimation::Pulse, Nothing, 60000, 1, false, true, 0) && !player.once());
@@ -152,6 +157,64 @@ static void howLong() {
   CHECK(artMs(settings) > 25u * 3600000u);  // also on the day the clocks go back
   settings.minutes = kMaxMinutes;
   CHECK(artMs(settings) == 3600000u);
+}
+
+// One light from one picture to the next: out in its old color, on in the new one, nothing between.
+static void turned(const uint8_t* from, const uint8_t* to, int light, int p, uint8_t* out) {
+  const int level = BoardDraw::turn(from, to, light, p, out);
+  for (int k = 0; k < 3; ++k) out[k] = out[k] * level >> 8;
+}
+
+static void lightsTurn() {
+  const uint8_t orange[3] = {255, 150, 50}, blue[3] = {0, 40, 200};
+  uint8_t out[3];
+  for (int light = 0; light < 168; ++light) {
+    turned(orange, blue, light, 0, out);
+    CHECK(memcmp(out, orange, 3) == 0);
+    turned(orange, blue, light, 1024, out);
+    CHECK(memcmp(out, blue, 3) == 0);
+    int before = 255;
+    bool isNew = false;
+    for (int p = 0; p <= 1024; p += 8) {
+      turned(orange, orange, light, p, out);
+      CHECK(memcmp(out, orange, 3) == 0);  // the same in both: it stays
+      turned(orange, blue, light, p, out);
+      if (out[2] > out[0]) isNew = true;
+      CHECK(isNew ? out[0] == 0 : out[0] <= before);  // never both colors, never back
+      before = out[0];
+    }
+    CHECK(isNew);
+    // A star that got brighter doesn't go out for it.
+    const uint8_t dim[3] = {160, 160, 160}, full[3] = {255, 255, 255};
+    for (int p = 0; p <= 1024; p += 8) {
+      turned(dim, full, light, p, out);
+      CHECK(out[0] >= 160 && out[0] == out[1] && out[1] == out[2]);
+    }
+    CHECK(out[0] == 255);
+    // Stopped on the way it goes on from there, in place.
+    uint8_t half[3];
+    turned(orange, blue, light, 400, half);
+    uint8_t again[3] = {half[0], half[1], half[2]};
+    turned(again, blue, light, 0, again);
+    CHECK(memcmp(again, half, 3) == 0);
+  }
+  // At every brightness each channel only goes down on the way out: no wavering between two colors.
+  const uint8_t dark[3] = {0, 0, 0};
+  for (int number = 0; number < 200; ++number) {
+    const uint8_t color[3] = {static_cast<uint8_t>(BoardDraw::dice(number * 3)), static_cast<uint8_t>(BoardDraw::dice(number * 3 + 1)),
+                              static_cast<uint8_t>(BoardDraw::dice(number * 3 + 2))};
+    if (BoardDraw::high(color[0], BoardDraw::high(color[1], color[2])) < 170) continue;
+    for (int brightness = 2; brightness <= 40; ++brightness) {
+      uint8_t last[3] = {255, 255, 255};
+      for (int p = 0; p <= 1024; p += 4) {
+        const int level = BoardDraw::turn(color, dark, 5, p, out);
+        BoardDraw::led(out, brightness, out, level);
+        CHECK(out[0] <= last[0] && out[1] <= last[1] && out[2] <= last[2]);
+        memcpy(last, out, 3);
+      }
+      CHECK((last[0] | last[1] | last[2]) == 0);
+    }
+  }
 }
 
 static void pieces() {
@@ -178,6 +241,15 @@ static void pieces() {
     BoardArt::draw(piece, 2000 + 100, 0, out);
     CHECK(out[0] == 0);
   }
+  CHECK(BoardArt::movesFromMs(piece) == 2100 && BoardArt::movingMs(piece) == 200);
+  // A cheer: the days, three pictures that move, the days with today in color, the days.
+  uint8_t cheer[53 + 8 * 84] = {1, 8, 100, 0, 9};
+  for (const int picture : {1, 2, 3}) cheer[53 + picture * 84] = picture;
+  for (const int picture : {4, 5}) cheer[53 + picture * 84] = 4;
+  CHECK(BoardArt::valid(cheer, sizeof(cheer)));
+  CHECK(BoardArt::movesFromMs(cheer) == 2100 && BoardArt::movingMs(cheer) == 200);
+  for (int picture = 0; picture < 8; ++picture) cheer[53 + picture * 84] = 0;  // nothing moves
+  CHECK(BoardArt::movingMs(cheer) == 800);
   piece[4] = 128;
   CHECK(BoardArt::runMs(piece) == 0);
   piece[4] = piece[8] = piece[53] = 0;
@@ -224,6 +296,20 @@ static void drawing() {
     if (percent > 50) std::fprintf(stderr, "animation %d: %u%% of full white\n", id, percent);
     CHECK(percent <= 50);
   }
+}
+
+// While the board changes its picture, a press must not undo or miss a day that the lights don't show yet.
+// The rules sit in the app itself, which no host test runs, so this reads them there.
+static void pressesDuringChanges(const std::string& firmwareDir) {
+  const std::string app = readFile(firmwareDir + "/src/firmware_app.cpp");
+  const std::string tracking = functionBody(app, "void FirmwareApp::tickTracking_()");
+  const size_t still = tracking.find("const bool artStillShows = daysComeBack_;");
+  const size_t hurry = tracking.find("boardRenderer_.hurry();");
+  CHECK(still != std::string::npos && hurry != std::string::npos && still < hurry);
+  CHECK(count(tracking, "(artStillShows || artPlayer_.cheerJustEnded(millis())) && habitTracker_.isDoneOn(logicalNow)") == 1);
+  CHECK(count(tracking, "!boardRenderer_.gliding());") == 1);  // the nudge counts as seen only then
+  CHECK(count(app, "command.isDone != wasDone && !plays") == 1);
+  CHECK(count(app, "boardRenderer_.gliding() ? PairingWiring::Visual::Waiting : visual") == 1);
 }
 
 static void nudges() {
@@ -335,6 +421,13 @@ static void nudges() {
   CHECK(!look.justEnded(30600));
   look.set(off, 40000);
   CHECK(look.justEnded(40999) && !look.justEnded(41000));
+  // Nor does the time in which the board still changes to it: a press then is the check-in.
+  Nudge::Pulse hidden;
+  hidden.set(state, 1000);
+  for (uint32_t ms = 1000; ms <= 4000; ms += 10) hidden.draw(ms, 255, out, false);
+  CHECK(!hidden.seen());
+  for (uint32_t ms = 4010; ms <= 5600; ms += 10) hidden.draw(ms, 255, out);
+  CHECK(hidden.seen());
   // Stopped by a press, over a moment later: the next press is a check-in.
   Nudge::State stopped = state;
   stopped.phase = Nudge::Stopped;
@@ -419,14 +512,16 @@ static void colorsAtAnyBrightness() {
   }
 }
 
-int main() {
+int main(int argc, char** argv) {
   colorsAtAnyBrightness();
   nudges();
+  pressesDuringChanges(argc > 1 ? argv[1] : ".");
   levels();
   choices();
   allTheDays();
   phases();
   howLong();
+  lightsTurn();
   pieces();
   drawing();
   std::puts("after check-in: ok");

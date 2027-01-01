@@ -317,6 +317,9 @@ private:
   AfterCheckin::Player artPlayer_{};
   std::unique_ptr<uint8_t[]> artPiece_{};  // only while it shows
   std::unique_ptr<uint8_t[]> artKept_{};   // today's, while a try-out shows another
+  uint32_t shownRevision_ = 0;  // of the days and settings the lights show
+  AfterCheckin::Phase artPhase_ = AfterCheckin::Phase::Over;  // the one drawn last
+  bool daysComeBack_ = false;  // after art or a cheer, until the days are all there
   bool artResumes_ = false;                // a try-out plays over today's art, which then comes back
   uint32_t artSinceMs_ = 0;                // when today's art began, try-outs or not
   bool artHour12_ = false;

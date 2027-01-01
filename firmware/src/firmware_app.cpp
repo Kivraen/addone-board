@@ -748,6 +748,8 @@ void FirmwareApp::begin() {
   start.hasDays = habitTracker_.hasDays();
   startShow_.start(start);
 #endif
+  // The start animation begins in the dark by itself.
+  if (!startShow_.playing()) boardRenderer_.glide(AfterCheckin::kGlideMs);
 }
 
 bool FirmwareApp::renderStartShow_(uint8_t brightness) {
@@ -1632,7 +1634,8 @@ void FirmwareApp::ProvisioningGlue::onEvent(const ProvisioningCore::Event& event
           app_.apServer_.stop();
         }
         app_.setRecoveryVisualStage_(RecoveryVisualStage::WifiConnected);
-        // Drawn now: the claim that follows keeps this task busy for seconds.
+        // Drawn now and whole: the claim that follows keeps this task busy for seconds.
+        app_.boardRenderer_.glide(0);
         app_.boardRenderer_.renderRecoveryState(
             RecoveryVisualStage::WifiConnected,
             app_.deviceSettings_.resolveBrightness(app_.ambientLight_.normalized01()));
@@ -1696,6 +1699,12 @@ void FirmwareApp::ProvisioningGlue::flushEvents() {
 
 void FirmwareApp::enterState_(FirmwareState nextState) {
   const FirmwareState previousState = state_;
+  // A friend's flash and a check-in begin with the picture that is there.
+  if (nextState != FirmwareState::FriendCelebration &&
+      (nextState != FirmwareState::Reward || previousState == FirmwareState::FriendCelebration)) {
+    boardRenderer_.glide(buttonInput_.hasShortPress() ? AfterCheckin::kPressGlideMs : AfterCheckin::kGlideMs);
+    shownRevision_ = habitTracker_.runtimeRevision();
+  }
   if (previousState == FirmwareState::SetupRecovery && nextState != FirmwareState::SetupRecovery) {
     // Back to tracking: any pairing ends and the budget is spent, so the next
     // entry into setup gives its own grant (design 3.2). Presses made in
@@ -1708,7 +1717,8 @@ void FirmwareApp::enterState_(FirmwareState nextState) {
     // without a grant. A release from before setup never reaches the core.
     pairingWiring_.enteredSetup(takeSetupEntry_());
   }
-  if (previousState == FirmwareState::Reward && nextState == FirmwareState::Tracking && isTodayDone_()) {
+  daysComeBack_ = previousState == FirmwareState::Reward && nextState == FirmwareState::Tracking;
+  if (daysComeBack_ && isTodayDone_()) {
     // A press that came as the art ended, or is still held, meant the art: it must not take today back.
     // While today is open there is nothing to take back, and the press is a check-in.
     buttonInput_.ignoreHeldPress();
@@ -1763,6 +1773,7 @@ void FirmwareApp::markRuntimeSnapshotDirty_() {
 }
 
 void FirmwareApp::clearRecoveryVisual_() {
+  if (recoveryVisualActive_) boardRenderer_.glide(AfterCheckin::kPressGlideMs);
   recoveryVisualActive_ = false;
   recoveryVisualUntilMs_ = 0;
 }
@@ -1780,6 +1791,7 @@ void FirmwareApp::dismissOnboardingVisual_(bool playExitAnimation) {
       onboardingVisualActivatedAtMs_ > 0 ? millis() - onboardingVisualActivatedAtMs_ : 0;
   onboardingVisualActive_ = false;
   onboardingVisualActivatedAtMs_ = 0;
+  boardRenderer_.glide(AfterCheckin::kPressGlideMs);
   Serial.printf("Onboarding visual dismissed after %lu ms.\n", visibleForMs);
 }
 
@@ -1847,6 +1859,7 @@ void FirmwareApp::setRecoveryVisualStage_(RecoveryVisualStage stage) {
     return;
   }
 
+  boardRenderer_.glide(AfterCheckin::kPressGlideMs);
   recoveryVisualActive_ = true;
   recoveryVisualStage_ = stage;
   if (stage != RecoveryVisualStage::RestoreApplied) {
@@ -2348,7 +2361,8 @@ void FirmwareApp::renderSetupVisual_(uint8_t brightness, bool recoveryFailureFla
       break;
   }
   // S2: the press guard counts from the first frame that showed this code.
-  pairingWiring_.drawn(visual, static_cast<uint32_t>(millis()), digits);
+  // While the board still changes the code can't be read: its two seconds start later.
+  pairingWiring_.drawn(boardRenderer_.gliding() ? PairingWiring::Visual::Waiting : visual, static_cast<uint32_t>(millis()), digits);
   PairingCore::wipe(digits, sizeof(digits));
 }
 
@@ -2495,6 +2509,11 @@ bool FirmwareApp::applyCloudCommand_(const CloudClient::DeviceCommand& command, 
     // A check-in in the app plays on the board like a press.
     const bool plays = applied && command.isDone && !wasDone && state_ == FirmwareState::Tracking &&
                        !recoveryVisualActive_ && !onboardingVisualActive_ && startAfterCheckin_(weekSuccessBefore);
+    if (applied && command.isDone != wasDone && !plays) {
+      // As after a press: today's light shows at once, or the owner's next press would undo what they can't see.
+      boardRenderer_.hurry();
+      shownRevision_ = habitTracker_.runtimeRevision();
+    }
     if (stateMutex_) {
       xSemaphoreGive(stateMutex_);
     }
@@ -3687,13 +3706,17 @@ void FirmwareApp::tickTracking_() {
   if (timeService_.nowLogical(logicalNow)) {
     if (stateMutex_ && xSemaphoreTake(stateMutex_, pdMS_TO_TICKS(25)) == pdTRUE) {
       if (habitTracker_.checkWeekBoundary(logicalNow)) {
+        shownRevision_ = 0;
         markRuntimeSnapshotDirty_();
       }
 
       endNudgeWhenOver_(logicalNow);
       const bool shortPress = buttonInput_.consumeShortPress();
+      daysComeBack_ = daysComeBack_ && boardRenderer_.gliding();
+      const bool artStillShows = daysComeBack_;
       if (shortPress) {
-        clearRecoveryVisual_();  // today's light shows at once
+        clearRecoveryVisual_();
+        boardRenderer_.hurry();  // today's light shows at once
       }
       if (onboardingVisualActive_) {
         if (shortPress) {
@@ -3710,8 +3733,8 @@ void FirmwareApp::tickTracking_() {
         setNudge_(stopped);
       } else if (shortPress && nudge_.phase == Nudge::Off && nudgePulse_.justEnded(millis())) {
         // The app or the server ended it in the same moment: the press must not take today back.
-      } else if (shortPress && artPlayer_.cheerJustEnded(millis()) && habitTracker_.isDoneOn(logicalNow)) {
-        Serial.println("Press just after a cheer: today stays done.");
+      } else if (shortPress && (artStillShows || artPlayer_.cheerJustEnded(millis())) && habitTracker_.isDoneOn(logicalNow)) {
+        Serial.println("Press just after a cheer or art: today stays done.");
       } else if (shortPress) {
         bool isDone = false;
         const int8_t weekSuccessBefore = habitTracker_.currentWeekSuccess();
@@ -3733,6 +3756,10 @@ void FirmwareApp::tickTracking_() {
 
       updateFriendCelebrationSenderStateLocked_(logicalNow);
 
+      // A new day, or other days, colors or another habit from the app. A press shows at once.
+      if (shownRevision_ != habitTracker_.runtimeRevision() && !shortPress) boardRenderer_.glide(AfterCheckin::kGlideMs, true);
+      shownRevision_ = habitTracker_.runtimeRevision();
+
       const uint8_t brightness = deviceSettings_.resolveBrightness(ambientLight_.normalized01());
       if (!renderRecoveryVisualIfActive_(brightness)) {
         if (!renderOnboardingVisualIfActive_(brightness)) {
@@ -3744,7 +3771,7 @@ void FirmwareApp::tickTracking_() {
             const HabitCore& core = habitTracker_.core();
             if (nudge_.phase == Nudge::Blinks &&
                 BoardLayout::cellForDay(core.recipe, core.judgingStart(), core.boardToday(), core.boardToday(), row, col)) {
-              nudgePulse_.draw(millis(), brightness, frame.pixels[row][col].raw);
+              nudgePulse_.draw(millis(), brightness, frame.pixels[row][col].raw, !boardRenderer_.gliding());
             }
             boardRenderer_.renderFrame(frame, brightness);
           }
@@ -3807,9 +3834,9 @@ void FirmwareApp::tickFriendCelebration_() {
   if (buttonInput_.hasShortPress()) {
     // A press ends the flash. It stays queued, so Tracking counts it for today; over art it ends
     // both, as it does without a flash, unless today was undone in the app or a new day came meanwhile.
-    if (artPlayer_.active() && isTodayDone_()) buttonInput_.consumeShortPress();
-    boardRenderer_.renderFrame(friendCelebrationPlayback_.ownerFrame, brightness);
+    const bool endsBoth = artPlayer_.active() && isTodayDone_();
     enterState_(FirmwareState::Tracking);
+    if (endsBoth) buttonInput_.consumeShortPress();
     return;
   }
 

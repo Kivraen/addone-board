@@ -589,7 +589,7 @@ After a check-in a board can play an animation, then show art, a clock or the nu
 | `hour12` | `true` for a 12-hour clock |
 | `piece`, `data` | a name (up to 32 of `a-z 0-9 - _`) and the pictures, always together |
 | `try` | `true`: plays this for 10 seconds and keeps nothing |
-| `once` | `true`, with `try` and `data`, from firmware 2.3.0: the pictures run through once, without the rest at the start, and the board goes straight back to what it showed. At most 10 seconds; a story ignores it. With today done, a press within 1.5 seconds after its end changes nothing. Older firmware ignores the field |
+| `once` | `true`, with `try` and `data`, from firmware 2.3.0: the pictures run through once, without the rest at the start, and the board goes straight back to what it showed. At most 10 seconds; a story ignores it. With today done, a press within 1.5 seconds after its end changes nothing. Older firmware ignores the field. After firmware 2.4.1 the board changes softly to the second picture, waits there 0.7 seconds, plays to the last picture that moves and changes from there straight to what it showed; the days that the pictures hold at both ends are left out |
 | `stop` | `true`, alone: ends what plays now |
 | `expires_at` | set by the server on `try` and `stop`, 60 seconds ahead |
 
@@ -605,6 +605,10 @@ After a check-in a board can play an animation, then show art, a clock or the nu
 For a story bytes 2 and 3 are the minute of the day it starts (0 to 1439), so that its pictures follow the clock, or 2000: it starts with the check-in. The server's lower limit of 40 applies to both. A story keeps its place over a try-out and over a change of `minutes`. A try-out and the app's preview run a whole story in 8 seconds.
 
 Art shows only while today is done: after each check-in, and at once when a command with `show` arrives on a day that is already done. A press ends it and leaves the day done. A new day, taking the day back, a restart and an update end it too. A friend's flash plays over it, and so does a try-out; both then give way to it again. A press during a try-out ends it; it is today's check-in only if today is not done yet. The app sets `day`, `goal` and `extra` to 0 (automatic), or all three to one animation, which then also plays when the board is full, or all three to 255. The snapshot reports the choice as `settings.art`, without `data`. While the board plays after a check-in it also has `playing_s`, the seconds since the check-in, or since a new choice showed, when the report was made. Art with `minutes` counts from its last start, so also from the end of a try-out or a new length. The owner can make a collection of pieces, of which a random one comes each day. The board still keeps one, and its name says so: `daily_...` for the whole collection, `mix_...` for some of it, with the piece it holds and the numbers of the others in the name (`lib/board-art/mix.ts`). The board and the server treat both as any other name. Once today is done the app sends the next day's piece, without `show`, which today needs the app to be opened; until then the board shows the last one again.
+
+### From one picture to the next (from firmware 2.4.2)
+
+Whatever the board shows next comes the same way: light by light, each one out in its old color, then on in the new one, never through a color between, so it also works at the lowest brightness. A light that is the same in both stays. It takes 1 second when the board changes by itself (art, cheers, a new day, colors or days changed in the app), 0.45 seconds after a press, and 1.8 seconds from the days into the art after a check-in. What comes can already move. Only a check-in and a friend's flash start at once, from the picture that is there. Code: `BoardRenderer::glide`; new states call it, they don't cut.
 
 ### Celebrations and the count of all days (`settings.art_caps` 3, firmware 2.4.0)
 

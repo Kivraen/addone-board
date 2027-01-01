@@ -69,7 +69,7 @@
       "DeviceSettingsSyncPayload::read": "9740669b8ef591eba3813f2b5b6205e01725c3f5f9d9d0114d645add00b71273"
     },
     "firmware/src/firmware_app.cpp": {
-      "FirmwareApp::applyCloudCommand_": "52df5e8df52ab9cc8ee876426367f70b5b37697d223887727bbe745069226500",
+      "FirmwareApp::applyCloudCommand_": "cc92349b6208626238b3a014b81ad9a0c5b646b7efc1258920bb93c50df4669e",
       "FirmwareApp::applyProvisioningOutcome_": "e19cbe0de13d7fce7869fc28f21a097dc3d407c43b2aab2aa2504a85710372f3",
       "FirmwareApp::copyRuntimeSnapshotPayload_": "1b9ae5ed3c18aab75de85660f0e8a21be2a2cd3903b8bdd7b98dc2a2e802ab90",
       "FirmwareApp::dequeueIncomingCommand_": "f019eae5b4b9a950f240e3d92bdf19076cffeabbde2e34189f1c62269984e3fa",

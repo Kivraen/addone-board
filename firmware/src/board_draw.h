@@ -46,7 +46,15 @@ void putMix(int row, int col, const uint8_t* x, const uint8_t* y, int p, int lev
 // another one: at level 2 a fading orange turned red and yellow. So the strongest channel is as before,
 // the other two are rounded to fit it, and the lowest step is left out for a color it can't show.
 // Everything the board shows goes through here (BoardRenderer::show_), so effects just draw.
-void led(const uint8_t* color, uint8_t brightness, uint8_t* out);
+// level, up to 256: how far the color is dimmed. Said here and not worked into the color, a fade keeps its
+// color in every step. out can be color.
+void led(const uint8_t* color, uint8_t brightness, uint8_t* out, int level = 256);
+
+// One light on its way from one picture to the next; p runs from 0 to 1024. Each light goes in its own time:
+// out in its old color, then on in the new one, never through a color between. A light that is nearly the
+// same in both goes straight over, and one that is the same stays as it is. Returns the level
+// for the color in out, which can be from.
+int turn(const uint8_t* from, const uint8_t* to, int light, int p, uint8_t* out);
 
 // A number as large as fits, seven lights high: up to three digits six wide, four of them four, five of
 // them three. The digits go from left to right; returns how many there are.

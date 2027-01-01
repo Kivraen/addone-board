@@ -10,7 +10,7 @@ import ts from "typescript";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dir = await mkdtemp(path.join(os.tmpdir(), "addone-board-art-"));
 after(() => rm(dir, { force: true, recursive: true }));
-for (const name of ["draw", "checkin-animation", "pictures", "after-checkin", "collection", "pieces", "mix", "send", "settings", "drawing"]) {
+for (const name of ["draw", "checkin-animation", "pictures", "after-checkin", "collection", "pieces", "mix", "send", "settings", "drawing", "glide"]) {
   const { outputText } = ts.transpileModule(await readFile(path.join(ROOT, `lib/board-art/${name}.ts`), "utf8"), {
     compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 },
   });
@@ -456,4 +456,24 @@ test("a collection's preview goes from piece to piece without a jump", () => {
     last = frame;
   }
   assert.ok(rules.turnsFrame([], 0).every((light) => light === 0));
+});
+
+test("one picture gives way to the next light by light, without a jump or a flash", async () => {
+  const { GLIDE_MS, glideFrame, QUICK_GLIDE_MS } = await load("glide");
+  const header = await readFile(path.join(ROOT, "firmware/src/after_checkin.h"), "utf8");
+  const board = (name) => Number(header.match(new RegExp(`${name} = (\\d+);`))[1]);
+  assert.deepEqual([GLIDE_MS, QUICK_GLIDE_MS], [board("kGlideMs"), board("kPressGlideMs")]);
+  assert.deepEqual(glideFrame(from, to, 0), from);
+  assert.deepEqual(glideFrame(from, to, 1), to);
+  assert.deepEqual(glideFrame(to, to, 0.5), to);
+  const nearly = to.map((value) => Math.max(0, value - 20));
+  let last = from;
+  for (let step = 1; step <= 200; step += 1) {
+    const frame = glideFrame(from, to, step / 200);
+    // In one step of 5 ms at most a sixth of the way.
+    assert.ok(frame.every((value, at) => Math.abs(value - last[at]) <= 40), `step ${step}`);
+    last = frame;
+    // Nearly the same color: it never goes dark in between.
+    assert.ok(glideFrame(nearly, to, step / 200).every((value, at) => value >= nearly[at] - 1 && value <= to[at]), `step ${step}`);
+  }
 });

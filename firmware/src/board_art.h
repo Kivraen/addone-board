@@ -31,6 +31,11 @@ constexpr int32_t kWhole = 16384;
 int32_t storyShare(const uint8_t* piece, uint32_t elapsedMs, int minute, int left);
 // How long the pictures take to run through once; 0 for a story.
 uint32_t runMs(const uint8_t* piece);
+// A cheer plays from its second picture, where the first light stands at the edge, to its last one that
+// moves. Around them the server's pictures hold the plain days, at the end for a second; the board changes
+// straight from and to what it shows otherwise.
+uint32_t movesFromMs(const uint8_t* piece);
+uint32_t movingMs(const uint8_t* piece);
 // How long the first picture stays before that, when a piece starts.
 uint32_t firstRestMs(const uint8_t* piece);
 void draw(const uint8_t* piece, uint32_t elapsedMs, int32_t share, uint8_t* out);

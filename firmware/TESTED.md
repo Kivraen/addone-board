@@ -1,6 +1,6 @@
 # What was tested, and what was not
 
-Versions 2.0.0 to 2.4.1, December 2026. The newest release is 2.3.0. The code here is 2.4.1. It runs on one board in daily use since 31 December 2026, which kept its days. It is not released yet. 2.2.2 and 2.4.0 were never released to everyone. Older results stand here with their own version number. An honest list, so you know where to be careful.
+Versions 2.0.0 to 2.4.2, December 2026 and January 2027. The newest release is 2.4.2, the code here. It runs on real boards in daily use since 1 January 2027, which kept their days. 2.2.2, 2.4.0 and 2.4.1 were never released to everyone. Older results stand here with their own version number. An honest list, so you know where to be careful.
 
 ## Passed on a real board
 
@@ -142,6 +142,25 @@ One test board with a clock chip and the large slots. Test builds of the 2.2.2 c
 - The start animation of a new board, watched on its lights in a build that plays it at every start: it looked right. That it ends with a press and stays away once a day is marked ran on a simulated board only; a restart by software and the trial of an update are checked by the host test only.
 - Not tried on a real board: everything that 2.2.2 repairs when Wi-Fi, internet or server fail, hours or days without power, an update over the internet to 2.2.2, and the small file.
 
+## 2.4.2 (since 2027-01-01)
+
+The same as 2.4.1, except that the board changes light by light between its pictures instead of all at once: to art and back, from a cheer or a celebration back to the days, and when a color or a day changes from the app. A press of the button is still answered at once.
+
+On simulated boards, with their lights read many times a second:
+
+- **Updates:** the small file from 1.0.0, 2.3.0 and 2.4.1, the full one from 2.3.0, 2.4.0 and 2.4.1. Each board installed it and kept every day, also after a restart.
+- **Presses during a change:** they never took back a day that was done. A press that interrupts a picture only ends it. A press right after a nudge arrives counts as the check-in, a later one stops the nudge first.
+- **A day marked in the app** shows its light within a tenth of a second.
+- **Color changes**, one and five in a row: the lights reach the last color about a second later and never go dark in between.
+- **A power cut in the middle of a change:** the same days afterwards.
+
+On real boards in daily use, since 1 January 2027:
+
+- **Updates over the internet,** the small file from 2.3.0 and 2.4.1, the full one from 2.4.0: each board took it by itself in about two minutes, with one restart, and kept every day and setting. A board with the small file also came through its first midnight.
+- **One download broke off** on the way. Nothing was installed, and the board went on with its old version and all its days.
+
+Not tried on a real board: an empty board set up over USB with this version, and the file built by GitHub. The soft changes themselves were seen in a film made from the board's own code and measured on simulated boards; how they look on a real board isn't written down here yet.
+
 ## 2.4.1 (2026-12-31)
 
 The same as 2.4.0, except for how colors are rounded on a dim board. At the lowest brightness a light has two or three steps, and on 2.4.0 one orange nudge was seen to blink red, yellow and red on a real board.
@@ -155,7 +174,7 @@ On simulated boards:
 
 - **Updates** from 2.3.0 and 2.4.0 with both files, and from 1.0.0 with the small one: each board installed it and kept every day.
 
-On a real board: it runs on one board in daily use since 31 December 2026, which kept its days.
+On real boards: it ran from 31 December 2026 on, and the days were kept. An orange nudge at the lowest brightness blinked in one clean orange.
 
 ## 2.4.0 (since 2026-12-30)
 

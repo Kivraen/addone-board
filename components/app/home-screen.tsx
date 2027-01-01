@@ -53,6 +53,7 @@ import { useClaimedBoard } from "@/hooks/use-claimed-board";
 import { useDeviceActions, useDevices, useDisplayedDevice } from "@/hooks/use-devices";
 import { useRefreshFriendsBoards } from "@/hooks/use-friends-boards";
 import { useNudgeBlink } from "@/hooks/use-nudge-blink";
+import { useSoftChange } from "@/hooks/use-soft-change";
 import { useOnboarding } from "@/hooks/use-onboarding";
 import { buildBoardCells, getMergedPalette, getTodayHighlight, isSimpleBoard } from "@/lib/board";
 import { simpleBoardStats } from "@/lib/board-stats";
@@ -886,11 +887,22 @@ function HomeBoardPage({
   // The board's animation and art after a check-in, played here beside it.
   useArtAfterCheckIn(device, cells);
   const run = useBoardArtStore((state) => state.runs[device.id]);
-  const art = useArtRun(useMemo(() => (run ? homeLook(run) : null), [run]), useArtScene(device));
+  const scene = useArtScene(device);
+  const art = useArtRun(useMemo(() => (run ? homeLook(run) : null), [run]), scene);
   // New cheers, once; a check-in's animation goes first.
   const cheerDraw = useCheerRun(device, cells, active && isFocused && !isPaging && !art);
   const nudgeDraw = useNudgeBlink(device, cells, active && isFocused && !isPaging && !art && !cheerDraw);
-  const drawn = art?.draw ?? cheerDraw ?? nudgeDraw;
+  const lights = useSoftChange({
+    // A check-in is on the board the moment it is made.
+    atOnce: art?.phase === "animation" || art?.phase === "look",
+    days: scene.habit,
+    daysLight: art?.daysLight,
+    draw: art?.draw ?? cheerDraw ?? nudgeDraw,
+    // Back to the days before the time: a press ended it.
+    quick: !art && !cheerDraw && !nudgeDraw,
+    source: art ? `art ${art.run.startedAt}` : cheerDraw ? "cheer" : nudgeDraw ? "nudge" : null,
+  });
+  const drawn = lights?.draw ?? null;
   const simple = isSimpleBoard(device);
   const simpleStats = useMemo(() => (simple ? simpleBoardStats(device) : null), [device, simple]);
   const boardToday = useMemo(() => {
@@ -1060,9 +1072,9 @@ function HomeBoardPage({
   // Off-screen pages two or more away keep their place without a live board view.
   // A computer shows the board alone, on Home's own stage.
   const board = wide ? (
-    near ? drawn ? <BoardLights draw={drawn} moving={active} /> : <BoardPhoto cells={cells} palette={palette} /> : <View style={{ width: "100%", aspectRatio: BOARD_PHOTO_WIDTH / BOARD_PHOTO_HEIGHT }} />
+    near ? drawn ? <BoardLights changing={lights?.changing} draw={drawn} moving={active} /> : <BoardPhoto cells={cells} palette={palette} /> : <View style={{ width: "100%", aspectRatio: BOARD_PHOTO_WIDTH / BOARD_PHOTO_HEIGHT }} />
   ) : near ? (
-    <LiveBoard key={device.id} active={active} art={drawn} cells={cells} daysLight={art?.daysLight} palette={palette} simple={simple} slides={!!smallBoards} today={boardToday} />
+    <LiveBoard key={device.id} active={active} art={drawn} cells={cells} changing={lights?.changing} daysLight={lights?.daysLight} palette={palette} simple={simple} slides={!!smallBoards} today={boardToday} />
   ) : (
     <View style={{ width: "100%", aspectRatio: 4 / 3 }} />
   );

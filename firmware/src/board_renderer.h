@@ -72,6 +72,15 @@ public:
   void playStartupAnimation(uint8_t brightness);
   void renderQaPattern(QaLedPattern pattern, uint8_t brightness, unsigned long elapsedMs);
   void renderFrame(const BoardFrame& frame, uint8_t brightness);
+  // From what the lights show now to whatever is rendered next, light by light, in this time. What comes can
+  // already move. Again on the way, it goes on from there. Where nothing changes nothing is seen.
+  // goOn: one more change on the way takes only the time that was left, so that a row of them can't hold back
+  // the lights that turn late.
+  void glide(uint32_t ms, bool goOn = false);
+  // The lights still change: not all of them show yet what is rendered.
+  bool gliding() const { return glideMs_ && millis() - glideStartedAtMs_ < glideMs_; }
+  // Today was just marked: a change under way ends quickly, so that the board answers.
+  void hurry() { if (glideMs_) glide(150); }
   void renderOnboardingHoldState(bool wifiConnected, uint8_t brightness);
   void renderResetHoldState(ResetHoldVisualStage stage, uint8_t brightness, uint8_t progress255 = 0);
   void render(const HabitTracker& tracker, const DeviceSettingsState& settings, const tm* localNow, uint8_t brightness);
@@ -109,4 +118,8 @@ private:
   // Black from the start: the one renderer is a global.
   CRGB leds_[kTotalLeds];   // the picture, in full colors
   CRGB shown_[kTotalLeds];  // what the lights get, brightness included
+  void turnLights_(CRGB* out, int brightness);
+  CRGB from_[kTotalLeds];   // the picture the lights come from
+  uint32_t glideStartedAtMs_ = 0;
+  uint32_t glideMs_ = 0;  // 0: none
 };

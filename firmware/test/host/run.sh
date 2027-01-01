@@ -161,7 +161,7 @@ python3 "$FIRMWARE_DIR/test/host/days_life.py" "$OUT_DIR/days_driver" ${ADDONE_D
 
 "$OUT_DIR/board_animation_host_tests"
 
-"$OUT_DIR/after_checkin_host_tests"
+"$OUT_DIR/after_checkin_host_tests" "$FIRMWARE_DIR"
 
 "$OUT_DIR/start_show_host_tests"
 

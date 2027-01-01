@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Said } from "@/components/ui/said";
 import { theme } from "@/constants/theme";
 import { artTitle, pieceFor, useArtNow, useArtRun, useArtScene, useBoardArt, useDrawingFromBoard } from "@/hooks/use-board-art";
+import { useSoftChange } from "@/hooks/use-soft-change";
 import { animationFor, NO_ANIMATION, startRun, storyAt, SURPRISE, type ArtRun } from "@/lib/board-art/after-checkin";
 import { animationOn, CHECKIN_ANIMATIONS } from "@/lib/board-art/checkin-animation";
 import { isMix } from "@/lib/board-art/mix";
@@ -34,11 +35,12 @@ function Preview({ device, now }: { device: AddOneDevice; now: { end: () => void
   const read = useCallback((elapsed: number) => storyAt(run, scene, elapsed, Date.now()).step, [run, scene]);
   const { startedAt, value: step } = useElapsed(run, read);
   const draw = useCallback((at: number) => storyAt(run, scene, Math.max(0, at - startedAt), at).frame(), [run, scene, startedAt]);
+  const lights = useSoftChange({ days: scene.habit, draw: playing?.draw ?? draw, quick: !playing, source: playing ? `art ${playing.run.startedAt}` : `preview ${startedAt}` });
   const part = step === "art" ? "Then your art" : step === "celebration" ? "A celebration" : "You check in";
   return (
     <View style={{ gap: 14 }}>
       <View accessibilityLabel={playing ? `On your board now: ${playing.run.title}` : "Preview of a check-in"} accessibilityRole="image">
-        <BoardLights draw={playing?.draw ?? draw} moving={!reduced} still={playing ? Date.now() : startedAt} />
+        <BoardLights changing={lights?.changing} draw={lights?.draw ?? draw} moving={!reduced} still={playing ? Date.now() : startedAt} />
       </View>
       <View style={{ alignItems: "center", flexDirection: "row", gap: 12, justifyContent: playing ? "space-between" : "center", minHeight: 36 }}>
         <Text style={{ color: c.textSecondary, flexShrink: 1, fontSize: 15, lineHeight: 20, letterSpacing: -0.15 }}>

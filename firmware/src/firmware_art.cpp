@@ -133,6 +133,7 @@ void FirmwareApp::setNudge_(const Nudge::State& nudge, bool raiseRevision) {
     }
     prefs.end();
   }
+  if (nudge.phase != Nudge::Blinks && state_ == FirmwareState::Tracking) boardRenderer_.glide(AfterCheckin::kPressGlideMs);
   Serial.printf("Nudge: %s\n", nudge.phase == Nudge::Blinks ? "blinks" : nudge.phase == Nudge::Stopped ? "stopped" : "off");
   // A new revision, so that an upload under way doesn't pass for this one.
   if (raiseRevision) habitTracker_.bumpRevisionForSettings();
@@ -318,7 +319,7 @@ bool FirmwareApp::applyArtCommand_(const String& payloadJson, String& failureRea
                                   ? AfterCheckin::animationFor(wanted, CheckinAnimation::AnyDay, 0, 0)
                                   : AfterCheckin::kNoAnimation;
     // A cheer plays through once and is over, so that the next one can follow.
-    const uint32_t runMs = (payload["once"] | false) && length ? BoardArt::runMs(artPiece_.get()) : 0;
+    const uint32_t runMs = (payload["once"] | false) && length ? BoardArt::movingMs(artPiece_.get()) : 0;
     const bool once = runMs > 0 && wanted.show == AfterCheckin::Piece;
     return playArt_(wanted, animation, once ? std::min(runMs, AfterCheckin::kTryMs) : AfterCheckin::kTryMs, true, false, once) || (failureReason = "There is nothing to show.", false);
   }
@@ -414,6 +415,8 @@ bool FirmwareApp::playArt_(const AfterCheckin::Settings& settings, uint8_t anima
   if (!artPlayer_.start(animation, show, artMs, habitTracker_.core().boardToday(), trial, checkIn, millis(), once)) {
     return false;
   }
+  if (checkIn) boardRenderer_.hurry();
+  else boardRenderer_.glide(AfterCheckin::kGlideMs);
   Serial.printf("Art: animation %u, show %u, try %d, free %u, block %u\n", animation, show, trial, ESP.getFreeHeap(),
                 ESP.getMaxAllocHeap());
   if (trial) enterState_(FirmwareState::Reward);
@@ -430,7 +433,7 @@ void FirmwareApp::endArt_() {
 void FirmwareApp::drawArt_(uint32_t ms, BoardFrame& out) {
   tm now{};
   if (artPlayer_.show() == AfterCheckin::Piece && artPiece_) {
-    if (artPlayer_.once()) ms += BoardArt::firstRestMs(artPiece_.get());
+    if (artPlayer_.once()) ms += BoardArt::movesFromMs(artPiece_.get());
     int32_t share = static_cast<int32_t>(ms) * 2;  // BoardArt::kWhole in kTryStoryMs, about
     tm day{};
     if (!artPlayer_.trial() && timeService_.nowLocal(now) && timeService_.nowLogical(day)) {
@@ -478,7 +481,8 @@ void FirmwareApp::tickReward_() {
   const AfterCheckin::Phase phase = artPlayer_.phase(millis(), since);
   // An update that was asked for waits for a celebration or a try-out, not for the art of the day.
   const bool update = otaClient_.updateRequested() && WiFi.status() == WL_CONNECTED;
-  if (phase == AfterCheckin::Phase::Over && artResumes_ && !update && isTodayDone_()) {
+  const bool over = phase == AfterCheckin::Phase::Over || phase == AfterCheckin::Phase::Back;
+  if (over && artResumes_ && !update && isTodayDone_()) {
     showArtNow_();
     return;
   }
@@ -506,21 +510,17 @@ void FirmwareApp::tickReward_() {
                      (HabitTracker::dayNumber(logicalNow) != artPlayer_.day() || !habitTracker_.isDoneOn(logicalNow));
   BoardFrame out{};
   if (!ended) {
+    if (phase != artPhase_ && phase == AfterCheckin::Phase::Turn) boardRenderer_.glide(AfterCheckin::kTurnMs);
+    if (phase != artPhase_ && phase == AfterCheckin::Phase::Back) boardRenderer_.glide(AfterCheckin::kBackMs);
+    artPhase_ = phase;
     BoardFrame habit{};
-    BoardFrame art{};
-    if (phase != AfterCheckin::Phase::Art) boardRenderer_.buildTrackingFrame(habitTracker_, deviceSettings_.current(), habit);
-    if (phase >= AfterCheckin::Phase::Turn) drawArt_(phase == AfterCheckin::Phase::Turn ? 0 : since, art);
-    if (phase == AfterCheckin::Phase::Art) {
-      out = art;
-    } else if (phase == AfterCheckin::Phase::Look) {
-      out = habit;
-    } else if (phase == AfterCheckin::Phase::Turn) {
-      BoardArt::dissolve(pixels(habit), pixels(art), static_cast<int>(since * 1024 / AfterCheckin::kTurnMs), pixels(out));
-    } else if (phase == AfterCheckin::Phase::Back) {
-      const uint32_t artMs = artPlayer_.artMs();
-      BoardArt::dissolve(pixels(art), pixels(habit), static_cast<int>((since - artMs) * 1024 / AfterCheckin::kBackMs),
-                         pixels(out));
+    if (phase == AfterCheckin::Phase::Turn || phase == AfterCheckin::Phase::Art) {
+      drawArt_(phase == AfterCheckin::Phase::Turn ? 0 : since, out);
     } else {
+      boardRenderer_.buildTrackingFrame(habitTracker_, deviceSettings_.current(), habit);
+      out = habit;
+    }
+    if (phase == AfterCheckin::Phase::Animation) {
       const HabitCore& core = habitTracker_.core();
       uint8_t row = 0;
       uint8_t col = 0;

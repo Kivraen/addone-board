@@ -46,6 +46,21 @@ uint32_t runMs(const uint8_t* piece) {
   return (piece[4] & kStory) ? 0 : (piece[2] | (piece[3] << 8)) * piece[1];
 }
 
+uint32_t movesFromMs(const uint8_t* piece) { return firstRestMs(piece) + runMs(piece) / piece[1]; }
+
+uint32_t movingMs(const uint8_t* piece) {
+  const auto same = [piece](int a, int b) {
+    return memcmp(piece + kHeadBytes + a * kPictureBytes, piece + kHeadBytes + b * kPictureBytes, kPictureBytes) == 0;
+  };
+  // Back over the rest at the end, then over the one before it, in which only the day still shines.
+  int last = piece[1] - 1;
+  for (int rests = 0; rests < 2 && last > 0; ++rests) {
+    while (last > 0 && same(last - 1, last)) --last;
+    --last;
+  }
+  return last > 1 ? runMs(piece) / piece[1] * (last - 1) : runMs(piece);
+}
+
 uint32_t firstRestMs(const uint8_t* piece) {
   const uint32_t rest = ((piece[4] >> 1) & 31) * 2000;
   return rest < kFirstRestMs ? rest : kFirstRestMs;
@@ -118,15 +133,9 @@ void drawNumber(int number, uint32_t ms, const uint8_t* color, uint8_t* out) {
 }
 
 void dissolve(const uint8_t* from, const uint8_t* to, int p, uint8_t* out) {
-  begin(out);
-  for (int i = 0; i < kLights; ++i) {
-    if (memcmp(from + i * 3, to + i * 3, 3) == 0) {
-      memcpy(out + i * 3, to + i * 3, 3);
-      continue;
-    }
-    const int wait = dice(i) * 12 / 5;
-    const int q = part(p, wait, wait + 410);
-    put(i / kDrawCols, i % kDrawCols, (q < 512 ? from : to) + i * 3, q < 512 ? 256 - q / 2 : (q - 512) / 2);
+  for (int i = 0; i < kLights * 3; i += 3) {
+    const int level = turn(from + i, to + i, i / 3, p, out + i);
+    for (int k = i; k < i + 3; ++k) out[k] = static_cast<uint8_t>((out[k] * level) >> 8);
   }
 }
 

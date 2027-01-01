@@ -7,6 +7,7 @@ import { useBoardCase } from "./board-case";
 import { BoardWithLights } from "./board-lights";
 import { useInSight } from "@/hooks/use-in-sight";
 import type { Frame } from "@/lib/board-art/draw";
+import { CHANGE_STEP_MS } from "@/lib/board-art/glide";
 import { boardFrame, pictureFrame } from "@/lib/board-frame";
 import { useBoardStyle } from "@/store/board-style";
 import { BoardPalette, PixelCellState, TodayPointer } from "@/types/addone";
@@ -36,16 +37,16 @@ const NO_PICTURE: number[] = [];
 const NO_TODAY: TodayPointer = { dayIndex: 0, weekIndex: 21 };
 
 /** What `art` shows now, for the board's own lights: they tilt with the board, and nothing lies over it. */
-function usePicture(art: ((now: number) => Frame) | null, moving: boolean) {
+function usePicture(art: ((now: number) => Frame) | null, moving: boolean, stepMs: number) {
   const isInSight = useInSight();
   const [now, setNow] = useState(() => Date.now());
   const isPlaying = art !== null;
   useEffect(() => {
     if (!isPlaying || !moving || !isInSight) return;
     setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000 / ART_FPS);
+    const timer = setInterval(() => setNow(Date.now()), stepMs);
     return () => clearInterval(timer);
-  }, [isInSight, isPlaying, moving]);
+  }, [isInSight, isPlaying, moving, stepMs]);
   // The one it begins with is of this moment, not of the last time.
   const begins = useRef(art);
   const at = begins.current === art ? now : Date.now();
@@ -59,6 +60,7 @@ export function LiveBoard({
   active = true,
   art = null,
   cells,
+  changing = false,
   daysLight,
   palette,
   simple = false,
@@ -70,6 +72,8 @@ export function LiveBoard({
   /** An animation or art in place of the days, for any moment. The board itself stays where it is. */
   art?: ((now: number) => Frame) | null;
   cells: PixelCellState[][];
+  /** `art` is giving way to something else right now. */
+  changing?: boolean;
   /** With `art`: how much light of the days is still on the table, 0 to 1. */
   daysLight?: (now: number) => number;
   palette: BoardPalette;
@@ -98,7 +102,7 @@ export function LiveBoard({
     () => (playing ? boardFrame(cells, palette, NO_TODAY, { simple, tableLight }) : boardFrame(cells, palette, today, { simple })),
     [cells, palette, playing, simple, tableLight, today],
   );
-  const picture = usePicture(NativeBoard && !failed ? art : null, focused);
+  const picture = usePicture(NativeBoard && !failed ? art : null, focused, changing ? CHANGE_STEP_MS : 1000 / ART_FPS);
   return NativeBoard && !failed ? (
     <View pointerEvents="none" style={{ width: "100%", aspectRatio: 4 / 3 }}>
       <NativeBoard

@@ -131,19 +131,24 @@ export function drawNumber(value: number, ms: number, color: Rgb): Frame {
   return out;
 }
 
-/** From one picture to another, light by light; p runs from 0 to 1024. A light that is the same in both stays as it is. */
+/**
+ * From one picture to another, light by light, each out in its old color and on in the new one; p runs from 0 to 1024.
+ * A light that is the same in both stays as it is, and one that is nearly the same goes straight over.
+ */
 export function dissolve(from: Frame, to: Frame, p: number): Frame {
   const out = newFrame();
   for (let i = 0; i < LIGHTS; i += 1) {
     const at = i * 3;
-    if (from[at] === to[at] && from[at + 1] === to[at + 1] && from[at + 2] === to[at + 2]) {
-      out.set(to.subarray(at, at + 3), at);
-      continue;
-    }
     const wait = div(dice(i) * 12, 5);
     const q = part(p, wait, wait + 410);
-    const source = q < 512 ? from : to;
-    put(out, div(i, COLS), i % COLS, source.subarray(i * 3, i * 3 + 3), q < 512 ? 256 - div(q, 2) : div(q - 512, 2));
+    const apart = Math.max(size(from[at] - to[at]), size(from[at + 1] - to[at + 1]), size(from[at + 2] - to[at + 2]));
+    const dark = high(0, low(256, (apart - 96) * 4));
+    const near = q < 512 ? from : to;
+    const level = 256 - (((256 - div(size(q - 512), 2)) * dark) >> 8);
+    for (let k = at; k < at + 3; k += 1) {
+      const straight = from[k] + (((to[k] - from[k]) * q) >> 10);
+      out[k] = (((straight * (256 - dark) + near[k] * dark) >> 8) * level) >> 8;
+    }
   }
   return out;
 }
