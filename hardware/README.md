@@ -22,7 +22,7 @@ The parts, from front to back:
 |---|---|
 | Finished size | 249 x 103 x 63 mm |
 | Printer needed | A bed of 256 x 256 mm or larger. For the acrylic front, it must also **change filament by itself**, such as a Bambu Lab printer with an AMS, because the light grid is printed in two colours. The [printed front with its own squares](#printed) needs no such printer, but nobody has printed one yet. **Your printer is smaller, such as an A1 mini?** Ask a friend, a makerspace or a print service before you buy the parts |
-| Filament | About 350 g of PETG, or 400 g with a printed front. [PLA also works](#petg-or-pla) |
+| Filament | About 350 g of PETG, or 400 to 430 g with a printed front. [PLA also works](#petg-or-pla), but print the light grid in PETG |
 | Print time | About 12 hours on a Bambu Lab P1S |
 | Skills | Stripping and joining small wires, using a multimeter. [No soldering](#joining-the-wires) with the parts listed here |
 
@@ -421,7 +421,7 @@ Print one of each, and six wire clips. Every file already lies the right way dow
 
 > **📷 Seen on an original board.** The grid is black, with a thin white square in front of each light. The squares spread the light, so you do not see the bare LED.
 
-- **For an acrylic front, print the two-colour grid.** It is plate 5 of the project. In the separate file, use black for `grid` and translucent or white filament for `white-squares`. The squares are only 0.4 mm thick, and share their layers with the grid, so you need a printer that changes filament by itself. Both filaments must be the same type: two PETG or two PLA. PETG and PLA do not stick to each other.
+- **For an acrylic front, print the two-colour grid.** It is plate 5 of the project. In the separate file, use black for `grid` and translucent or white filament for `white-squares`. The squares are only 0.4 mm thick, and share their layers with the grid, so you need a printer that changes filament by itself. **Print it in PETG**, both the black part and the white squares, because it sits closest to the LEDs. Never mix PETG and PLA in it, because they do not stick to each other well. The project is set to PLA, so [change both filaments first](#petg-or-pla).
 - **For the printed front with its own squares, print the grid without squares.** That front has its own thin face over each light. The flat clear front needs the grid with squares.
 
 **Look at the back of the grid.** Along each long edge, 17 small channels must be open to the outside, 34 in all. Eight more end at the tabs that go into the case. They are closed on purpose, so leave those. Each is 1.6 mm wide and 1.5 mm deep. You can see them in [this picture](images/nut-pause.png). **Files downloaded up to 25 December 2026 may have a thin wall across each of them.** If you printed one of those, cut the 34 walls away before the panel goes in, or print the grid again. Lay the grid flat on a table. Flush cutters are safer than a knife. With a knife, cut away from your hand. Nobody has tried the cutting yet.
@@ -441,7 +441,7 @@ These settings are a starting point. All six plates slice without errors, and at
 
 ### PETG or PLA?
 
-**We recommend PETG**, because the LEDs make some heat inside a closed case and PETG stays firm at a higher temperature. The original boards did not get noticeably hot, so PLA can work too. PLA starts to soften at about 50 to 60 °C. Keep either one out of a hot car, off a sunny window sill and away from heaters.
+**We recommend PETG**, because the LEDs make some heat inside a closed case and PETG stays firm at a higher temperature. It matters most for the light grid, which sits closest to them. The original boards did not get noticeably hot, so PLA can work too for the other parts. PLA starts to soften at about 50 to 60 °C. Keep either one out of a hot car, off a sunny window sill and away from heaters.
 
 The project is set up for PLA. To print it in PETG, in Bambu Studio:
 
@@ -454,7 +454,7 @@ The project is set up for PLA. To print it in PETG, in Bambu Studio:
 
 Print the [small test pieces](#try-the-fit-first) in the same filament, because PETG can come out slightly different. Its supports can also hold on more tightly.
 
-> **⚠ Not tested yet.** All six plates slice with these two presets: about 345 g and 12 hours for one board.
+> **⚠ Only partly tested.** The light grid has been printed in PETG. The case, tray and clips have not, as far as we know. All six plates slice with these two presets: about 345 g and 12 hours for one board.
 
 ## 3. Assemble it
 
@@ -1040,7 +1040,7 @@ This list is about the parts and the build. The software has [its own list](../f
 - Opening the published Fusion file. If it fails, use the STEP file.
 - Changing the Wi-Fi or leaving an account with a board someone built. The iPhone app added one original board that was erased and set up as new, not one built from this guide.
 - Building a board from this guide, from start to end. That includes the lever connectors, the button's wires under its screws, the power socket and the steps for cutting the panel.
-- Printing in PETG with these files.
+- Printing the case, tray and clips in PETG with these files. The light grid has been printed in PETG.
 - Holding the front with silicone, and opening a board glued that way.
 - A light sensor in the board.
 - Changing a past day on the board's page, on a real board.

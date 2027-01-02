@@ -74,6 +74,10 @@ A pass looks like this: the Node tests end with `# fail 0`, the type check print
 
 `firmware/README.md` shows how to put your own build on a board. `firmware/test/sim/README.md` runs the real firmware on a simulated ESP32.
 
+## When a person prints the light grid
+
+Print it in PETG, both the black part and the white squares, because it sits closest to the LEDs. The Bambu project is set to PLA, so they have to change both filaments first. Never mix PETG and PLA in it.
+
 ## When a person already printed a light grid
 
 Files downloaded up to 25 December 2026 may have closed the 34 small channels along the long edges of the light grid with a thin wall. Ask them to look before the LED panel goes in. "Which light grid?" in `hardware/README.md` says what to do.
