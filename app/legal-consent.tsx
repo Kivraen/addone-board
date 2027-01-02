@@ -8,7 +8,7 @@ import { AddOneLogoWordmark } from "@/components/branding/addone-logo";
 import { Notice } from "@/components/community/community-ui";
 import { ScreenScrollView } from "@/components/layout/screen-frame";
 import { Button } from "@/components/ui/button";
-import { ADDONE_PRIVACY_LAST_UPDATED_LABEL } from "@/constants/legal";
+import { ADDONE_LEGAL_LAST_UPDATED_LABEL } from "@/constants/legal";
 import { theme } from "@/constants/theme";
 import { useAuth } from "@/hooks/use-auth";
 import { plainAuthError } from "@/lib/device-command-messages";
@@ -88,7 +88,7 @@ export default function LegalConsentScreen() {
                 Accept the terms
               </Text>
               <Text style={{ color: theme.colors.textSecondary, fontSize: 16, lineHeight: 23, letterSpacing: -0.2, textAlign: "center" }}>
-                Please read and accept them to use AddOne. Updated {ADDONE_PRIVACY_LAST_UPDATED_LABEL}.
+                Please read and accept them to use AddOne. They say that you build and use it at your own risk. Updated {ADDONE_LEGAL_LAST_UPDATED_LABEL}.
               </Text>
             </View>
           </View>

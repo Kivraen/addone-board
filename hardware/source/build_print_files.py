@@ -213,6 +213,11 @@ def light_windows():
     )
 
 
+def flat_front(width, height):
+    """The acrylic front as a flat piece, for printing it from a clear filament."""
+    return cq.Workplane("XY").rect(width, height).extrude(3.0).edges("|Z").fillet(FRONT_R).val()
+
+
 def printed_front(width, height):
     """Return (skin, body): a thin face and the light-blocking grid behind it.
 
@@ -399,6 +404,7 @@ def main():
         (PRINT / "light-grid", lay(parts["light-grid"], "front")),
         (PRINT / "electronics-tray", lay(parts["electronics-tray"], "front")),
         (PRINT / "module-plate", module_plate()),
+        (FRONT / "front-clear", flat_front(front_w, front_h)),
         (FRONT / "front-printed-one-colour", skin.fuse(body).clean()),
         (FRONT / "front-test-strip", front_test_strip()),
     ]
@@ -414,7 +420,7 @@ def main():
     for path, shape in jobs:
         m = mesh(shape, path.name)
         m.export(path.with_suffix(".stl"))
-        if path.parent != PRINT / "fit-test":
+        if path.parent != PRINT / "fit-test" and path.name != "front-clear":
             write_3mf(path.with_suffix(".3mf"), [(path.name, m)])
         x, y, z = m.extents
         print(f"{path.name}: {x:.1f} x {y:.1f} x {z:.1f} mm, {m.volume / 1000:.1f} cm3 solid")

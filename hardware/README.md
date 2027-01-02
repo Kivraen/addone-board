@@ -6,7 +6,7 @@ AddOne is a light-up board that tracks one habit. Press the button when you have
 
 **Be most careful with the power wiring.** A mistake there can overheat or start a fire. If you are not sure about a step, ask someone who knows electronics. Keep the coin battery and small parts away from children.
 
-The boards in the photos are real and look the same from the outside. Since then the model got small changes, mostly inside. **One board has been printed from this project, in December 2026, and it works.** The light grid and the wire clips were corrected on 24 December, probably after that print, and some parts are still untested ([the full list](#what-nobody-has-tested-yet)). So [try your parts in the small pieces first](#try-the-fit-first). Three marks show how sure each step is:
+The boards in the photos are real and look the same from the outside. Since then the model got small changes, mostly inside. **At least two boards have been printed from this project, and they work.** The light grid and the wire clips were corrected on 24 December 2026, probably after at least one of those prints, and some parts are still untested ([the full list](#what-nobody-has-tested-yet)). So [try your parts in the small pieces first](#try-the-fit-first). Three marks show how sure each step is:
 
 - **📷 Seen on an original board.** Photos of a working board show it.
 - **📐 Worked out in the 3D model.** The sizes fit on screen. Nobody has checked it on a real board yet.
@@ -21,7 +21,7 @@ The parts, from front to back:
 | | |
 |---|---|
 | Finished size | 249 x 103 x 63 mm |
-| Printer needed | A bed of 256 x 256 mm or larger. For the acrylic front, it must also **change filament by itself**, such as a Bambu Lab printer with an AMS, because the light grid is printed in two colours. The [printed front](#printed) works without that. **Your printer is smaller, such as an A1 mini?** Ask a friend, a makerspace or a print service before you buy the parts |
+| Printer needed | A bed of 256 x 256 mm or larger. For the acrylic front, it must also **change filament by itself**, such as a Bambu Lab printer with an AMS, because the light grid is printed in two colours. The [printed front with its own squares](#printed) needs no such printer, but nobody has printed one yet. **Your printer is smaller, such as an A1 mini?** Ask a friend, a makerspace or a print service before you buy the parts |
 | Filament | About 350 g of PETG, or 400 g with a printed front. [PLA also works](#petg-or-pla) |
 | Print time | About 12 hours on a Bambu Lab P1S |
 | Skills | Stripping and joining small wires, using a multimeter. [No soldering](#joining-the-wires) with the parts listed here |
@@ -81,7 +81,11 @@ The original pieces cost $15 each in a batch of ten in March 2026. One piece alo
 
 #### Printed
 
-No acrylic needed. A thin printed face glows where the lights are, and thicker walls behind it keep the squares sharp. **It has been checked in the model and in a slicer, but not yet printed.** So print the test strip first; it takes ten minutes.
+The board is designed for the acrylic front. Printing one is an extra, and there are two ways.
+
+**Flat and clear:** [front-clear.stl](front/front-clear.stl) is the same flat piece as the acrylic, 237 x 91 x 3 mm. You can print it from clear PETG, for example. It works, but it does not look as good. Use it with the same light grid as the acrylic, the one with squares (plate 5). This is not how the board was designed, so take it and do whatever you want with it.
+
+**With its own squares:** No acrylic needed. A thin printed face glows where the lights are, and thicker walls behind it keep the squares sharp. **It has been checked in the model and in a slicer, but not yet printed.** So print the test strip first; it takes ten minutes.
 
 **Print the strip and the front after your [first power-on](#first-power-on).** You need a lit LED to judge them.
 
@@ -406,7 +410,7 @@ Print one of each, and six wire clips. Every file already lies the right way dow
 | Tray | [electronics-tray.3mf](print/electronics-tray.3mf) · [stl](print/electronics-tray.stl) | Flat side | Off |
 | Six wire clips | [wire-clip.3mf](print/wire-clip.3mf) · [stl](print/wire-clip.stl) | On their side | On |
 | Light grid, black with translucent squares | [light-grid-two-colour.3mf](print/light-grid-two-colour.3mf) | Front | Off |
-| or: light grid without squares, for the printed front | [light-grid.3mf](print/light-grid.3mf) · [stl](print/light-grid.stl) | Front | Off |
+| or: light grid without squares, for the printed front with its own squares | [light-grid.3mf](print/light-grid.3mf) · [stl](print/light-grid.stl) | Front | Off |
 | Only without an HW-777 board: module plate | [module-plate.3mf](print/module-plate.3mf) · [stl](print/module-plate.stl) | Flat side | Off |
 
 **You may not need the module plate.** Print it only if you cannot get an expansion board marked HW-777, [see above](#the-esp32-and-its-expansion-board).
@@ -418,7 +422,7 @@ Print one of each, and six wire clips. Every file already lies the right way dow
 > **📷 Seen on an original board.** The grid is black, with a thin white square in front of each light. The squares spread the light, so you do not see the bare LED.
 
 - **For an acrylic front, print the two-colour grid.** It is plate 5 of the project. In the separate file, use black for `grid` and translucent or white filament for `white-squares`. The squares are only 0.4 mm thick, and share their layers with the grid, so you need a printer that changes filament by itself. Both filaments must be the same type: two PETG or two PLA. PETG and PLA do not stick to each other.
-- **For the printed front, print the grid without squares.** That front has its own thin face over each light.
+- **For the printed front with its own squares, print the grid without squares.** That front has its own thin face over each light. The flat clear front needs the grid with squares.
 
 **Look at the back of the grid.** Along each long edge, 17 small channels must be open to the outside, 34 in all. Eight more end at the tabs that go into the case. They are closed on purpose, so leave those. Each is 1.6 mm wide and 1.5 mm deep. You can see them in [this picture](images/nut-pause.png). **Files downloaded up to 25 December 2026 may have a thin wall across each of them.** If you printed one of those, cut the 34 walls away before the panel goes in, or print the grid again. Lay the grid flat on a table. Flush cutters are safer than a knife. With a knife, cut away from your hand. Nobody has tried the cutting yet.
 
@@ -433,7 +437,7 @@ The Bambu Studio project has these filled in:
 - **Supports:** normal, snug style. Only the case and the clips need them.
 - **Nuts in the light grid:** only the Bambu Studio project has the pause. The separate files have none, also when you open them in Bambu Studio. Add a pause after the 7.5 mm layer, before the 7.6 mm one, and [put the nuts in there](#the-nuts-go-in-during-the-print).
 
-These settings are a starting point. All six plates slice without errors, and one board has been printed from this project.
+These settings are a starting point. All six plates slice without errors, and at least two boards have been printed from this project.
 
 ### PETG or PLA?
 
@@ -986,9 +990,9 @@ You choose one of two ways to show your days, in the setup page, the app or the 
 
 ## What nobody has tested yet
 
-**One board has been printed from the Bambu Studio project and built, in December 2026. It works.** [The video](https://youtu.be/kxAKPPrTUHc) shows the build. Nobody has built one with this guide from start to finish. Expect to file, drill or reprint something.
+**At least two boards have been printed from the Bambu Studio project and built, and they work.** [The video](https://youtu.be/kxAKPPrTUHc) shows one of the builds, from December 2026. Nobody has built one with this guide from start to finish. Expect to file, drill or reprint something.
 
-**What that board shows, and what it does not**
+**What the filmed board shows, and what it does not**
 
 - It used the case to drill (plate 1), the tray (plate 3), the clips (plate 4) and the light grid with a sensor window (plate 6), without a sensor. The front was acrylic.
 - The button, the socket, the panel, the two circuit boards and the acrylic front went in, and one press lights one square.
@@ -1021,7 +1025,7 @@ This list is about the parts and the build. The software has [its own list](../f
 - The light grid without a sensor window (plate 5), and the corrected channels.
 - Case A, with the open button hole (plate 2).
 - The wire clips with the wider foot. Clips that print standing up may crack where the arm starts.
-- The printed front and its test strip.
+- The printed front with its own squares, and its test strip.
 - The module plate.
 
 **Not measured**

@@ -9,7 +9,7 @@ import { clearDialogs } from "@/lib/dialog";
 import { AppRuntimeMode, appRuntimeMode } from "@/lib/env";
 import { keptBoards } from "@/lib/kept-boards-storage";
 import { keptFriends } from "@/lib/kept-friends-storage";
-import { hasRememberedLegalAcceptance, rememberLegalAcceptance } from "@/lib/legal-acceptance-memory";
+import { hasRememberedAnyLegalAcceptance, hasRememberedLegalAcceptance, rememberLegalAcceptance } from "@/lib/legal-acceptance-memory";
 import { loadReviewerPreviewEnabled, persistReviewerPreviewEnabled } from "@/lib/reviewer-access";
 import { resetSampleProfile } from "@/lib/sample-profile";
 import { analytics, failures, syncObservabilityIdentity } from "@/lib/observability";
@@ -470,7 +470,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
         if (hasAcceptedCurrentLegalVersions(acceptance?.termsVersion, acceptance?.privacyVersion)) {
           void rememberLegalAcceptance(userId);
           setLegalAcceptanceStatus("accepted");
-        } else if (!acceptance && (await hasRememberedLegalAcceptance(userId))) {
+        } else if (!acceptance && (await hasRememberedAnyLegalAcceptance(userId))) {
           // While the sign-in can't be renewed the server is asked as nobody, and finds nothing.
           if (!cancelled) {
             setLegalAcceptanceStatus("accepted");
@@ -480,13 +480,13 @@ export function AuthProvider({ children }: PropsWithChildren) {
         }
       } catch (error) {
         console.warn("[auth] failed to verify legal acceptance", error);
-        const remembered = await hasRememberedLegalAcceptance(userId);
+        const remembered = await hasRememberedAnyLegalAcceptance(userId);
         if (cancelled) {
           return;
         }
 
         if (remembered) {
-          // No connection is no reason to ask someone to accept the same terms again.
+          // Without a connection nothing can be accepted. New terms are asked for the next time the app opens with one.
           setLegalAcceptanceStatus("accepted");
           return;
         }
