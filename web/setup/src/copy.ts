@@ -702,6 +702,11 @@ export const SIGN_IN_TERMS = {
   terms: "Terms of Use",
   termsUrl: "https://justadd.one/terms/",
 } as const;
+/** Above "Connect board", which everyone presses, also without an account. */
+export const OWN_RISK = {
+  before: "AddOne is a personal project without any warranty. By connecting a board you accept that you build and use it at your own risk, and the ",
+  terms: "Terms of Use",
+} as const;
 export const SIGN_IN_INTRO = "We send a code to your email. No account yet? This makes one. Use the same email in the app.";
 
 // The last screen of a board in an account: where to use it from now on.

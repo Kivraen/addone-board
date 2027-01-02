@@ -2,7 +2,7 @@
 
 The software on the board: a classic ESP32 with 4 MB flash, written in C++ with Arduino and PlatformIO.
 
-**You do not need this folder to build a board.** Install the ready-made firmware from [the setup page](https://app.justadd.one/setup/) or from a [release](../../../releases). Come here to change how the board behaves.
+**You do not need this folder to build a board.** Install the ready-made firmware from [the setup page](https://app.justadd.one/setup/) or from a [release](../../../releases). Come here to change how the board behaves. It comes without any warranty, and you use it, changed or not, at your own risk.
 
 ## Build it
 

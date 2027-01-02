@@ -17,9 +17,9 @@ export default function TermsRoute() {
           parts are well tested, others are not, and there will be mistakes.
         </LegalBodyCopy>
         <LegalBodyCopy>
-          You build and use a board at your own risk. Nobody has certified the design as safe, so please check
-          everything yourself. There is no warranty, and as far as the law allows, AddOne is not responsible if
-          something does not work, breaks or hurts someone.
+          You build, change and use a board at your own risk, and it is up to you to check that it is safe. Nobody has
+          certified the design. There is no warranty, and as far as the law allows, the maker is not liable for any
+          injury, damage or loss.
         </LegalBodyCopy>
         <LegalBodyCopy>
           AddOne is free. We don’t sell boards, kits or parts.
@@ -98,8 +98,8 @@ export default function TermsRoute() {
         <LegalBodyCopy>
           Our website, the setup page and AddOne in a browser use Google Analytics to count visits and button presses,
           so we can see what works and what doesn’t. The iPhone app doesn’t use it. We don’t send it your name, email,
-          habit or anything you type. It runs, and sets cookies, only if you say yes. You can change your choice at any time on the Privacy page, which has the details, and AddOne works the
-          same either way.
+          habit or anything you type. It runs, and sets cookies, only if you say yes. You can change your choice at any
+          time on the Privacy page, which has the details, and AddOne works the same either way.
         </LegalBodyCopy>
       </LegalCard>
 
@@ -176,12 +176,25 @@ export default function TermsRoute() {
       <LegalCard>
         <LegalSectionTitle>Disclaimers</LegalSectionTitle>
         <LegalBodyCopy>
-          AddOne is an experiment and a personal project. You build, change, and use a board at your own risk, and you
-          should check everything yourself.
+          AddOne is a personal project, shared for free with anyone who wants it. In this section, “AddOne” means all of
+          it: the design, the 3D files, the parts lists, guides, pictures and videos, the firmware, the app, the website
+          and the services, and also versions that you or others have changed.
         </LegalBodyCopy>
         <LegalBodyCopy>
-          To the maximum extent allowed by law, AddOne is provided “as is” and “as available”, without warranties of
-          merchantability, fitness for a particular purpose, title, non-infringement, or uninterrupted performance.
+          Building a board involves electricity, heat, sharp tools and 3D printing. A mistake, an unsuitable or faulty
+          part, or an error in the design, the guide or the software can cause a short circuit, a fire, an injury or
+          damage to property. You decide whether you can do this safely. You are responsible for your parts, your tools
+          and your work, for checking the finished board, and for following the rules where you live. If you are not
+          sure about a step, ask someone who knows electronics, or don’t build it.
+        </LegalBodyCopy>
+        <LegalBodyCopy>
+          You build, change and use AddOne at your own risk, and you accept these risks. If you give a board to someone
+          else, tell them so too.
+        </LegalBodyCopy>
+        <LegalBodyCopy>
+          To the maximum extent allowed by law, AddOne is provided “as is” and “as available”, without warranties of any
+          kind, express or implied, including warranties of safety, accuracy, merchantability, fitness for a particular
+          purpose, title, non-infringement, or uninterrupted performance.
         </LegalBodyCopy>
         <LegalBodyCopy>
           AddOne is not a medical device, emergency service, monitoring system, or life-safety system. Do not rely on it
@@ -192,14 +205,24 @@ export default function TermsRoute() {
       <LegalCard>
         <LegalSectionTitle>Liability limits, indemnity, suspension, and termination</LegalSectionTitle>
         <LegalBodyCopy>
-          To the maximum extent allowed by law, AddOne and its operators are not liable for indirect, incidental,
-          special, consequential, exemplary, or punitive damages, or for lost data, lost profits, lost business, or
-          device, network, or service downtime.
+          To the maximum extent allowed by law, the maker and operator of AddOne, and everyone who contributed to it,
+          are not liable for any injury, death, damage to property, or other loss that comes from building, changing,
+          using, sharing, or relying on AddOne. This also applies if the cause is an error in AddOne or negligence on
+          their part.
         </LegalBodyCopy>
         <LegalBodyCopy>
-          To the maximum extent allowed by law, AddOne’s total liability arising out of or related to the app and
-          related services will not exceed the greater of the amount you paid directly to AddOne for the product or
+          To the same extent, they are not liable for indirect, incidental, special, consequential, exemplary, or
+          punitive damages, or for lost data, lost profits, lost business, or device, network, or service downtime.
+        </LegalBodyCopy>
+        <LegalBodyCopy>
+          If they are liable anyway, then to the maximum extent allowed by law their total liability arising out of or
+          related to AddOne will not exceed the greater of the amount you paid directly to AddOne for the product or
           service giving rise to the claim during the 12 months before the event giving rise to the claim, or US$100.
+        </LegalBodyCopy>
+        <LegalBodyCopy>
+          Some liability can’t be excluded by law, such as for intent or gross negligence, and in some countries for
+          injuries or toward consumers. These terms don’t exclude it, and they don’t take away rights that the law gives
+          you as a consumer.
         </LegalBodyCopy>
         <LegalBodyCopy>
           You agree to indemnify and hold harmless AddOne and its operators from third-party claims, losses, damages,

@@ -2,7 +2,7 @@
 
 AddOne is a light-up board that tracks one habit. Press the button when you have done it today and a light turns on. This folder has everything you need to print, buy, wire and assemble one.
 
-**This is an experiment and a personal project.** You build and use it at your own risk, so please check everything yourself. It is shared as it is, without any warranty, and made with a lot of help from AI, so expect some mistakes. This is one example, not the easiest, cheapest or best way to build it. It needs no soldering, for people who don't have the tools. Use the parts and methods you like, change anything, and have fun with it.
+**AddOne is a personal project, shared for free and as it is, without any warranty.** You build, change and use it at your own risk, and it is up to you to check that your board is safe. Nobody has certified the design. As far as the law allows, the maker is not liable for any injury, damage or loss. It was made with a lot of help from AI, so expect some mistakes. This is one example, not the easiest, cheapest or best way to build it. It needs no soldering, for people who don't have the tools. Use the parts and methods you like, change anything, and have fun with it.
 
 **Be most careful with the power wiring.** A mistake there can overheat or start a fire. If you are not sure about a step, ask someone who knows electronics. Keep the coin battery and small parts away from children.
 

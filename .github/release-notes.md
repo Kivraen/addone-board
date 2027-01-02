@@ -2,6 +2,8 @@ A habit tracker you build yourself: a grid of 168 lights, one button, and a ligh
 
 **New board:** open [the setup page](https://app.justadd.one/setup/) in Chrome or Edge on a computer. It installs the firmware, puts the board on your home Wi-Fi and adds it to your account. The [build guide](https://github.com/Kivraen/addone-board/blob/main/hardware/README.md) has everything before that: parts, print files and wiring.
 
+AddOne is a personal project, shared as it is and without any warranty. You build and use it at your own risk, and as far as the law allows, the maker is not liable for any injury, damage or loss.
+
 **New since 2.3.0:**
 
 - Six new celebrations after a check-in: a wave through your days, a fuse that throws sparks and rockets, a mirror ball, a flight past the stars, a weightlifter, and a counter with the number of all your days. On Automatic the board picks one at random, never the same two days in a row. The old rev counter and the fire are gone.

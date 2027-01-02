@@ -127,6 +127,10 @@ const readMe = (version) => `AddOne ${version}: install a board without the inte
 Keep this folder. It is everything you need to set up a board, even if every
 AddOne website is gone.
 
+AddOne is a personal project, shared as it is and without any warranty. You
+build and use it at your own risk, and as far as the law allows, the maker is
+not liable for any injury, damage or loss.
+
 NEW BOARD, over USB
 1. If the board is already wired, unplug its 5 V supply. Never connect USB while
    the supply is plugged in. A board you are still building keeps the panel's 5V
